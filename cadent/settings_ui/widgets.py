@@ -35,10 +35,6 @@ from PySide6.QtWidgets import (
 from .. import a11y, platform
 from ..theme.manager import tracked_caps
 
-# How much of a row a combo whose items are *data* — device names, filenames —
-# may claim, in characters. Characters rather than pixels so the cap scales
-# with Windows' Text size setting exactly as the label beside it does (§8.5);
-# a pixel maximum is the same bug at 225% that this is fixing at 100%.
 COMBO_CHARS = 22
 
 
@@ -112,20 +108,12 @@ class CappedCombo(QComboBox):
         self.setMinimumContentsLength(COMBO_CHARS)
         self.currentIndexChanged.connect(lambda _i: self._update_tooltip())
 
-    # ---- eliding -----------------------------------------------------------
-
     def _option(self) -> QStyleOptionComboBox:
         option = QStyleOptionComboBox()
         self.initStyleOption(option)
         return option
 
     def _elided(self, text: str, option: QStyleOptionComboBox) -> str:
-        """`text` at the width the style leaves for it.
-
-        The option is passed in rather than rebuilt because the caller in
-        `paintEvent` already has one, and it is the same measurement either
-        way — the field rect is where the label is actually drawn.
-        """
         field = self.style().subControlRect(
             QStyle.ComplexControl.CC_ComboBox, option,
             QStyle.SubControl.SC_ComboBoxEditField, self)
@@ -133,19 +121,14 @@ class CappedCombo(QComboBox):
             text, Qt.TextElideMode.ElideRight, field.width())
 
     def _update_tooltip(self) -> None:
-        """The whole name, but only when the row can't show it.
-
-        A tooltip repeating text already on screen is noise, so this is a
-        consequence of the eliding rather than a second decision.
-        """
         text = self.currentText()
         self.setToolTip("" if self._elided(text, self._option()) == text else text)
 
-    def resizeEvent(self, event) -> None:  # noqa: N802 - Qt override
+    def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
         self._update_tooltip()
 
-    def paintEvent(self, _event) -> None:  # noqa: N802 - Qt override
+    def paintEvent(self, _event) -> None:  # noqa: N802
         """Elide rather than let the style cut the text off mid-glyph.
 
         `CE_ComboBoxLabel` *clips* to the edit field and draws no ellipsis, so
@@ -162,7 +145,6 @@ class CappedCombo(QComboBox):
 
 
 def _one_line_width(widget: QLabel) -> int:
-    """The width `widget` needs to show its text without wrapping."""
     margins = widget.contentsMargins()
     text = QFontMetricsF(widget.font()).boundingRect(
         QRect(0, 0, 1 << 20, 1 << 20), widget.alignment(), widget.text())
@@ -171,32 +153,13 @@ def _one_line_width(widget: QLabel) -> int:
 
 
 class _HintRow(QHBoxLayout):
-    """A row whose capped combo gives way before its restart hint wraps.
-
-    A plain `QHBoxLayout` hands the combo its whole cap and the label column
-    whatever is left. In Segoe UI and Helvetica Neue at the default window
-    width that leaves the hint room, but in a wider face — DejaVu Sans, which
-    is what the font stack falls back to on Linux — or a narrower window, it
-    did not, and the hint wrapped. Wrapped down the side of the row it reads
-    as damage; a combo that elides a little more is still recognisable, and
-    keeps the whole name as its tooltip.
-
-    So this lays the row out as usual, then narrows the combo by exactly what
-    the hint is short, and widens it back, never past its cap, once the hint
-    has room to spare. The combo never goes below the minimum the layout
-    already allowed it (the stylesheet's `min-width`), so a pane is no wider
-    than it was; past that floor the hint wraps, as it always did. Where the
-    hint fits beside the full cap — every case the cap was sized for — the
-    combo keeps its cap and the row is laid out exactly as before.
-    """
-
     def __init__(self, parent: QWidget, hint: QLabel,
                  combo: CappedCombo) -> None:
         super().__init__(parent)
         self._hint = hint
         self._combo = combo
 
-    def setGeometry(self, rect: QRect) -> None:  # noqa: N802 - Qt override
+    def setGeometry(self, rect: QRect) -> None:  # noqa: N802
         super().setGeometry(rect)
         combo, index = self._combo, self.indexOf(self._combo)
         if index < 0:
@@ -232,9 +195,6 @@ def row(t: dict, title: str, control: QWidget | None = None, *,
     left.addWidget(title_label)
     if desc:
         left.addWidget(label(desc, "RowDesc"))
-    # The restart hint sits *under* the description rather than in a column of
-    # its own: given its own column it competes with the description for
-    # width, and the description is what wraps.
     if hint_label is not None:
         left.addWidget(hint_label)
     layout.addLayout(left, 1)

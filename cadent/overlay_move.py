@@ -26,8 +26,6 @@ from PySide6.QtWidgets import (
 
 from .config_store import ConfigStore
 
-# How close to a guide counts as "on it". Snapping is configurable, not
-# always-on: the toggle lives next to this in Settings ▸ General.
 SNAP_PX = 18
 
 
@@ -50,17 +48,13 @@ class StandInPill(QWidget):
         self._t = t
         self.snap = snap
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-        # Same macOS Qt.Tool hiding rule as the real pill (#158): a drag that
-        # deactivates the app must not vanish the ghost mid-move.
         self.setAttribute(Qt.WidgetAttribute.WA_MacAlwaysShowToolWindow)
         self.setCursor(Qt.CursorShape.SizeAllCursor)
         self.setAccessibleName("Overlay position")
         self.resize(int(t["pill_min_w"]), int(t["pill_h"]))
         self._grab_offset = QPoint()
 
-    # ---- dragging ---------------------------------------------------------
-
-    def mousePressEvent(self, event) -> None:  # noqa: N802 (Qt naming)
+    def mousePressEvent(self, event) -> None:  # noqa: N802
         self._grab_offset = event.globalPosition().toPoint() - self.pos()
 
     def mouseMoveEvent(self, event) -> None:  # noqa: N802
@@ -70,8 +64,6 @@ class StandInPill(QWidget):
         self.move(target)
 
     def _snapped(self, target: QPoint) -> QPoint:
-        """Soft-snap to the two guides that matter: horizontal centre, and the
-        default bottom margin."""
         available = self.screen().availableGeometry()
         centre_x = available.center().x() - self.width() // 2
         margin_y = (available.bottom() - int(self._t["pill_margin_bottom"])
@@ -86,8 +78,6 @@ class StandInPill(QWidget):
                   available.bottom() - int(self._t["pill_margin_bottom"])
                   - self.height())
 
-    # ---- the anchor -------------------------------------------------------
-
     def anchor(self) -> tuple[float, float]:
         """The pill's centre as a fraction of available geometry."""
         available = self.screen().availableGeometry()
@@ -96,8 +86,6 @@ class StandInPill(QWidget):
             (centre.x() - available.left()) / max(available.width(), 1),
             (centre.y() - available.top()) / max(available.height(), 1),
         )
-
-    # ---- painting ---------------------------------------------------------
 
     def paintEvent(self, _event) -> None:  # noqa: N802
         t = self._t
@@ -156,7 +144,6 @@ class MoveOverlayDialog(QDialog):
                        round(centre_y - self.pill.height() / 2))
 
     def _reset(self) -> None:
-        """Back to bottom-centre at `pill_margin_bottom`."""
         self.pill.move_to_default()
         self.store.set_many({"overlay_position_custom": False,
                              "overlay_anchor_x": 0.5,

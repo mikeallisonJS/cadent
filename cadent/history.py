@@ -34,7 +34,7 @@ class History:
 
     def _migrate(self) -> None:
         cols = {r[1] for r in self.conn.execute("PRAGMA table_info(dictations)")}
-        if "outcome" not in cols:  # scaffold-era database
+        if "outcome" not in cols:
             self.conn.execute("ALTER TABLE dictations ADD COLUMN outcome TEXT")
             self.conn.commit()
 

@@ -39,9 +39,6 @@ def index(tmp_path, home=None, **env):
     return df.DesktopIndex(env)
 
 
-# ---- identity -----------------------------------------------------------------
-
-
 def test_wm_class_resolves_by_filename_stem_or_startup_wm_class(tmp_path):
     desktop(tmp_path, "org.mozilla.firefox.desktop", Name="Firefox")
     desktop(tmp_path, "code.desktop", Name="Code", StartupWMClass="Code-OSS")
@@ -76,9 +73,6 @@ def test_the_scan_follows_the_directory_when_an_app_is_installed(tmp_path):
     time.sleep(0.01)
     desktop(tmp_path, "new.desktop", Name="New")
     assert idx.installed() == [("New", "new")]
-
-
-# ---- pure pieces --------------------------------------------------------------
 
 
 @pytest.mark.parametrize("char,keysym", [
@@ -137,9 +131,6 @@ class FakeDisplay:
 def test_an_exhausted_scratch_keycode_raises_so_auto_learn_can_hear_it():
     with pytest.raises(RuntimeError, match="free keycode"):
         x11.X11Keyboard._scratch_keycode(FakeDisplay())
-
-
-# ---- against a real server ----------------------------------------------------
 
 
 @pytest.fixture(scope="module")
@@ -204,9 +195,6 @@ def test_typing_covers_ascii_accents_and_characters_the_layout_lacks(receiver):
     assert "".join(receiver) == "Hi é☃!\n"
 
 
-# pynput's stopped listener thread only exits on its next X event, so it meets
-# the fixture's server teardown with a broken pipe; that is its shutdown, not a
-# failure of ours.
 @pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
 def test_our_own_sends_reach_the_tap_as_injected(receiver):
     gate = x11.InjectionGate()

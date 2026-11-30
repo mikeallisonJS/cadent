@@ -70,7 +70,7 @@ class NullFocusedApp:
         return None
 
     def permission_granted(self) -> bool:
-        return True     # no preflight here, so nothing can be missing
+        return True
 
     def running_apps(self) -> list[tuple[str, str]]:
         return []
@@ -140,13 +140,13 @@ class NullDesktop:
         pass
 
     def open_path(self, path: Path) -> None:
-        try:                             # pragma: no cover - dev convenience
+        try:  # pragma: no cover
             subprocess.Popen(["xdg-open", str(path)])
         except Exception:
             pass
 
     def request_permission(self) -> None:
-        pass    # no permission, nowhere to link
+        pass
 
     def text_scale_factor(self) -> float:
         return 1.0
@@ -165,15 +165,12 @@ class NullDesktop:
         return "#ffffff"
 
     def watch_tray_ink(self, on_change: Callable[[], None]) -> None:
-        pass    # nothing portable to watch
+        pass
 
     def stop_watching_tray_ink(self) -> None:
         pass
 
 
-# Mirrors win32's values on purpose: these are the portable facts the app ran
-# on everywhere before the seam existed. The darwin column of spec §1.3 arrives
-# with #144-#146, not with this placeholder.
 CAPABILITIES = Capabilities(
     keycode_table=WIN32_KEYCODES,
     default_injection_strategy="type",
@@ -196,10 +193,6 @@ CAPABILITIES = Capabilities(
     modifier_captions={"ctrl": "Ctrl", "shift": "Shift", "alt": "Alt",
                        "option": "Alt", "win": "Win", "cmd": "Win"},
     tray_icon_painted_by_os=False,
-    # The exception to mirroring win32: copy that *names an OS setting* has no
-    # portable Windows answer — a Linux user reading "your Windows app colour
-    # mode" is the app claiming a platform it isn't on. Neutral until an
-    # adapter arrives with the real names.
     theme_subtitle="Follows your system colour mode",
     high_contrast_reason=("Your system is using a contrast theme, so Cadent "
                           "is following its colours"),

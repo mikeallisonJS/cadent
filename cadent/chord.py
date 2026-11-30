@@ -26,11 +26,11 @@ if TYPE_CHECKING:
 
 
 class Action(Enum):
-    START = auto()       # begin recording
-    STOP = auto()        # end recording, run the pipeline
-    DISCARD = auto()     # end recording, drop the audio (tap or cancellation)
-    MASK_MENU = auto()   # inject the dummy mask VK (Start-menu suppression)
-    CLEANUP_TOGGLE = auto()  # turn cleanup on or off (secondary tap chord)
+    START = auto()
+    STOP = auto()
+    DISCARD = auto()
+    MASK_MENU = auto()
+    CLEANUP_TOGGLE = auto()
 
 
 def parse_combo(combo: str, table: KeycodeTable | None = None) -> list[frozenset[int]]:
@@ -82,9 +82,6 @@ _SIDE_WORDS = {"l": "Left", "r": "Right"}
 
 
 def _caption(part: str, captions: Mapping[str, str]) -> str:
-    """One bare part's words. A sided part (`rctrl`, `ctrl_r`, #64) is the
-    side word plus the platform's caption for the modifier it sides — the
-    caption tables stay a list of modifiers, not of modifiers times sides."""
     if part in captions:
         return captions[part]
     for side, word in _SIDE_WORDS.items():
@@ -129,7 +126,7 @@ class ChordRecorder:
         self._table = table
         self._sided = sided
         self._down: set[int] = set()
-        self._pressed: dict[int, str | None] = {}    # press order, one entry per key
+        self._pressed: dict[int, str | None] = {}
 
     def on_event(self, keycode: int, is_down: bool) -> Recorded | None:
         if is_down:
@@ -207,10 +204,10 @@ class ChordStateMachine:
         self._groups = parse_combo(combo)
         self._chord_vks = frozenset().union(*self._groups)
         self._down: set[int] = set()
-        self._active = False        # hold: recording; toggle: chord currently engaged
-        self._toggled = False       # toggle: recording on
-        self._armed = True          # toggle: chord fully released since last flip
-        self._press_started = False  # tap-or-hold: this press began the recording
+        self._active = False
+        self._toggled = False
+        self._armed = True
+        self._press_started = False
         self._start_t = 0.0
 
     def _satisfied(self) -> bool:
@@ -223,18 +220,15 @@ class ChordStateMachine:
         return self._on_down(vk, now) if is_down else self._on_up(vk, now)
 
     def _on_down(self, vk: int, now: float) -> list[Action]:
-        if vk in self._down:          # auto-repeat
+        if vk in self._down:
             return []
         self._down.add(vk)
 
         if vk not in self._chord_vks:
-            # The OS owns chord+<key> shortcuts (Ctrl+Win+Arrow, …): cancel a held dictation.
             if self.mode == "hold" and self._active:
                 self._active = False
                 return [Action.DISCARD]
             if self.mode == "tap_or_hold" and self._active and self._press_started:
-                # Still physically held, so it is a hold being cancelled — a
-                # latched tap is deliberately immune (the user is typing).
                 self._active = False
                 self._toggled = False
                 return [Action.DISCARD]
@@ -259,11 +253,10 @@ class ChordStateMachine:
             self._start_t = now
             self._press_started = not self._toggled
             if self._toggled:
-                return [Action.MASK_MENU]       # stops on release, tap or hold
+                return [Action.MASK_MENU]
             self._toggled = True
             return [Action.MASK_MENU, Action.START]
 
-        # toggle
         if self._toggled:
             self._toggled = False
             return [Action.MASK_MENU, Action.STOP]
@@ -286,10 +279,9 @@ class ChordStateMachine:
                 if not self._press_started or held >= self.min_hold_s:
                     self._toggled = False
                     actions.append(Action.STOP)
-                # else: a tap — recording stays latched until the next press
             if not (self._chord_vks & self._down):
                 self._armed = True
         elif not (self._chord_vks & self._down):
-            self._armed = True        # toggle: full release re-arms
+            self._armed = True
 
         return actions

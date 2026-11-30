@@ -62,25 +62,13 @@ PAGE_TITLES = (
     "You're set up",
 )
 
-# The three skippable steps (§6.3). The permission step needs no Skip: Next is
-# never gated on the grant — the wizard teaches, the Settings banner nags — so
-# a managed Mac that can't grant still finishes setup. MODEL is skippable for
-# the opposite reason: it *is* gated, on the one thing a machine with no
-# network cannot produce.
 SKIPPABLE = frozenset({GPU, MODEL, HOTKEY})
 
-# What the model page says about its own Skip. Shown only while there is no
-# model, so a wizard reopened over a working install doesn't offer a way out
-# of a page nobody is stuck on.
 SKIP_MODEL_HINT = (
     "No connection right now? Skip this for now — Cadent stays in the tray "
     "with dictation off, and you can download a model later from "
     "Settings ▸ Speech & cleanup.")
 
-# The last page when the model step was skipped. It is not "You're set up",
-# and the title says so too (SKIPPED_TITLE): dictation does not work yet, and
-# a summary page that congratulates you anyway is the wizard lying about the
-# one thing it exists to establish.
 SKIPPED_TITLE = "Almost set up"
 NO_MODEL_YET = ("Dictation stays off until a speech model is downloaded. "
                 "Open Settings ▸ Speech & cleanup when you're online, or pick "
@@ -97,16 +85,9 @@ class WizardState:
     """
 
     gpu_eligible: bool = False
-    # Capabilities.permission_preflight names a permission and the grant is
-    # missing (M5 §7) — the one darwin-only page. Fixed at construction: a
-    # page that vanished mid-wizard the moment the grant landed would shuffle
-    # the step count under the user.
     permission_needed: bool = False
     model_downloaded: bool = False
     downloading: bool = False
-    # Asked to stop, not yet stopped. Still `downloading` as far as Escape is
-    # concerned: the fetch keeps running until it unwinds, and the page must
-    # not claim otherwise (#114).
     cancelling: bool = False
 
     def pages(self) -> list[int]:
@@ -146,10 +127,10 @@ class WizardState:
 class SetupWizard(QDialog):
     """The window. Page logic lives in WizardState; this renders it."""
 
-    finished_setup = Signal(bool)       # True when setup completed
-    download_requested = Signal(str)    # model name; the app owns the download
+    finished_setup = Signal(bool)
+    download_requested = Signal(str)
     cancel_requested = Signal()
-    change_hotkey_requested = Signal()  # the escape hatch on the Hotkey page
+    change_hotkey_requested = Signal()
 
     def __init__(self, store: ConfigStore, overlay=None, *,
                  devices: list[str] | None = None, tokens: dict | None = None,
@@ -166,28 +147,17 @@ class SetupWizard(QDialog):
         self._t = tokens or default_tokens("dark")
         self.state = WizardState()
         self.state.model_downloaded = hardware.any_speech_model_downloaded(MODELS_DIR)
-        # The darwin-only Accessibility step (M5 §7): joins when the platform
-        # names a preflight and the grant is missing right now.
         caps = platform.current().capabilities
         self._permission_granted = (
             caps.permission is None
             or platform.current().focused_app.permission_granted())
         self.state.permission_needed = not self._permission_granted
-        # The last reading from the app's downloader. On the state rather than
-        # on the bar, because the page is rebuilt on every visit.
         self._progress = Progress(0, 0)
         self._completed = False
         self._devices = devices or []
-        # The microphone page's own capture (#105). Not the dictation
-        # recorder: that only has a level while it is capturing a dictation,
-        # so on a page where nobody is holding the hotkey it reads 0.0 and the
-        # meter paints its floor forever — which is exactly what a wrong input
-        # device looks like, on the one page built to catch one.
         self._mic = mic_monitor
         self._install_gpu_pack = install_gpu_pack
-        self._gpu_engine = "faster-whisper"   # the engine the GPU page discloses
-        # Drives the microphone page's live meter; both the timer and the
-        # capture stop whenever that page is not showing.
+        self._gpu_engine = "faster-whisper"
         self._meter_timer = QTimer(self)
         self._meter_timer.setInterval(round(1000 / int(self._t["fps"])))
         self._meter_connected = False
@@ -210,8 +180,6 @@ class SetupWizard(QDialog):
         self.body_layout.setSpacing(int(self._t["sp_3"]))
         layout.addWidget(self.body, 1)
 
-        # The try-it step mirrors pill state into an announced status line —
-        # the one step whose entire purpose is *confirmation* (§8.4).
         self.status = label("", "RowDesc")
         layout.addWidget(self.status)
 
@@ -225,10 +193,6 @@ class SetupWizard(QDialog):
         footer.addWidget(self.skip_button)
         self.next_button = QPushButton("Next")
         self.next_button.setObjectName("Accent")
-        # Enter activates the primary button uniformly on every page,
-        # including the Model page's disclosed download: a focused, labelled
-        # default button is user-initiated, and exempting one page of six is
-        # hard to discover and reads as a broken wizard (§6.5).
         self.next_button.setDefault(True)
         self.next_button.setAutoDefault(True)
         self.next_button.clicked.connect(self.advance)
@@ -236,42 +200,14 @@ class SetupWizard(QDialog):
         layout.addLayout(footer)
 
         self._index = 0
-        # Render before probing, never the other way round (#119). Building a
-        # widget takes Qt's signal/slot connection mutex while the builder
-        # holds the GIL; a garbage collection on the probe thread destroys
-        # some other QObject, which takes that same mutex and then asks
-        # shiboken for the GIL back. Started first, the probe overlapped this
-        # constructor's own page build every single time — a deadlock waiting
-        # for the collector to land in the window. Welcome also has nothing to
-        # say about the hardware, so there is nothing to wait for.
         self._render()
         self._probe_hardware()
 
-    # ---- hardware ----------------------------------------------------------
-
     def _probe_hardware(self) -> None:
-        """Probe once, off the UI thread, cached.
-
-        `cuInit` can block, so the wizard opens on Welcome immediately and the
-        GPU page joins the sequence when the answer arrives — which is always
-        well before anyone clicks past page one.
-
-        The answer comes back through a plain list polled by a QTimer, not a
-        signal emitted from the thread (#119). A wizard closed while cuInit
-        still blocks can be *destroyed* before the probe returns, and a
-        cross-thread emit walks the sender's C++ connection list — racing
-        that against destruction is heap corruption that surfaces as an
-        access violation wherever the next allocation lands. A thread that
-        only appends to a Python list has nothing to race: the timer dies
-        with the wizard, and the list outlives the C++ side harmlessly.
-        """
         answer: list[bool] = []
 
         def probe() -> None:
             try:
-                # The capability gates before the hardware gets a vote: where
-                # no pack exists to download (darwin — Metal ships in the
-                # build), no machine earns the page (M5 §7).
                 if not platform.current().capabilities.gpu_pack_available:
                     answer.append(False)
                     return
@@ -306,13 +242,9 @@ class SetupWizard(QDialog):
             return
         current = self.page
         self.state.gpu_eligible = eligible
-        # Keep the user on the page they are looking at, whatever its index
-        # became.
         pages = self.state.pages()
         self._index = pages.index(current) if current in pages else 0
         self._render()
-
-    # ---- navigation --------------------------------------------------------
 
     @property
     def page(self) -> int:
@@ -338,7 +270,6 @@ class SetupWizard(QDialog):
         self._go_forward()
 
     def _go_forward(self) -> None:
-        """The move itself, once Next or Skip has decided it may happen."""
         if self.page == GPU:
             self._accept_gpu_choice()
         if self.page == DONE:
@@ -352,19 +283,13 @@ class SetupWizard(QDialog):
         self.finished_setup.emit(self._completed)
         self.accept()
 
-    def keyPressEvent(self, event) -> None:  # noqa: N802 (Qt naming)
+    def keyPressEvent(self, event) -> None:  # noqa: N802
         if event.key() == Qt.Key.Key_Escape and not self.state.can_cancel():
-            event.ignore()      # a stray key must not bin 750 MB
+            event.ignore()
             return
         super().keyPressEvent(event)
 
     def _stop_monitoring(self) -> None:
-        """Let go of the microphone and stop repainting the meter.
-
-        Holding an input stream open behind five other pages would keep the
-        Windows mic-in-use indicator lit for the rest of setup, which is a bad
-        look for an app whose pitch is that nothing leaves the machine.
-        """
         self._meter_timer.stop()
         if self._meter_connected:
             self._meter_timer.timeout.disconnect()
@@ -373,16 +298,10 @@ class SetupWizard(QDialog):
             self._mic.stop()
 
     def closeEvent(self, event) -> None:  # noqa: N802
-        # Closing from the microphone page is the one exit that does not go
-        # through a page change.
         self._stop_monitoring()
         if not self._completed:
-            # Cancel: the app stays resident in the tray with dictation
-            # disabled and an obvious way back (§6.4).
             self.finished_setup.emit(False)
         super().closeEvent(event)
-
-    # ---- rendering ---------------------------------------------------------
 
     def _render(self) -> None:
         page = self.page
@@ -395,10 +314,6 @@ class SetupWizard(QDialog):
             item = self.body_layout.takeAt(0)
             widget = item.widget()
             if widget is not None:
-                # Unparent *now*, not on the next event loop turn: taking a
-                # widget out of a layout leaves it parented, so it keeps
-                # painting at its old geometry and the previous page shows
-                # through the new one.
                 widget.setParent(None)
                 widget.deleteLater()
 
@@ -416,9 +331,6 @@ class SetupWizard(QDialog):
         self.next_button.setText("Finish" if page == DONE else "Next")
         self._refresh_footer()
 
-        # Page changes move focus to the new page's first interactive control
-        # and announce it. Without this, focus is stranded on a button that no
-        # longer exists and a screen reader never learns the content changed.
         target = first_control or self.next_button
         target.setFocus(Qt.FocusReason.OtherFocusReason)
         a11y.announce(self.title,
@@ -431,12 +343,6 @@ class SetupWizard(QDialog):
         return PAGE_TITLES[page]
 
     def _refresh_footer(self) -> None:
-        """The two footer controls the state can change under a standing page.
-
-        Both answers move when a download starts or settles, which is a thing
-        that happens *between* renders — the model page is the only one whose
-        footer is not fixed for as long as you are looking at it.
-        """
         page = self.page
         self.skip_button.setVisible(self.state.can_skip(page))
         self.next_button.setEnabled(self.state.can_advance(page))
@@ -444,8 +350,6 @@ class SetupWizard(QDialog):
     def _add(self, widget: QWidget) -> QWidget:
         self.body_layout.addWidget(widget)
         return widget
-
-    # ---- pages -------------------------------------------------------------
 
     def _build_welcome(self) -> QWidget | None:
         self._add(label(
@@ -456,9 +360,6 @@ class SetupWizard(QDialog):
         return None
 
     def _build_basics(self) -> QWidget | None:
-        # The same row as Settings ▸ General, so it gets the same answer to the
-        # same 44-character device names (#106) — picking a microphone is one
-        # question asked in two places (#105).
         self.device = CappedCombo()
         self.device.addItem("System default", None)
         for name in self._devices:
@@ -471,8 +372,6 @@ class SetupWizard(QDialog):
         self.autostart.setChecked(self.store.config.autostart)
         self.autostart.toggled.connect(lambda on: self.store.set("autostart", on))
 
-        # A live meter, so "is this the right microphone?" is answered by
-        # speaking rather than by finishing setup and finding out (§6.1).
         self.meter = Meter(self._t)
         self.meter.level_source = (lambda: self._mic.level) if self._mic else None
         self.meter.mode = pill.VOICE
@@ -494,18 +393,12 @@ class SetupWizard(QDialog):
         return self.device
 
     def _on_device_changed(self, _index: int) -> None:
-        """The combo sits in the row above the meter, so the meter has to
-        follow it — otherwise it keeps answering about the old device."""
         device = self.device.currentData()
         self.store.set("input_device", device)
         if self._mic is not None:
             self._mic.start(device)
 
     def _build_permission(self) -> QWidget | None:
-        """The platform's permission step (M5 §7): a request button and a
-        live status line, read from the app's grant poll. Never a gate — see
-        SKIPPABLE's comment. Only built where `Capabilities.permission` is
-        set."""
         permission = platform.current().capabilities.permission
         self._add(label(permission.wizard_body, "RowDesc"))
         self.open_settings = QPushButton(permission.action_label)
@@ -531,13 +424,9 @@ class SetupWizard(QDialog):
             permission.granted if self._permission_granted
             else permission.waiting)
         if self._permission_granted and was == permission.waiting:
-            # Announce the arrival once — the one state change on a page
-            # whose whole point is confirmation.
             a11y.announce(self.permission_status, permission.granted)
 
     def _build_gpu(self) -> QWidget | None:
-        """Offered **before** model choice, because accepting it changes the
-        recommendation."""
         edition = gpu_pack.edition_for(self._gpu_engine)
         what, size = (edition.what, edition.size) if edition else ("NVIDIA's", "")
         self._add(label(
@@ -555,31 +444,17 @@ class SetupWizard(QDialog):
         return self.gpu_yes
 
     def _accept_gpu_choice(self) -> None:
-        """Leaving the GPU page is what acts on it — accepting the pack before
-        the model page is the whole reason the page comes first."""
         wanted = getattr(self, "gpu_yes", None)
         if wanted is not None and wanted.isChecked() \
                 and self._install_gpu_pack is not None:
             self._install_gpu_pack(self._gpu_engine)
 
     def _build_model(self) -> QWidget | None:
-        """Explicit, consented, sized and sourced — the privacy claim made
-        visible on day one."""
         suggestion = hardware.suggest_for_this_machine()
         self._add(label(
             "Cadent downloads one speech model from Hugging Face. After "
             "that it never touches the network to transcribe.", "RowDesc"))
 
-        # One flat list across both engines rather than an engine picker the
-        # wizard would then have to explain: the model names say which is
-        # which, and picking one picks its engine (#72). Since #111 it is the
-        # *same* list Settings shows, built by the same call — a model that
-        # reads one way during setup and another way afterwards is two lists
-        # to trust. Parakeet's rows are shown and disabled where they cannot
-        # run, reversing this page's first cut ("a 670 MB download with
-        # nothing to run it on is not a choice, it is a trap"): a disabled row
-        # carrying its own reason is not a trap, and hiding it makes the
-        # engine undiscoverable to anyone who later adds a graphics card.
         self.model = model_combo(self._t)
         recommended = fill_speech_models(self.model)
         self.model.setCurrentIndex(max(self.model.findData(recommended), 0))
@@ -592,9 +467,6 @@ class SetupWizard(QDialog):
         self.download_button.clicked.connect(self._start_download)
         self._add(self.download_button)
 
-        # A determinate bar rather than a spinner: the numbers exist, and the
-        # question during a 3.1 GB download is "how much longer", which a
-        # spinner cannot answer. Hidden until there is something to report.
         self.download_bar = QProgressBar()
         self.download_bar.setRange(0, 100)
         self.download_bar.setTextVisible(False)
@@ -604,16 +476,9 @@ class SetupWizard(QDialog):
         self.download_status = label("", "RowHint")
         self._add(self.download_status)
 
-        # Names the footer's Skip and what taking it costs. The button alone
-        # says "Skip for now" on a page whose whole subject is a download, and
-        # the thing anyone offline needs to know is where the model comes from
-        # afterwards.
         self.skip_hint = label(SKIP_MODEL_HINT, "RowHint")
         self._add(self.skip_hint)
         self.body_layout.addStretch()
-        # Every page is rebuilt on every visit, so a download you walked away
-        # from has to be read back off the state rather than remembered by
-        # widgets that no longer exist.
         self._show_download_state()
         return self.model
 
@@ -622,9 +487,6 @@ class SetupWizard(QDialog):
             f"Hold {describe_combo(self._hotkey_combo(), self._captions())}, say something, "
             "then let go. Cadent types it wherever your cursor is.",
             "RowDesc"))
-        # The pill is always-on-top and this window is not, so the try-it page
-        # leaves the bottom-centre clear rather than having the pill cover the
-        # instructions being read (§4.8).
         self.body_layout.addStretch()
         self.change_hotkey = QPushButton("Change hotkey…")
         self.change_hotkey.clicked.connect(self.change_hotkey_requested.emit)
@@ -641,16 +503,9 @@ class SetupWizard(QDialog):
 
     def _build_done(self) -> QWidget | None:
         if self.state.model_downloaded:
-            # By the name it was picked under, not by its filename: `distil-
-            # small.en` on the last page of setup is the thing #111 removed
-            # from the page before it.
             picked = models.speech_model(self.store.config.stt_model)
             model = picked.title if picked is not None else self.store.config.stt_model
         else:
-            # The model page was skipped. `config.stt_model` still names the
-            # default, and printing it here would have the summary page — the
-            # one page whose entire job is to say what was set up — name a
-            # model that is not on disk.
             model = "none yet"
         device = self.store.config.input_device or "System default"
         self._add(label(
@@ -665,17 +520,8 @@ class SetupWizard(QDialog):
         self.body_layout.addStretch()
         return None
 
-    # ---- the model download ------------------------------------------------
-
     def _start_download(self) -> None:
         if self.state.downloading:
-            # The page carries its own Cancel download control, because Escape
-            # goes inert while one is running (§6.5). **It asks; it does not
-            # announce.** This button used to emit a signal nobody consumed,
-            # write "Download cancelled." and leave the download running — a
-            # button reporting success while doing nothing is worse than no
-            # button at all (#114). The page now says what it has asked for and
-            # waits for `mark_download_cancelled`.
             if self.state.cancelling:
                 return
             self.state.cancelling = True
@@ -687,7 +533,7 @@ class SetupWizard(QDialog):
         self.state.cancelling = False
         self._progress = Progress(0, 0)
         self._show_download_state()
-        self._refresh_footer()      # Skip withdraws for as long as this runs
+        self._refresh_footer()
         a11y.announce(self.download_status, "Downloading the speech model.")
         self.download_requested.emit(self.model.currentData())
 
@@ -699,7 +545,7 @@ class SetupWizard(QDialog):
         The bar carries it, and the start and the end are both announced.
         """
         if not self.state.downloading:
-            return      # a last chunk landing after the cancel was confirmed
+            return
         self._progress = progress
         self._show_download_state()
 
@@ -720,26 +566,20 @@ class SetupWizard(QDialog):
     def _settle_download(self, outcome: str) -> None:
         self.state.downloading = False
         self.state.cancelling = False
-        # The page may have been walked away from and torn down while the
-        # download ran; the state outlives its widgets, and the gate below is
-        # what the user can still see.
         if self.page == MODEL:
             self._show_download_state(outcome)
             a11y.announce(self.download_status, outcome)
         self._refresh_footer()
 
     def _show_download_state(self, outcome: str | None = None) -> None:
-        """Paint the model page from the state. The one place that decides what
-        the button says, whether the bar is there, and what the line reads."""
         if self.page != MODEL:
-            return      # the page has been torn down; the state is what lasts
+            return
         running = self.state.downloading
         self.download_bar.setVisible(running)
         self.download_bar.setValue(self._progress.percent)
         self.download_button.setText(
             "Cancel download" if running else "Download model")
         self.download_button.setEnabled(not self.state.cancelling)
-        # Nobody with a model is stuck, and nobody mid-download may leave.
         self.skip_hint.setVisible(not running and not self.state.model_downloaded)
         if outcome is not None:
             self.download_status.setText(outcome)
@@ -749,8 +589,6 @@ class SetupWizard(QDialog):
             self.download_status.setText(f"Downloading… {self._progress.caption}")
         elif self.state.model_downloaded:
             self.download_status.setText("A speech model is already installed.")
-
-    # ---- try-it ------------------------------------------------------------
 
     def report_pill_state(self, text: str) -> None:
         """Mirror the pill into an announced status line.

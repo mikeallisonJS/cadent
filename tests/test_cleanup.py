@@ -45,7 +45,7 @@ def test_clean_without_llm_returns_raw(fake_llama, model_file):
     """A dictation while the model is (down)loading falls back to raw, silently."""
     c = Cleaner(str(model_file))
     assert c.clean("um hello there") == "um hello there"
-    assert fake_llama.instances == []          # no lazy load
+    assert fake_llama.instances == []
 
 
 def test_load_is_idempotent(fake_llama, model_file):
@@ -66,15 +66,13 @@ def test_unload_before_load_is_harmless(fake_llama, model_file):
     Cleaner(str(model_file)).unload()
 
 
-# ---- the runtime ladder (#116) ---------------------------------------------
-
 def test_load_offloads_every_layer_to_the_gpu_by_default(fake_llama, model_file):
     """The whole point of the ticket: cleanup used to pass no `n_gpu_layers`
     at all, so every pass ran on the processor whatever the machine had."""
     fake_llama.gpu_offload_supported = True
     c = Cleaner(str(model_file))
     c.load()
-    assert offloads(fake_llama) == [-1]        # -1 is llama.cpp for "all of them"
+    assert offloads(fake_llama) == [-1]
     assert c.runtime == "gpu"
 
 
@@ -214,8 +212,6 @@ def test_every_offered_rung_has_a_repo_to_download_from():
         assert hf_repo_for(f"x/llm/{model.id}") == model.hf_repo
 
 
-# ---- clean(): hardened prompt + diff-guard + timeout (M2 ticket 05) --------
-
 RAW = ("please um schedule the quarterly review for thursday afternoon and uh "
        "remind the design team that the the updated mockups are due before the "
        "client presentation")
@@ -229,7 +225,7 @@ def loaded_cleaner(fake_llama, model_file, reply=CLEANED):
     c.load()
     llm = fake_llama.instances[-1]
     llm.reply = reply
-    llm.calls.clear()          # the load's warm-up is not a dictation (#116)
+    llm.calls.clear()
     return c, llm
 
 
@@ -254,8 +250,6 @@ def test_clean_strips_transcript_tags_from_output(fake_llama, model_file):
     c, _ = loaded_cleaner(fake_llama, model_file, f"<transcript>\n{CLEANED}\n</transcript>")
     assert c.clean(RAW) == CLEANED
 
-
-# ---- the hybrid-thinking rung (#112) ---------------------------------------
 
 @pytest.fixture
 def thinking_model_file(tmp_path):
@@ -353,10 +347,10 @@ def test_timeout_returns_raw_and_busy_generation_stays_raw(fake_llama, model_fil
     monkeypatch.setattr("cadent.cleanup.cleanup_timeout", lambda words: 0.05)
     c, llm = loaded_cleaner(fake_llama, model_file)
     llm.delay = 0.5
-    assert c.clean(RAW) == RAW              # hard timeout -> raw
-    assert c.clean(RAW) == RAW              # generation still in flight -> raw
-    assert len(llm.calls) == 1              # no concurrent second generation
-    time.sleep(0.6)                         # let the abandoned thread finish
+    assert c.clean(RAW) == RAW
+    assert c.clean(RAW) == RAW
+    assert len(llm.calls) == 1
+    time.sleep(0.6)
 
 
 def test_cleanup_timeout_scales_with_length():
@@ -366,8 +360,6 @@ def test_cleanup_timeout_scales_with_length():
     assert cleanup_timeout(30) == 5.0
     assert cleanup_timeout(80) == 10.0
 
-
-# ---- CleanerLifecycle ------------------------------------------------------
 
 def sync_spawn(fn):
     fn()
@@ -407,12 +399,12 @@ def test_lifecycle_a_model_picked_mid_load_replaces_the_one_loading(
 
     monkeypatch.setattr(sys.modules["llama_cpp"], "Llama", RepickedMidLoad)
     life.set_wanted(True)
-    life.set_wanted(True)                       # what Settings sends after the pick
+    life.set_wanted(True)
 
     assert [i.model_path for i in fake_llama.instances] == [str(model_file), str(second)]
     assert cleaner.ready
     cleaner.clean("one two three")
-    assert len(fake_llama.instances[0].calls) == 1   # its warm-up, nothing after
+    assert len(fake_llama.instances[0].calls) == 1
 
 
 def test_a_model_the_config_moved_off_is_not_used_for_cleanup(fake_llama, model_file):
@@ -451,7 +443,7 @@ def test_lifecycle_load_failure_reports_and_resets(fake_llama, tmp_path):
     life.set_wanted(True)
     assert not life.cleaner.ready
     assert errors and "nope.gguf" in errors[0]
-    life.set_wanted(True)                       # a later retry is allowed
+    life.set_wanted(True)
     assert len(errors) == 2
 
 

@@ -24,12 +24,6 @@ EXAMPLE = {
         "Edit this file freely; it is re-read at the start of every dictation. "
         "If it becomes invalid JSON, Cadent warns and ignores it."
     ),
-    # No live sample entries (M4 §5.4). The seeded "my email signature"
-    # snippet was live enough to inject placeholder contact details into a
-    # real document the first time anyone said the phrase. The prose above is
-    # the only thing that ever taught hand-editors the JSON shape, so it
-    # stays; the Snippets pane's empty state teaches by example instead.
-    # No migration: existing installs keep what they have.
 }
 
 

@@ -27,15 +27,10 @@ from .config import CONFIG_PATH, SEED_COMMENTS, Config, SanitizeIssue, parse
 
 log = logging.getLogger(__name__)
 
-# Trailing delay for auto-repeating controls (§7.3). Long enough to swallow a
-# held spinbox arrow, short enough that focus-out is rarely what flushes.
 COALESCE_MS = 400
 
 
 class _QtTimer:
-    """The default coalesce timer. Lazily imported so the store's logic can be
-    tested — and reasoned about — without an event loop."""
-
     def __init__(self, interval_ms: int) -> None:
         from PySide6.QtCore import QTimer
 
@@ -68,20 +63,12 @@ class ConfigStore:
 
         raw, self.readable = self._read()
         self.config, self.sanitized = parse(raw)
-        # What we believe the file says. Divergence is measured against this,
-        # never against memory: parse() type-corrects in memory and, under
-        # delta writes, never writes the correction back — so a
-        # memory-vs-file comparison would false-positive forever (§7.4).
         self._baseline = dict(raw)
 
         if self.readable and not path.exists():
             self._seed()
 
-    # ---- reading -----------------------------------------------------------
-
     def _read(self) -> tuple[dict, bool]:
-        """(raw dict, readable). A missing file is readable and empty; a
-        malformed one is *not*, and nothing may write to it."""
         if not self.path.exists():
             return {}, True
         try:
@@ -95,11 +82,8 @@ class ConfigStore:
         return data, True
 
     def _seed(self) -> None:
-        """A brand-new file, documented in its own words (§7.6)."""
         self._write_raw({**SEED_COMMENTS, **self.config.to_raw()})
         self._baseline = self._read()[0]
-
-    # ---- writing -----------------------------------------------------------
 
     def set(self, field: str, value: object = None, *, coalesce: bool = False) -> None:
         """Apply one field and project it onto the file.
@@ -115,16 +99,12 @@ class ConfigStore:
 
         if field != "app_overrides":
             setattr(self.config, field, value)
-        # The pane just set this field, so whatever the file said about it is
-        # no longer news (§7.5).
         self.sanitized = [i for i in self.sanitized if i.field != field]
 
         if coalesce:
             self._pending[field] = self._encode(field)
             self._timer.start()
             return
-        # A discrete write flushes anything pending first, so a spinbox value
-        # can never land on disk after a later click.
         self._timer.stop()
         pending, self._pending = self._pending, {}
         self._merge({**pending, field: self._encode(field)})
@@ -165,12 +145,6 @@ class ConfigStore:
         return value
 
     def _merge(self, delta: dict[str, object]) -> None:
-        """Read the file, apply the delta, write it back — atomically.
-
-        An unreadable file is never written to: changes apply to the session
-        only. The tray carries that as a fault (§3.4) and settings offers the
-        one thing allowed to displace the file, `back_up_and_start_fresh`.
-        """
         raw, readable = self._read()
         self.readable = readable
         if not readable:
@@ -182,15 +156,11 @@ class ConfigStore:
         self._baseline.update(delta)
 
     def _write_raw(self, raw: dict) -> None:
-        """Temp file + os.replace. A bare write_text truncates the file if the
-        process dies mid-write, and instant apply multiplies the exposure."""
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_name(self.path.name + ".tmp")
         tmp.write_text(json.dumps(raw, indent=2, ensure_ascii=False) + "\n",
                        encoding="utf-8")
         os.replace(tmp, self.path)
-
-    # ---- the two states the panes have to show -----------------------------
 
     def divergence(self) -> dict[str, object]:
         """Config fields the file now sets differently from what we last saw.
@@ -226,7 +196,7 @@ class ConfigStore:
 
 
 class _Missing:
-    def __repr__(self) -> str:      # pragma: no cover - debugging aid
+    def __repr__(self) -> str:  # pragma: no cover
         return "<missing>"
 
 

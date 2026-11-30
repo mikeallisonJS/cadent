@@ -24,7 +24,7 @@ LISTENING = "Press your keys…"
 
 
 class ChordRecorderButton(QPushButton):
-    _key_event = Signal(int, bool)      # keycode, is_down — from the hook thread
+    _key_event = Signal(int, bool)
 
     def __init__(self, chord: str, *,
                  capture_keys: Callable[[Callable[[int, bool], None]], Callable[[], None]],
@@ -59,8 +59,6 @@ class ChordRecorderButton(QPushButton):
         if not self.recording:
             self._show_chord()
 
-    # ---- recording ----------------------------------------------------------
-
     def _toggle(self) -> None:
         self.cancel() if self.recording else self.start()
 
@@ -89,7 +87,7 @@ class ChordRecorderButton(QPushButton):
         self._show_chord()
 
     def _on_key(self, keycode: int, is_down: bool) -> None:
-        if self._recorder is None:        # a late event after cancel
+        if self._recorder is None:
             return
         result = self._recorder.on_event(keycode, is_down)
         if result is None:
@@ -100,8 +98,6 @@ class ChordRecorderButton(QPushButton):
         elif result.problem is not None:
             self._on_problem(result.problem)
 
-    # ---- widget plumbing ----------------------------------------------------
-
     def _show_chord(self) -> None:
         self.setText(describe_combo(self._chord))
 
@@ -109,11 +105,9 @@ class ChordRecorderButton(QPushButton):
         self.setProperty("recording", recording)
         a11y.repolish(self)
 
-    def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802 (Qt naming)
+    def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802
         if not self.recording:
             return super().keyPressEvent(event)
-        # Every key is the tap's while we listen: Space or Enter here would
-        # otherwise click the button and cancel the very recording it started.
         if event.key() == Qt.Key.Key_Escape:
             self.cancel()
         event.accept()
@@ -124,6 +118,5 @@ class ChordRecorderButton(QPushButton):
         event.accept()
 
     def focusOutEvent(self, event: QFocusEvent) -> None:  # noqa: N802
-        # Clicking elsewhere mid-recording is a cancel, not a chord.
         self.cancel()
         super().focusOutEvent(event)

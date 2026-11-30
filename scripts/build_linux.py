@@ -86,7 +86,6 @@ def build_appimage(dist: Path, version: str, out: Path, appimagetool: str) -> Pa
     appdir = REPO / "build" / "Cadent.AppDir"
     build_appdir(dist, appdir)
     target = out / appimage_name(version)
-    # --appimage-extract-and-run: CI runners have no FUSE.
     env = {**os.environ, "ARCH": ARCH, "APPIMAGE_EXTRACT_AND_RUN": "1"}
     subprocess.run([appimagetool, str(appdir), str(target)], check=True, env=env)
     return target

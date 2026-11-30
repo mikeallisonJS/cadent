@@ -29,15 +29,13 @@ import sys
 import time
 import wave
 
-# (engine, model, device). `auto` is what the app actually starts on, so it is
-# what gets measured; the CPU rows are there to price the fallback.
 CONFIGS = [
-    ("faster-whisper", "distil-small.en", "auto"),   # today's default
-    ("faster-whisper", "distil-small.en", "cpu"),    # and its CPU-only floor
-    ("faster-whisper", "distil-large-v3", "auto"),   # what a GPU box is told to pick
-    ("parakeet", "parakeet-tdt-0.6b-v2", "auto"),    # English-only checkpoint
+    ("faster-whisper", "distil-small.en", "auto"),
+    ("faster-whisper", "distil-small.en", "cpu"),
+    ("faster-whisper", "distil-large-v3", "auto"),
+    ("parakeet", "parakeet-tdt-0.6b-v2", "auto"),
     ("parakeet", "parakeet-tdt-0.6b-v3", "auto"),
-    ("parakeet", "parakeet-tdt-0.6b-v3", "cpu"),     # prices the failed-probe fallback
+    ("parakeet", "parakeet-tdt-0.6b-v3", "cpu"),
 ]
 
 UTTERANCE = (
@@ -45,15 +43,9 @@ UTTERANCE = (
     "design team that the updated mockups are due before the client presentation."
 )
 
-# 73 utterances of real read speech, LibriSpeech validation-clean. Small
-# enough to fetch in seconds and honest in a way synthesized speech is not —
-# a TTS voice is far easier than a person at a microphone, so a WER measured
-# on `--wav` alone would flatter every engine equally and rank none of them.
 WER_DATASET = "hf-internal-testing/librispeech_asr_dummy"
 WER_FILE = "clean/validation-00000-of-00001.parquet"
 
-
-# ---- scoring ---------------------------------------------------------------
 
 def normalize(text: str) -> list[str]:
     """Case and punctuation off, so Parakeet's native punctuation is neither
@@ -67,8 +59,8 @@ def edits(reference: list[str], hypothesis: list[str]) -> int:
     for i, ref in enumerate(reference, 1):
         current = [i]
         for j, hyp in enumerate(hypothesis, 1):
-            current.append(min(previous[j] + 1,          # deletion
-                               current[j - 1] + 1,       # insertion
+            current.append(min(previous[j] + 1,
+                               current[j - 1] + 1,
                                previous[j - 1] + (ref != hyp)))
         previous = current
     return previous[-1]
@@ -89,14 +81,12 @@ def enable_gpu_pack() -> None:
         os.environ["PATH"] = str(CUDA_DIR) + os.pathsep + os.environ.get("PATH", "")
 
 
-# ---- audio -----------------------------------------------------------------
-
 def make_wav(path: str) -> None:
     import win32com.client
 
     stream = win32com.client.Dispatch("SAPI.SpFileStream")
-    stream.Format.Type = 18  # SAFT16kHz16BitMono
-    stream.Open(path, 3)     # SSFMCreateForWrite
+    stream.Format.Type = 18
+    stream.Open(path, 3)
     voice = win32com.client.Dispatch("SAPI.SpVoice")
     voice.AllowAudioOutputFormatChangesOnNextSet = False
     voice.AudioOutputStream = stream
@@ -125,8 +115,6 @@ def load_wer_samples() -> list[tuple]:
              r["text"]) for r in table]
 
 
-# ---- the runs --------------------------------------------------------------
-
 def bench_latency(engine_name: str, model: str, device: str, wav_path: str) -> dict:
     import psutil
 
@@ -149,18 +137,11 @@ def bench_latency(engine_name: str, model: str, device: str, wav_path: str) -> d
     cold_s, text = run(audio)
     warm = sorted(run(audio)[0] for _ in range(5))
 
-    # The number that actually predicts dictation. Repeating one clip lets
-    # ONNX Runtime reuse a plan it will never get to reuse in real use, where
-    # every utterance is a different length — on DirectML that is the
-    # difference between 0.16 s and 0.49 s (#72). Whichever engine is under
-    # test, this is the honest column.
     varied = sorted(run(audio[:int(16000 * (3 + 0.41 * i))])[0] for i in range(8))
     rss_after = proc.memory_info().rss
 
     return {
         "engine": engine_name, "model": model, "device": device,
-        # Where it *landed*, which is the number that means anything: `auto`
-        # reports cpu when the GPU probe failed.
         "landed_on": getattr(engine, "device", "?"),
         "audio_s": round(duration, 2),
         "load_s": round(load_s, 2),
@@ -219,7 +200,7 @@ def main() -> None:
     if not args.wav and not args.wer:
         ap.error("one of --make-wav, --wav or --wer is required")
 
-    if args.engine:                      # one config, in this process
+    if args.engine:
         result = (bench_wer(args.engine, args.model, args.device, args.limit)
                   if args.wer else
                   bench_latency(args.engine, args.model, args.device, args.wav))

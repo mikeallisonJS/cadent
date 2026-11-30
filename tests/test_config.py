@@ -12,8 +12,7 @@ from cadent.config import AppOverride, Config, parse
 
 @pytest.fixture(autouse=True)
 def _win32_facts(pinned_win32_facts):
-    """Config defaults now come from the platform column (#144); these tests
-    describe the win32 shape (seed rules, "type" default), so pin it."""
+    ...
 
 
 def loaded(raw: dict) -> Config:
@@ -53,10 +52,8 @@ def test_default_overrides_route_notepad_to_clipboard():
     was the only fast 3/3-clean strategy in the ticket-17 sweep."""
     notepad = [o for o in loaded({}).app_overrides if o.process == "notepad.exe"]
     assert notepad and notepad[0].strategy == "clipboard"
-    # "" = the platform's own chord (Ctrl+V here); only the terminals need an
-    # explicit ctrl+shift+v.
     assert notepad[0].paste_chord == ""
-    assert notepad[0].settle_delay_ms >= 500  # cold Notepad pastes late
+    assert notepad[0].settle_delay_ms >= 500
 
 
 def test_overrides_round_trip_through_to_raw():
@@ -92,8 +89,6 @@ def test_a_scaffold_era_config_still_loads():
     assert cfg.hotkey == "<ctrl>+<cmd>"
     assert cfg.paused is False
 
-
-# ---- sanitizing: a typo can't brick the app, and it is reported ------------
 
 def test_wrong_typed_fields_reset_to_defaults():
     cfg = loaded({"hotkey": 5, "hotkey_mode": "bogus",
@@ -151,7 +146,7 @@ def test_a_bool_never_passes_for_an_int():
 
 def test_vocab_thresholds_default_and_are_tunable():
     cfg = loaded({})
-    assert cfg.vocab_fuzzy_threshold == 0.85       # ticket-04 decided values
+    assert cfg.vocab_fuzzy_threshold == 0.85
     assert cfg.vocab_fuzzy_threshold_short == 0.90
     assert loaded({"vocab_fuzzy_threshold": 0.95}).vocab_fuzzy_threshold == 0.95
 
@@ -166,20 +161,17 @@ def test_wrong_typed_shell_settings_reset():
     assert cfg.history_retention_days == 0
 
 
-# ---- defaults the charter and PRD pinned -----------------------------------
-
 def test_cleanup_mode_defaults():
     cfg = loaded({})
     assert cfg.cleanup_mode is False
     assert cfg.cleanup_hotkey == "<ctrl>+<shift>+<alt>"
-    # ticket-02 benchmark winner is the default cleanup model
     assert cfg.llm_model_path.endswith("Qwen3-4B-Instruct-2507-Q4_K_M.gguf")
 
 
 def test_shell_settings_default_off_and_keep_forever():
     cfg = loaded({})
-    assert cfg.autostart is False                 # charter: autostart off by default
-    assert cfg.history_retention_days == 0        # PRD 5.6: default keep forever
+    assert cfg.autostart is False
+    assert cfg.history_retention_days == 0
     assert cfg.setup_complete is False
 
 
@@ -197,8 +189,6 @@ def test_shell_settings_round_trip():
     assert reloaded.history_retention_days == 30
 
 
-# ---- M4 additions ----------------------------------------------------------
-
 def test_theme_defaults_to_following_windows():
     assert loaded({}).theme == "system"
     assert loaded({"theme": "dark"}).theme == "dark"
@@ -209,8 +199,6 @@ def test_an_unrecognised_theme_falls_back_and_is_reported():
     assert cfg.theme == "system"
     assert reported[0].field == "theme"
 
-
-# ---- a second speech engine (#72) ------------------------------------------
 
 def test_the_default_engine_is_still_whisper_on_the_cpu_safe_path():
     cfg = loaded({})
@@ -264,8 +252,6 @@ def test_a_bad_engine_does_not_take_a_good_runtime_down_with_it():
     cfg, _ = parse({"stt_engine": "kaldi", "stt_device": "cuda"})
     assert cfg.stt_device == "cuda"
 
-
-# ---- the cleanup runtime (#116) --------------------------------------------
 
 def test_cleanup_reaches_for_the_gpu_by_default():
     assert loaded({}).llm_runtime == "auto"

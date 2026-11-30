@@ -29,8 +29,6 @@ def window(qt_app):
     w.deleteLater()
 
 
-# ---- focus-visible ---------------------------------------------------------
-
 def focus(qt_app, widget, reason, kind=QEvent.Type.FocusIn):
     """Deliver a focus event the way Qt would, through installed filters."""
     qt_app.sendEvent(widget, QFocusEvent(kind, reason))
@@ -77,8 +75,6 @@ def test_install_returns_the_filter_so_it_stays_alive(qt_app):
     assert isinstance(focus_filter, a11y.FocusVisibleFilter)
     qt_app.removeEventFilter(focus_filter)
 
-
-# ---- naming ----------------------------------------------------------------
 
 def test_a_buddy_gives_a_bare_control_its_visible_label(qt_app):
     """A bare QComboBox reports name='' — the buddy is the whole fix, and it
@@ -138,8 +134,6 @@ def test_describe_carries_the_restart_warning(qt_app):
     assert "restarts" in combo.accessibleDescription()
 
 
-# ---- announcements ---------------------------------------------------------
-
 def test_announce_sets_the_message_and_dispatches(qt_app):
     status = QLabel()
     a11y.announce(status, "Step 3 of 6 — GPU support pack")
@@ -156,8 +150,6 @@ def test_announce_without_a_message_leaves_the_name_alone(qt_app):
 def test_announce_never_raises_without_an_assistive_tool(qt_app):
     a11y.announce(QLineEdit(), "anything")
 
-
-# ---- text scaling ----------------------------------------------------------
 
 def test_text_scale_is_a_sane_multiplier():
     """Absent means 100%; the setting itself tops out at 225%. The probe

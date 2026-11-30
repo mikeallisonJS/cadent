@@ -18,8 +18,6 @@ from . import models
 from .config import LLM_RUNTIMES, STT_ENGINES
 from .stt import ENGINES
 
-# The inversion of M3's ENGINE_FIELDS: one field, one engine. Everything not
-# listed here is a live field.
 FIELD_ENGINES: dict[str, str] = {
     "stt_engine": "stt",
     "stt_model": "stt",
@@ -35,16 +33,12 @@ FIELD_ENGINES: dict[str, str] = {
 }
 
 ENGINE_LABELS: dict[str, str] = {
-    # Not "Whisper": since #72 there are two speech engines, and announcing a
-    # restart of the one that isn't running is worse than naming neither.
     "stt": "the speech engine",
     "mic": "microphone capture",
     "hotkeys": "the hotkey listener",
     "llm": "the cleanup model",
 }
 
-# Inline hints, shown next to the control *before* it is touched. They carry a
-# rough duration because a two-second pause with no explanation is a mystery.
 RESTART_HINTS: dict[str, str] = {
     "stt": "⟳ Speech engine restarts when you pick a model (~2 s)",
     "mic": "⟳ Capture retargets to the new device on the next dictation",
@@ -52,57 +46,22 @@ RESTART_HINTS: dict[str, str] = {
     "llm": "⟳ The cleanup model reloads when you change this (~3 s)",
 }
 
-# Every faster-whisper model that loads, small-to-large — a superset of the
-# four the picker lists (#111). Kept as a name because `Config().stt_model`
-# has to be one of them, and that is worth a test.
 STT_MODEL_CHOICES = tuple(m.id for m in models.speech_models("faster-whisper"))
 
-# Parakeet checkpoints (#72). Both are int8 and CC-BY-4.0 — attribution
-# required, unlike the Whisper models — and differ only in the decoder: v2 is
-# English-only at 661 MB, v3 covers 25 languages at 670 MB.
 PARAKEET_MODEL_CHOICES = tuple(m.id for m in models.speech_models("parakeet"))
 
-# There is no engine dropdown to caption since #111: the engine is derived
-# from the model, so what each engine is for is said by the models it owns —
-# `models.SPEECH_MODELS` carries the prose now.
-
-# Whisper stays the default: it is the only one that runs well on any PC.
 DEFAULT_STT_ENGINE = "faster-whisper"
 
-# Which engines are only worth offering where there is a GPU to run them on
-# is a platform fact now (spec §1.3): `Capabilities.gpu_only_engines`. The
-# Settings pane and the wizard still gate through `requires_gpu()` rather
-# than each testing for "parakeet" in their own words (#72).
-
-# Model choices are engine-scoped: a flat list of *ids* cannot describe two
-# engines whose names have nothing in common (#72). The picker the user sees is
-# flat again since #111 — but only because every row carries its engine with
-# it, which is a property of `models.SPEECH_MODELS`, not of these tuples.
 ENGINE_MODEL_CHOICES: dict[str, tuple[str, ...]] = {
     engine: tuple(m.id for m in models.speech_models(engine))
     for engine in STT_ENGINES
 }
 
 DEFAULT_MODELS: dict[str, str] = {
-    "faster-whisper": "distil-small.en",   # the ticket-03 latency winner
-    # v2, not the newer v3: measured 2.87% WER against v3's 4.35% on
-    # LibriSpeech clean, and slightly faster. v3 buys 24 other languages,
-    # which an app that transcribes with language="en" cannot spend.
+    "faster-whisper": "distil-small.en",
     "parakeet": "parakeet-tdt-0.6b-v2",
 }
 
-# So are the runtimes. `directml` is meaningless to ctranslate2, and `cuda` on
-# the Parakeet path is a deliberate manual choice — it measured slower than
-# DirectML and would need a ~1.9 GB support pack that does not exist
-# (docs/research/parakeet-runtime.md).
-#
-# One table across speech and cleanup (#116). `auto` and `cpu` mean the same
-# sentence on both, and a user reading two runtime rows in one disclosure
-# should not have to work out whether two spellings of one thing differ.
-# No entry for the cleanup GPU rung, because nothing offers one: that ladder
-# reaches for the GPU without ever asking the user to name it — nor to name the
-# API behind it, which is the build's, not the user's (see
-# cleanup.RUNTIME_LADDERS).
 RUNTIME_LABELS: dict[str, str] = {
     "auto": "Automatic — use the GPU if it works",
     "cuda": "NVIDIA GPU (CUDA)",
@@ -110,16 +69,11 @@ RUNTIME_LABELS: dict[str, str] = {
     "cpu": "Processor only",
 }
 
-# Said in the Speech pane whenever the engine has no hotwords equivalent, so
-# nobody concludes from a populated Vocabulary pane that biasing is running.
 BIASING_NOTES: dict[str, str] = {
     "parakeet": "Parakeet can't be primed with your vocabulary while it "
                 "listens — your terms are still corrected afterwards.",
 }
 
-# A dropdown of plausible choices rather than a spinbox: nobody wants 137 days
-# of history, and the spinbox's auto-repeat was the only continuous writer in
-# the app (M4 §5.6, §7.3).
 RETENTION_CHOICES: tuple[tuple[int, str], ...] = (
     (0, "Keep forever"),
     (7, "7 days"),
@@ -128,9 +82,6 @@ RETENTION_CHOICES: tuple[tuple[int, str], ...] = (
     (365, "1 year"),
 )
 
-# Plain language, never the raw enum (M4 §5.5). `clipboard-no-restore` is not
-# a fourth strategy: it and `restore_clipboard: false` are two spellings of one
-# behaviour, so the dropdown offers three and restore is a checkbox.
 STRATEGY_LABELS: tuple[tuple[str, str], ...] = (
     ("type", "Type it"),
     ("clipboard", "Paste it"),

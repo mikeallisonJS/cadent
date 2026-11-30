@@ -37,8 +37,6 @@ def snips(tmp_path):
     })
 
 
-# ---- round-tripping is by construction, not by remembering ----------------
-
 def test_a_term_edit_preserves_comments_and_unknown_keys(vocab):
     write(vocab, {**read(vocab), "some_future_key": 1})
     jsonstore.upsert_term(vocab, "Cadent", ["local flow"])
@@ -61,8 +59,6 @@ def test_writes_are_atomic_and_leave_no_temp_behind(tmp_path, vocab):
     jsonstore.upsert_term(vocab, "Postgres")
     assert [p.name for p in tmp_path.iterdir()] == ["vocabulary.json"]
 
-
-# ---- vocabulary rows -------------------------------------------------------
 
 def test_a_new_term_appends_because_order_is_priority(vocab):
     """pack_hotwords() packs in file order and drops the overflow, so a new
@@ -121,8 +117,6 @@ def test_a_written_term_is_live_on_the_next_dictation(vocab):
     assert vocabulary.Term("Postgres", ("post gres",)) in terms
 
 
-# ---- nothing is refused or reverted under the user's hands ----------------
-
 def test_a_duplicate_term_is_written_anyway(vocab):
     """Writing two colliding keys to JSON is lossless; the collapse only
     happens at load. The pane warns inline; it does not refuse."""
@@ -138,8 +132,6 @@ def test_an_empty_replacement_is_written_anyway(snips):
     jsonstore.upsert_snippet(snips, "my sig", "")
     assert read(snips)["my sig"] == ""
 
-
-# ---- snippets --------------------------------------------------------------
 
 def test_a_snippet_edit_preserves_comments(snips):
     jsonstore.upsert_snippet(snips, "my sig", "Regards,\nMe")
@@ -170,8 +162,6 @@ def test_a_multi_line_replacement_round_trips(snips):
     assert warning is None
     assert table[snippets.normalize("my sig")] == "Line one\nLine two\n\nLine four"
 
-
-# ---- an unreadable file is never written to -------------------------------
 
 def test_an_unparseable_file_refuses_every_write(tmp_path):
     """Editing is disabled in the pane, so the UI can never overwrite a file

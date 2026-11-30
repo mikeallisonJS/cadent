@@ -24,7 +24,7 @@ EXE = (DIST / "Cadent.app" / "Contents" / "MacOS" / "Cadent" if IS_DARWIN
        else DIST / "Cadent" / "Cadent.exe")
 LOG_HINT = ("~/Library/Application Support/Cadent/cadent.log" if IS_DARWIN
             else "%LOCALAPPDATA%/Cadent/cadent.log")
-STARTUP_GRACE_S = 20    # imports + Qt + tray + background STT preload kickoff
+STARTUP_GRACE_S = 20
 
 
 def fail(msg: str) -> int:
@@ -48,9 +48,6 @@ def main() -> int:
                         f"see {LOG_HINT}")
         time.sleep(0.5)
 
-    # A second copy must bounce off the single-instance guard — the named
-    # mutex on Windows, the flock on macOS — which proves the first one really
-    # is Cadent up and running, not a zombie process object.
     second = subprocess.run([str(EXE)], timeout=30)
     if second.returncode != 1:
         proc.terminate()

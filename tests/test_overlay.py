@@ -16,18 +16,11 @@ from cadent.theme.tokens import tokens
 
 @pytest.fixture
 def overlay(styled, fake_platform):
-    # `styled`, because the pill elides in the stylesheet's font — unstyled,
-    # the label measures in whatever the machine's default font is (#143).
-    # A fake platform, because these are app-logic tests: whether *this*
-    # machine has animations enabled is the adapter's business, and a CI
-    # runner answers differently than a desktop.
     widget = Overlay(Config(), tokens("dark"), platform=fake_platform)
     yield widget
     widget.hide()
     widget.deleteLater()
 
-
-# ---- click-through and screen-reader posture -------------------------------
 
 def test_the_pill_is_click_through_at_all_times(overlay):
     """PRD §5.7: there is never a dead zone that eats clicks or a stray drag
@@ -57,15 +50,13 @@ def test_the_pill_survives_the_app_being_inactive(overlay):
         Qt.WidgetAttribute.WA_MacAlwaysShowToolWindow)
 
 
-# ---- realization at startup ------------------------------------------------
-
 def test_realize_creates_the_native_window_while_staying_hidden(overlay):
     """Without this the first pill of every session pays window-creation and
     first-paint cost no later one does."""
     overlay.realize()
     assert overlay.isVisible() is False
     assert overlay.windowOpacity() == 1.0
-    assert overlay.winId()          # a native handle exists
+    assert overlay.winId()
 
 
 def test_realizing_twice_is_harmless(overlay):
@@ -73,8 +64,6 @@ def test_realizing_twice_is_harmless(overlay):
     overlay.realize()
     assert overlay.isVisible() is False
 
-
-# ---- geometry --------------------------------------------------------------
 
 def test_the_top_level_exceeds_the_pill_by_the_shadow_margin(overlay):
     """A geometric consequence: the shadow needs room, so the translucent
@@ -145,8 +134,6 @@ def test_the_screen_is_resolved_rather_than_assumed_primary(overlay):
     assert overlay._target_screen() in QGuiApplication.screens()
 
 
-# ---- rendering the states --------------------------------------------------
-
 def test_recording_shows_the_meter_and_the_mode_glyph(overlay):
     overlay.show_recording()
     assert overlay._meter.isVisible()
@@ -208,8 +195,6 @@ def test_the_hide_toggle_suppresses_activity_but_not_failure(qt_app):
     widget.deleteLater()
 
 
-# ---- the meter -------------------------------------------------------------
-
 def test_bars_never_fully_collapse(overlay):
     """A meter at literal zero is indistinguishable from a frozen one."""
     overlay.show_recording()
@@ -237,7 +222,7 @@ def test_silence_is_only_called_after_the_hold_time(overlay):
     overlay.show_recording()
     overlay.level_source = lambda: 0.0
     overlay._meter.tick()
-    assert overlay._meter.silent is False        # not yet — 2 s has to pass
+    assert overlay._meter.silent is False
 
 
 def test_the_meter_morphs_into_the_sweep_in_the_same_geometry(overlay):
@@ -257,8 +242,6 @@ def test_the_sweep_moves_between_frames(overlay):
     assert list(overlay._meter._bars) != first
 
 
-# ---- theming ---------------------------------------------------------------
-
 def test_the_pill_keeps_its_own_chrome_so_it_survives_high_contrast(overlay):
     """It is a HUD over other apps with its own non-inverting surface; forcing
     it into the system contrast palette would put a bright slab over the
@@ -272,8 +255,6 @@ def test_switching_theme_gives_the_pill_a_different_dark_never_a_light_one(overl
     assert tokens("light")["hud_surface"] in overlay.pill.styleSheet()
     assert tokens("dark")["hud_surface"] not in overlay.pill.styleSheet()
 
-
-# ---- motion (§4.6, §4.7) ---------------------------------------------------
 
 def test_the_pill_is_near_opaque_not_translucent(overlay):
     """It sits over white pages, video and code: legibility beats

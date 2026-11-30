@@ -58,8 +58,6 @@ class DetailDialog(QDialog):
         head.addWidget(label)
         head.addStretch()
         copy_btn = QPushButton("Copy")
-        # Both blocks label their button "Copy", so the visible text alone
-        # announces as "Copy button" twice with nothing to tell them apart.
         copy_btn.setAccessibleName(f"Copy {title.lower()}")
         copy_btn.clicked.connect(lambda: QApplication.clipboard().setText(text))
         head.addWidget(copy_btn)
@@ -80,9 +78,6 @@ class HistoryWindow(QWidget):
         self.resize(800, 500)
 
         self.search_box = QLineEdit(placeholderText="Search dictations…")
-        # A placeholder is not an accessible name — Qt reports name='' for a
-        # QLineEdit that has only placeholderText, and a placeholder vanishes
-        # the moment anything is typed (§8.3).
         self.search_box.setAccessibleName("Search dictations")
         self.search_box.textChanged.connect(self.refresh)
         self.copy_raw_btn = QPushButton("Copy raw")

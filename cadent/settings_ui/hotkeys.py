@@ -25,8 +25,6 @@ class HotkeysPane(QWidget):
                                   int(t["sp_6"]), int(t["sp_5"]))
         layout.setSpacing(int(t["sp_3"]))
 
-        # Not a config field: it only says how the *next* recording names a
-        # modifier, and the chord itself shows which it got.
         self.sided = QCheckBox()
 
         def recorder(field: str) -> ChordRecorderButton:
@@ -41,8 +39,6 @@ class HotkeysPane(QWidget):
             self.hotkey = recorder("hotkey")
             self.cleanup_hotkey = recorder("cleanup_hotkey")
         else:
-            # The desktop owns the binding: say what it reports, not what the
-            # file asks for, and never offer a recorder that cannot hear keys.
             self.hotkey = self._owned("dictate", "hotkey", caps)
             self.cleanup_hotkey = self._owned("cleanup", "cleanup_hotkey", caps)
         self.mode = QComboBox()
@@ -59,8 +55,6 @@ class HotkeysPane(QWidget):
         self.error = label("", "Danger")
         self.error.setVisible(False)
 
-        # A quiet line for anything config.json disagrees with us
-        # about in this pane's own fields (§7.4, §7.5).
         self.notice = Notice(t, "", [])
         self.notice.setVisible(False)
         layout.addWidget(self.notice)
@@ -98,9 +92,6 @@ class HotkeysPane(QWidget):
 
         self.mode.currentIndexChanged.connect(
             lambda _i: ctx.set("hotkey_mode", self.mode.currentData()))
-        # The one auto-repeating control in the app. Coalesced, because under
-        # instant apply holding the arrow would rebuild the hotkey listener on
-        # every tick — the coalesce gates the engine restart, not the disk.
         self.min_hold.valueChanged.connect(
             lambda value: ctx.set("min_hold_ms", value, coalesce=True))
         self.min_hold.editingFinished.connect(ctx.store.flush)
@@ -111,19 +102,13 @@ class HotkeysPane(QWidget):
         return runnable_combo(getattr(self.ctx.config, field), default, caps)
 
     def _owned(self, shortcut: str, field: str, caps):
-        """A read-only line for a chord the desktop binds."""
         if not caps.hotkey_available:
             return label("Off", "RowDesc")
         reported = platform_pkg.current().hotkey_tap.bindings().get(shortcut)
         return label(reported or describe_combo(
             self._run_combo(field, caps), caps.modifier_captions), "RowDesc")
 
-    # ---- recording outcomes -------------------------------------------------
-
     def _commit_chord(self, field: str, chord: str) -> None:
-        """A recorded chord is parseable by construction — the recorder only
-        spells parts the table knows — so the write is unconditional. The
-        listener is rebuilt on the commit (`hotkeys` engine), never mid-press."""
         self.error.setVisible(False)
         widget = self.hotkey if field == "hotkey" else self.cleanup_hotkey
         widget.set_chord(chord)
@@ -131,7 +116,6 @@ class HotkeysPane(QWidget):
             self.ctx.set(field, chord)
 
     def _show_problem(self, problem: str) -> None:
-        """The keys pressed are not a hotkey; say why, keep the old chord."""
         self.error.setText(problem)
         self.error.setVisible(True)
         a11y.announce(self.error, problem)

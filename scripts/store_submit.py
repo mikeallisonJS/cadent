@@ -57,14 +57,9 @@ CREDENTIAL_VARS = (
     "STORE_PRODUCT_ID",
 )
 
-# The Store downloads and scans the installer between commit and ready. A
-# ~110 MB package has been taking a few minutes; the cap is for a fetch that
-# never finishes, not a tight estimate.
 POLL_INTERVAL = 10.0
 POLL_TIMEOUT = 20 * 60.0
 
-# (method, url, headers, body) -> (status, parsed JSON body). The seam the
-# tests replace, so nothing in them reaches Microsoft.
 Transport = Callable[[str, str, dict[str, str], bytes | None], tuple[int, dict]]
 
 
@@ -115,8 +110,6 @@ def http_transport(
         with urllib.request.urlopen(request, timeout=60) as response:
             status, raw = response.status, response.read()
     except urllib.error.HTTPError as error:
-        # The API describes its refusals in the body of a 4xx, so the body is
-        # the useful part and the exception is not.
         status, raw = error.code, error.read()
     except urllib.error.URLError as error:
         raise StoreError(f"{method} {url} could not be reached: {error.reason}") from error
@@ -138,8 +131,6 @@ def check_package_url(url: str) -> None:
     if not url.startswith("https://"):
         raise StoreError(f"package URL must be https: {url}")
     opener = urllib.request.build_opener(_NoRedirect)
-    # Named, because Cloudflare answers 403 to urllib's default User-Agent and
-    # that would read as a broken URL when it is only a blocked client.
     request = urllib.request.Request(url, method="HEAD", headers={"User-Agent": USER_AGENT})
     try:
         with opener.open(request, timeout=60) as response:
@@ -191,8 +182,6 @@ class StoreClient:
             )
             token = payload.get("access_token")
             if status != 200 or not token:
-                # error_description is Entra's own wording (expired secret,
-                # unknown client) and never echoes the secret back.
                 reason = payload.get("error_description") or payload.get("error") or "no token"
                 raise StoreError(f"could not authenticate to the Store API ({status}): {reason}")
             self._token = token
@@ -215,8 +204,6 @@ class StoreClient:
         status, payload = self.transport(method, f"{API}{path}", headers, data)
         if status >= 400 or payload.get("isSuccess") is False:
             raise StoreError(f"{method} {path} failed ({status}): {describe_errors(payload)}")
-        # A success can still carry warnings, and a warning about the listing
-        # is worth reading before certification reads it for you.
         for error in payload.get("errors") or []:
             if isinstance(error, dict):
                 print(f"  note from the Store - {describe_errors({'errors': [error]})}")
@@ -269,9 +256,6 @@ def submit(client: StoreClient, url: str, *, force: bool = False, **poll) -> str
 
     packages = client.call("GET", f"{base}/packages").get("packages") or []
     if len(packages) != 1:
-        # One installer, one architecture is what the first submission set
-        # up. Anything else was changed by hand, and guessing which package
-        # a new URL belongs to is not this script's call.
         raise StoreError(
             f"expected exactly one package in the draft, found {len(packages)}. "
             "Update this submission in Partner Center."
@@ -285,10 +269,6 @@ def submit(client: StoreClient, url: str, *, force: bool = False, **poll) -> str
 
     print(f"Package URL: {package.get('packageUrl')} -> {url}")
     updated = {**package, "packageUrl": url}
-    # The Store hands the switches back with a space in front that was never
-    # typed, then counts it against its own 40-character limit - which the
-    # three Inno switches meet exactly, so the draft it returned is one it
-    # refuses to take back.
     if isinstance(updated.get("installerParameters"), str):
         updated["installerParameters"] = updated["installerParameters"].strip()
     client.call("PUT", f"{base}/packages", {"packages": [updated]})

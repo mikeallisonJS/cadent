@@ -35,20 +35,11 @@ from .keycodes import DARWIN_KEYCODES
 
 log = logging.getLogger(__name__)
 
-# ---- speech runtimes: one rung (spec §4.1, ADR 0003) --------------------------
-
-# Both engines run on the CPU and nothing else: ctranslate2 ships no Metal/MPS
-# backend on arm64, and the CoreML execution provider crashes on Parakeet at
-# first inference (microsoft/onnxruntime#26355). `auto` stays the stored
-# default — a one-rung ladder is still a ladder — and stray `cuda`/`directml`
-# config values sanitize back to it (config.sanitize reads this fact).
 STT_RUNTIMES: dict[str, tuple[str, ...]] = {
     "faster-whisper": ("auto", "cpu"),
     "parakeet": ("auto", "cpu"),
 }
 
-
-# ---- autostart: the LaunchAgent plist (spec §6.1) -----------------------------
 
 LAUNCH_AGENT_LABEL = "com.mikeallisonjs.cadent"
 
@@ -71,15 +62,6 @@ class DarwinAutostart:
         return self._agents_dir / f"{LAUNCH_AGENT_LABEL}.plist"
 
     def _program_arguments(self) -> list[str]:
-        """What launchd runs at login: the installed bundle's executable when
-        packaged, else the venv interpreter on the module entrypoint.
-
-        Frozen is its own case (#171) — inside Cadent.app, `sys.executable`
-        *is* the app, and `-m cadent` would be two strings left sitting in the
-        argv of a process that has no module to run. This is the twin of the
-        Run-key adapter's frozen branch. No pythonw analogue is needed either
-        way: launchd sessions have no console.
-        """
         if getattr(sys, "frozen", False):
             return [sys.executable]
         return [sys.executable, "-m", "cadent"]
@@ -102,9 +84,6 @@ class DarwinAutostart:
 
     def is_enabled(self) -> bool:
         return self._plist_path.exists()
-
-
-# ---- single instance: fcntl.flock (spec §6.2) ---------------------------------
 
 
 class DarwinSingleInstance:
@@ -131,12 +110,6 @@ class DarwinSingleInstance:
         pass
 
 
-# ---- desktop environment (spec §6.3) ------------------------------------------
-
-
-# Apple's documented deep link straight to the Accessibility list — the wizard
-# step and the Settings banner both land the user on the exact pane the grant
-# lives in rather than at the front door of System Settings.
 ACCESSIBILITY_SETTINGS_URL = (
     "x-apple.systempreferences:com.apple.preference.security"
     "?Privacy_Accessibility")
@@ -162,7 +135,7 @@ class DarwinDesktop:
 
     def open_path(self, path: Path) -> None:
         try:
-            subprocess.Popen(["open", str(path)])  # associated app, not a Finder reveal
+            subprocess.Popen(["open", str(path)])
         except Exception:
             pass
 
@@ -200,17 +173,12 @@ class DarwinDesktop:
         return "#000000"
 
     def watch_tray_ink(self, on_change: Callable[[], None]) -> None:
-        pass    # the menu bar repaints the mask itself; nothing to watch
+        pass
 
     def stop_watching_tray_ink(self) -> None:
         pass
 
 
-# ---- keyboard output: CGEvent (spec §2) ---------------------------------------
-
-# CGEventKeyboardSetUnicodeString truncates past 20 UTF-16 units per event
-# (spec §2) — typing is a paced multi-event sequence, never atomic, which is
-# why darwin's ladder never falls through to it.
 TYPE_CHUNK_UNITS = 20
 
 
@@ -225,17 +193,11 @@ class DarwinKeyboard:
 
         for chunk in utf16_chunks(units, TYPE_CHUNK_UNITS):
             raw = b"".join(u.to_bytes(2, "little") for u in chunk)
-            # The chunker keeps surrogate pairs whole, so real text decodes
-            # cleanly; a *lone* surrogate (mojibake input) becomes U+FFFD here
-            # rather than raising at the pyobjc str boundary — typed
-            # replacement beats an exception that aborts the whole insert.
             text = raw.decode("utf-16-le", errors="replace")
             for is_down in (True, False):
                 event = CGEventCreateKeyboardEvent(None, 0, is_down)
                 CGEventKeyboardSetUnicodeString(event, len(chunk), text)
                 CGEventPost(kCGHIDEventTap, event)
-        # CGEventPost reports nothing — there is no detectable short send on
-        # darwin, which is exactly why auto-learn is Windows-only (spec §2).
         return True
 
     def send_chord(self, keys: list[int]) -> None:
@@ -250,16 +212,8 @@ class DarwinKeyboard:
             kCGHIDEventTap,
         )
 
-        # Keyed by the same Carbon codes _CARBON_MODIFIERS names in
-        # keycodes.py; the CGEventFlags side is a Quartz fact and so lives
-        # here, where Quartz may load.
         flag_for = {55: kCGEventFlagMaskCommand, 56: kCGEventFlagMaskShift,
                     58: kCGEventFlagMaskAlternate, 59: kCGEventFlagMaskControl}
-        # Apps read the modifier state off each event's flags, not off which
-        # synthetic keys happen to be down — so the chord's mask rides on
-        # every event, and drains as each modifier releases (a release still
-        # carrying its own flag reads as a stuck modifier to flag-tracking
-        # apps).
         mask = 0
         for key in keys:
             mask |= flag_for.get(key, 0)
@@ -292,10 +246,6 @@ class DarwinKeyboard:
                     & mask)
 
 
-# ---- clipboard: NSPasteboard (spec §2) ----------------------------------------
-
-# The de-facto standard marker clipboard managers honour for "don't keep this"
-# — the ExcludeClipboardContentFromMonitorProcessing analogue.
 _TRANSIENT_TYPE = "org.nspasteboard.TransientType"
 
 
@@ -322,9 +272,6 @@ class DarwinClipboard:
         from AppKit import NSPasteboard
 
         return int(NSPasteboard.generalPasteboard().changeCount())
-
-
-# ---- focused app: NSWorkspace + the AX/secure-input preflights (spec §2, §5.1) -
 
 
 class DarwinFocusedApp:
@@ -457,7 +404,6 @@ class DarwinFocusedApp:
 
     @staticmethod
     def _identity(app) -> str:
-        """ADR 0004's ladder for one NSRunningApplication."""
         bundle_id = app.bundleIdentifier()
         if bundle_id:
             return str(bundle_id)
@@ -474,8 +420,6 @@ class DarwinFocusedApp:
 
     @staticmethod
     def _secure_input_culprit() -> str:
-        """The app holding secure input, by name — the session dictionary
-        carries the culprit PID (spec §2)."""
         try:
             from AppKit import NSRunningApplication
             from Quartz import CGSessionCopyCurrentDictionary
@@ -493,9 +437,6 @@ class DarwinFocusedApp:
         except Exception:
             log.debug("secure-input culprit lookup failed", exc_info=True)
             return "another app"
-
-
-# ---- hardware probes (spec §4) ------------------------------------------------
 
 
 class DarwinHardware:
@@ -529,16 +470,7 @@ class DarwinHardware:
         return True
 
 
-# ---- hotkey tap: pynput listen-only (spec §3) ---------------------------------
-
-
 def _pynput_vk(key) -> int | None:
-    """The Carbon keycode behind a pynput key object, or None.
-
-    pynput hands named keys as `Key` enum members (whose `.value` is the
-    KeyCode) and everything else as a bare `KeyCode`; either way `vk` is the
-    Carbon code the chord tables speak. None for events pynput could not
-    convert — the caller drops those."""
     if key is None:
         return None
     keycode = getattr(key, "value", key)
@@ -593,19 +525,8 @@ class DarwinHotkeyTap:
         return {}
 
 
-# ---- the assembled platform ---------------------------------------------------
-
-
 def create() -> Platform:
     return Platform(
-        # The injection column of spec §1.3 (#144): paste by default with no
-        # automatic fall-through (ADR 0001), no seed overrides and no
-        # learned ones (§5.2), identity is the bundle id (ADR 0004). #145
-        # adds the hotkey column: the Accessibility preflight (ADR 0002).
-        # #146 adds the runtime column (ADR 0003): one speech rung, no
-        # engine gated on a GPU, the runtime combo hidden, no pack to
-        # download. #148 adds the UI facts: the running-apps picker and the
-        # words a zero-only capture deserves (§7).
         capabilities=dataclasses.replace(
             CAPABILITIES,
             keycode_table=DARWIN_KEYCODES,
@@ -632,10 +553,6 @@ def create() -> Platform:
             modifier_captions={"ctrl": "Ctrl", "shift": "Shift",
                                "alt": "Option", "option": "Option",
                                "win": "Cmd", "cmd": "Cmd"},
-            # One Appearance control here, not Windows' app/system pair — and
-            # the contrast setting is called Increase contrast. Qt's
-            # contrastPreference() reports it on this platform too, so the
-            # reason line is reachable and must name the right setting.
             theme_subtitle="Follows your Mac's Appearance setting",
             high_contrast_reason=("macOS is set to increase contrast, so "
                                   "Cadent is following your system colours"),

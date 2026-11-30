@@ -40,8 +40,6 @@ def make_manager(qt_app):
         mgr.setParent(None)
     
 
-# ---- pixmaps ---------------------------------------------------------------
-
 def test_generated_indicators_cover_the_set_qss_cannot_draw(qt_app):
     t = tokens("dark")
     generated = pixmaps.generate("dark", t)
@@ -69,13 +67,11 @@ def test_generation_is_cached_per_theme(qt_app):
         pixmaps.generate("dark", t).toggle_on
 
 
-# ---- stylesheet ------------------------------------------------------------
-
 @pytest.mark.parametrize("theme", ["dark", "light"])
 def test_stylesheet_renders_with_every_token_substituted(qt_app, theme):
     t = tokens(theme)
     sheet = qss.render(t, pixmaps.generate(theme, t))
-    assert "$" not in sheet          # no unsubstituted placeholder survived
+    assert "$" not in sheet
     assert t["bg"] in sheet
     assert t["hud_surface"] in sheet
 
@@ -107,7 +103,6 @@ def test_focus_ring_is_scoped_to_keyboard_focus_only(qt_app):
     sheet = qss.render(t, pixmaps.generate("dark", t))
     assert 'kbdFocus="true"' in sheet
     assert not re.search(r"[^-\w]:focus\s*\{[^}]*outline", sheet)
-    # The accent CTA gets the near-white ring; the plain one is invisible on it.
     assert 'QPushButton#Accent[kbdFocus="true"]' in sheet
     assert t["focus_ring_on_accent"] in sheet
 
@@ -119,14 +114,10 @@ def test_stylesheet_applies_to_a_real_application(qt_app):
     assert qt_app.styleSheet() == sheet
 
 
-# ---- manager ---------------------------------------------------------------
-
 def test_manager_forces_fusion(qt_app, make_manager):
     """Fusion unconditionally: the design was proven on it, and it collapses
     the Windows 10 divergence where windowsvista cannot render dark at all."""
     make_manager("dark")
-    # With a sheet installed `style()` is Qt's stylesheet proxy, which reports
-    # no object name; drop the sheet and the base style shows through.
     qt_app.setStyleSheet("")
     assert "fusion" in qt_app.style().objectName().lower()
 

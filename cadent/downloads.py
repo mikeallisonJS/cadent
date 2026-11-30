@@ -44,10 +44,6 @@ from pathlib import Path
 
 log = logging.getLogger(__name__)
 
-# Decimal, not binary: this caption sits under a picker row that already
-# disclosed a size, and Hugging Face quotes decimal too. A bar counting in MiB
-# beneath a row counting in MB would report "1.4 GB of 1.4 GB" against a row
-# promising 1.5 GB, and leave the user to work out which of the two lied.
 _MB = 1_000_000
 _GB = 1_000 * _MB
 
@@ -107,11 +103,9 @@ class Download:
     def __init__(self, on_progress: Callable[[Progress], None] | None = None) -> None:
         self._on_progress = on_progress
         self._stop = threading.Event()
-        self._expected = 0      # every byte of the job, known before the first
-        self._banked = 0        # whole files that have landed
-        self._in_flight = 0     # bytes of the file currently downloading
-
-    # ---- what the caller drives ---------------------------------------------
+        self._expected = 0
+        self._banked = 0
+        self._in_flight = 0
 
     def expect(self, total: int) -> None:
         self._expected = total
@@ -142,8 +136,6 @@ class Download:
     def progress(self) -> Progress:
         return Progress(self._banked + self._in_flight, self._expected)
 
-    # ---- what huggingface_hub drives ----------------------------------------
-
     @property
     def tqdm_class(self) -> type:
         """The bar class to hand hub. Bound to this download, so every file's
@@ -152,10 +144,6 @@ class Download:
 
         class _Bar(_tqdm()):
             def __init__(self, *args, **kwargs) -> None:
-                # hub passes no `disable` to a class that isn't its own tqdm
-                # subclass, and a bar painting itself onto a windowed app's
-                # stderr helps nobody. Our accounting runs before super(), so
-                # switching the display off costs nothing.
                 kwargs["disable"] = True
                 super().__init__(*args, **kwargs)
 
@@ -166,11 +154,7 @@ class Download:
         return _Bar
 
     def _advance(self, delta: int) -> None:
-        """One chunk, from the downloading thread. Checked before it is banked,
-        so a cancel never credits the chunk it refused."""
         self.raise_if_cancelled()
-        # Negative: hub rewinds its own bar when a server ignores a Range header
-        # and re-sends a file we were resuming.
         self._in_flight = max(0, self._in_flight + delta)
         self._report()
 
@@ -180,22 +164,12 @@ class Download:
 
 
 def _tqdm() -> type:
-    """tqdm's own class, imported late.
-
-    Subclassed rather than duck-typed because hub reaches for more of the
-    interface than `update` — `set_postfix_str`, `refresh`, the context manager
-    — and the set differs by path.
-    """
     from tqdm import tqdm
 
     return tqdm
 
 
-# ---- the hub calls, named so tests can stand in for them --------------------
-
-
 def _repo_files(repo: str) -> dict[str, int]:
-    """Every file in the repo and its size, in one call."""
     from huggingface_hub import HfApi
 
     info = HfApi().model_info(repo, files_metadata=True)
@@ -206,10 +180,6 @@ def _download_file(repo: str, name: str, *, download: Download,
                    cache_dir: Path | None, local_dir: Path | None) -> Path:
     from huggingface_hub import hf_hub_download
 
-    # No `revision`: the default writes `refs/main` into the cache, which is
-    # what faster-whisper's own `local_files_only` lookup resolves against.
-    # Pinning the commit we sized would skip that ref and hide the download
-    # from the very loader it was for.
     return Path(hf_hub_download(
         repo, name,
         cache_dir=str(cache_dir) if cache_dir else None,
@@ -219,19 +189,9 @@ def _download_file(repo: str, name: str, *, download: Download,
 
 
 def _disable_xet() -> None:
-    """Route hub over plain HTTP for the rest of the process.
-
-    `is_xet_available()` reads this constant on every call, so setting it here
-    is enough — unlike the `HF_HUB_DISABLE_XET` environment variable it is
-    normally derived from, which is read once at import and so is already too
-    late by the time anything asks us to download.
-    """
     from huggingface_hub import constants
 
     constants.HF_HUB_DISABLE_XET = True
-
-
-# ---- the one entry point ----------------------------------------------------
 
 
 def fetch(repo: str, patterns: list[str], download: Download, *,

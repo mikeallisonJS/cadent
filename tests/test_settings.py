@@ -75,7 +75,7 @@ def test_clipboard_no_restore_is_a_spelling_of_paste_not_a_fourth_strategy():
 
 def test_retention_offers_plausible_choices_including_keep_forever():
     values = [days for days, _ in settings.RETENTION_CHOICES]
-    assert values[0] == 0                      # PRD 5.6 default
+    assert values[0] == 0
     assert settings.retention_label(0) == "Keep forever"
     assert settings.retention_label(30) == "30 days"
 
@@ -87,8 +87,6 @@ def test_a_hand_edited_retention_still_reads_as_something():
 def test_the_default_stt_model_is_offered():
     assert Config().stt_model in settings.STT_MODEL_CHOICES
 
-
-# ---- engine-scoped choices (#72) ------------------------------------------
 
 def test_model_choices_are_scoped_to_the_engine():
     """A flat list of faster-whisper names can't describe two engines."""

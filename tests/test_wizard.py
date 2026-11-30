@@ -28,7 +28,6 @@ from cadent.wizard import (
     WizardState,
 )
 
-# ---- page order and gating (§6.1, §6.3) ------------------------------------
 
 def test_the_pages_run_in_order():
     state = WizardState(gpu_eligible=True)
@@ -78,11 +77,7 @@ def test_the_gpu_model_and_hotkey_pages_can_be_skipped():
     state = WizardState(gpu_eligible=True, permission_needed=True)
     assert state.can_skip(GPU) is True
     assert state.can_skip(HOTKEY) is True
-    # The one gated page is also the one that needs the network, which is why
-    # it is skippable: an offline machine was otherwise walled in on page five.
     assert state.can_skip(MODEL) is True
-    # The permission step needs no Skip: Next is never gated on the grant —
-    # the Settings banner carries the nag, the wizard only teaches.
     for page in (WELCOME, BASICS, PERMISSION, DONE):
         assert state.can_skip(page) is False
 
@@ -94,7 +89,6 @@ def test_skip_withdraws_from_the_model_page_while_a_download_runs():
     assert state.can_skip(MODEL) is True
     state.downloading = True
     assert state.can_skip(MODEL) is False
-    # The other two are unaffected — no download of theirs is at stake.
     assert WizardState(gpu_eligible=True, downloading=True).can_skip(GPU) is True
 
 
@@ -102,7 +96,7 @@ def test_skipping_the_model_is_not_a_completed_setup():
     """Skipping lands exactly where Cancel does: resident in the tray with
     dictation off and a bold "Finish setup…" to come back through."""
     state = WizardState()
-    state.pages()                       # skip does not change the sequence
+    state.pages()
     assert state.can_skip(MODEL) is True
     assert state.is_complete(DONE) is False
 
@@ -121,21 +115,14 @@ def test_escape_goes_inert_while_a_download_is_running():
     assert state.can_cancel() is False
 
 
-# ---- the window ------------------------------------------------------------
-
 @pytest.fixture
 def wizard(qt_app, tmp_path, monkeypatch, pinned_win32_facts, machine):
-    # Pinned to a machine with nothing for DirectML to run on, so the model
-    # page's contents don't depend on the developer's graphics card (#72) —
-    # and to the win32 facts, so the gpu-only chips these pages describe
-    # don't depend on the developer's OS (#146). The darwin wizard surfaces
-    # are #148's. The GPU box has its own fixture below.
     monkeypatch.setattr(hardware, "any_speech_model_downloaded", lambda _d: False)
     machine(dx12=False)
     store = ConfigStore(tmp_path / "config.json")
     win = SetupWizard(store, devices=["Rode NT-USB Mini"])
     yield win
-    win._completed = True       # don't emit a cancel on teardown
+    win._completed = True
     win.close()
     win.deleteLater()
 
@@ -247,8 +234,6 @@ def test_cancelling_reports_incompletion(qt_app, tmp_path, monkeypatch):
     assert results == [False]
 
 
-# ---- the pages themselves --------------------------------------------------
-
 def test_no_page_restates_its_title_as_a_card_heading(wizard):
     """Tracked caps name a card inside a page (§1.5); a heading that repeats
     the page title one line above it names nothing. f0d1937 swept this out of
@@ -317,8 +302,6 @@ def test_the_curated_list_is_what_the_wizard_offers(wizard):
     assert [wizard.model.itemData(i) for i in range(wizard.model.count())] == \
         [m.id for m in models.listed_speech_models()]
 
-
-# ---- the darwin wizard (spec §7, #148) -------------------------------------
 
 @pytest.fixture
 def darwin_wizard(qt_app, tmp_path, monkeypatch, machine):
@@ -392,8 +375,6 @@ def test_next_is_never_gated_on_the_grant(darwin_wizard):
     assert win.next_button.isEnabled() is True
 
 
-# ---- Parakeet on the model page (#72, #111) --------------------------------
-
 def to_model_page(wizard):
     while wizard.page != MODEL:
         wizard.advance()
@@ -465,8 +446,6 @@ def test_the_try_it_page_leaves_the_bottom_clear_for_the_real_pill(wizard):
     assert spacing.spacerItem() is not None
 
 
-# ---- accessibility (§8.4) --------------------------------------------------
-
 def test_a_page_change_moves_focus_and_announces_the_step(wizard):
     """Without this, focus is stranded on a button that no longer exists and a
     screen reader never learns the content changed."""
@@ -501,8 +480,6 @@ def test_starting_a_download_announces_it_and_blocks_escape(wizard):
     assert wizard.state.can_cancel() is False
     assert wizard.download_button.text() == "Cancel download"
 
-
-# ---- the pages actually do something (§6.1, §6.2) --------------------------
 
 def test_the_microphone_page_carries_a_live_meter(qt_app, tmp_path, monkeypatch, mic):
     """"Is this the right microphone?" answered by speaking, rather than by
@@ -673,7 +650,7 @@ def test_a_late_hardware_probe_inserts_the_gpu_page_without_losing_your_place(wi
     wizard.advance()
     assert wizard.page == BASICS
     wizard._on_hardware_probed(True)
-    assert wizard.page == BASICS          # still where the user was
+    assert wizard.page == BASICS
     assert GPU in wizard.state.pages()
 
 
@@ -704,7 +681,7 @@ def test_destroying_the_wizard_mid_probe_is_safe(qt_app, tmp_path, monkeypatch):
     win._completed = True
     win.close()
     win.deleteLater()
-    qt_app.sendPostedEvents(None, QEvent.Type.DeferredDelete)   # C++ side gone
+    qt_app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
     release.set()
     probe.join(timeout=10)
     assert not probe.is_alive()
@@ -745,9 +722,6 @@ def test_the_probe_does_not_start_until_the_wizard_has_built_its_widgets(
         win._completed = True
         win.close()
         win.deleteLater()
-
-
-# ---- the download: watched, and stoppable (#114, #115) ---------------------
 
 
 def _at_the_model_page(wizard):
@@ -791,7 +765,6 @@ def test_cancel_says_it_is_cancelling_rather_than_that_it_cancelled(wizard):
 
     assert "Cancelling" in wizard.download_status.text()
     assert wizard.download_status.text() != "Download cancelled."
-    # The fetch is still winding down, so a stray Escape still must not land.
     assert wizard.state.can_cancel() is False
 
 
@@ -850,9 +823,9 @@ def test_the_model_page_offers_a_way_past_it_when_there_is_no_network(wizard):
     except by pressing Escape."""
     _at_the_model_page(wizard)
 
-    assert wizard.next_button.isEnabled() is False       # still gated
+    assert wizard.next_button.isEnabled() is False
     assert wizard.skip_button.isVisibleTo(wizard) is True
-    assert shown_text(wizard).count("Settings") == 1     # says where to go later
+    assert shown_text(wizard).count("Settings") == 1
 
 
 def test_the_skip_goes_away_while_the_download_it_would_abandon_runs(wizard):
@@ -897,7 +870,7 @@ def test_finishing_a_skipped_setup_reports_it_as_unfinished(wizard):
     _at_the_model_page(wizard)
     while wizard.page != DONE:
         wizard.skip()
-    wizard.advance()        # Finish
+    wizard.advance()
 
     assert completed == [False]
 

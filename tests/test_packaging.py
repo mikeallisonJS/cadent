@@ -23,10 +23,6 @@ DARWIN = ROOT / "cadent" / "platform" / "darwin.py"
 
 
 class _Resolve(ast.NodeTransformer):
-    """Swap references to earlier module-level literals for their values, so a
-    dict that names a constant instead of repeating it stays readable in the
-    spec and still evaluates here."""
-
     def __init__(self, known: dict[str, object]) -> None:
         self._known = known
 
@@ -51,15 +47,13 @@ def literal(path: Path, name: str):
         try:
             value = ast.literal_eval(_Resolve(known).visit(node.value))
         except ValueError:
-            continue        # env reads and the like: not our business
+            continue
         for target in targets:
             known[target] = value
         if name in targets:
             return value
     raise AssertionError(f"{name} is not a module-level literal in {path.name}")
 
-
-# ---- app identity ----------------------------------------------------------
 
 def test_bundle_id_matches_the_launch_agent_label():
     """One identity, two files. The LaunchAgent labels this app, macOS files
@@ -71,8 +65,6 @@ def test_bundle_id_matches_the_launch_agent_label():
 def test_info_plist_declares_the_same_bundle_id():
     assert literal(SPEC, "INFO_PLIST")["CFBundleIdentifier"] == literal(SPEC, "BUNDLE_ID")
 
-
-# ---- the Info.plist keys the app cannot start without ----------------------
 
 def test_the_app_is_a_menu_bar_app():
     """LSUIElement is what keeps Cadent out of the Dock and out of its own
@@ -98,8 +90,6 @@ def test_version_keys_are_grafted_on_not_baked_in():
     assert "CFBundleShortVersionString" not in static
     assert "CFBundleVersion" not in static
 
-
-# ---- the hardened-runtime entitlements -------------------------------------
 
 @pytest.fixture(scope="module")
 def entitlements():

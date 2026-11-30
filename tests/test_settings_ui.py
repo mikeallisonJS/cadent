@@ -23,21 +23,11 @@ from cadent.theme.tokens import tokens
 
 @pytest.fixture(autouse=True)
 def _win32_facts(pinned_win32_facts):
-    """The panes read `platform.current()` for their facts (seed rules, the
-    keycode table, labels). These tests describe the pane *logic* over the
-    win32 column, so pin it — the darwin column (#144-#148) is exercised by
-    building darwin-shaped capabilities explicitly, not by the host OS."""
+    ...
 
 
 @pytest.fixture(autouse=True)
 def _a_model_is_on_disk(monkeypatch):
-    """Pin what the Speech pane's download button reads.
-
-    It asks the same global question the wizard does — "is *a* speech model on
-    disk?" — against the app's real models directory, so left alone these tests
-    would show or hide a button depending on whether the developer has ever run
-    Cadent. The common state is the pinned one; the tests about the button say
-    so themselves."""
     monkeypatch.setattr(hardware, "any_speech_model_downloaded", lambda _d: True)
 
 
@@ -46,10 +36,6 @@ def paths(tmp_path):
     vocabulary.ensure_example(tmp_path / "vocabulary.json")
     snippets.ensure_example(tmp_path / "snippets.json")
     return tmp_path
-
-
-# `styled` — the app-wide stylesheet fixture — lives in conftest.py now that
-# the overlay's geometry tests need it too.
 
 
 class FakeCapture:
@@ -142,8 +128,6 @@ def card_of(widget):
     return ancestor_named(widget, "Card")
 
 
-# ---- structure (§5.1) ------------------------------------------------------
-
 def test_six_panes_under_three_groups(window):
     assert window.stack.count() == 6
     assert [group for group, _ in STRUCTURE] == ["Workspace", "Text", "Privacy"]
@@ -184,18 +168,6 @@ def test_there_is_no_ok_or_cancel(window):
     from PySide6.QtWidgets import QDialogButtonBox
 
     assert window.findChildren(QDialogButtonBox) == []
-
-
-# ---- the microphone meter --------------------------------------------------
-# The same feedback the wizard's microphone page gives (#105), on the pane
-# where a device is picked for the rest of the app's life. Picking a
-# microphone is the same question in both places, so it gets the same answer.
-#
-# The lifecycle is not the same, though, and that is the whole difficulty: a
-# wizard page is passed through in seconds, where Settings can sit open on a
-# second monitor all afternoon. A meter that holds the input stream for that
-# long keeps the Windows mic-in-use indicator lit, which is a bad look for an
-# app whose pitch is that nothing leaves the machine.
 
 
 @pytest.fixture
@@ -266,15 +238,7 @@ def test_the_pane_builds_without_a_monitor_at_all(window):
     assert window.general._meter_timer.isActive() is False
 
 
-# ---- accessible name coverage (§8.3) --------------------------------------
-# The walk itself lives in test_a11y_coverage.py, which runs it over every
-# window rather than only the one this file happens to build. What stays here
-# is the part that is about *this* surface.
-
-
 def test_a_text_less_toggle_is_named_by_its_row_label(window):
-    # The row label is the platform's autostart copy ("Start at login" on
-    # darwin), so assert against the capability, not one OS's literal.
     from cadent import platform
 
     assert window.general.autostart.accessibleName() == \
@@ -282,8 +246,6 @@ def test_a_text_less_toggle_is_named_by_its_row_label(window):
     assert window.general.show_overlay.accessibleName() == \
         "Show overlay while dictating"
 
-
-# ---- instant apply (§5.2) --------------------------------------------------
 
 def test_a_live_field_applies_silently_and_immediately(window):
     window.general.autostart.setChecked(True)
@@ -326,7 +288,7 @@ def test_a_hotkey_is_recorded_not_typed(window):
     window.capture.on_event(ALT_L, True)
     window.capture.on_event(CTRL_L, True)
     window.capture.on_event(ALT_L, False)
-    assert written(window)["hotkey"] == Config().hotkey      # Ctrl still down
+    assert written(window)["hotkey"] == Config().hotkey
     window.capture.on_event(CTRL_L, False)
     assert written(window)["hotkey"] == "<ctrl>+<alt>"
     assert button.text() == "Ctrl+Alt" and not button.recording
@@ -359,7 +321,7 @@ def test_keys_that_are_not_a_hotkey_are_explained_and_nothing_is_written(window)
     assert written(window)["cleanup_hotkey"] == Config().cleanup_hotkey
     assert button.text() == "Ctrl+Shift+Alt"
     button.click()
-    window.capture.tap(F9)                    # a function key alone is fine
+    window.capture.tap(F9)
     assert written(window)["cleanup_hotkey"] == "f9"
     assert not shown(window.hotkeys.error)
 
@@ -380,8 +342,6 @@ def test_the_repeating_spinbox_coalesces_and_flushes_on_close(window):
     window.store.flush()
     assert written(window)["min_hold_ms"] == 350
 
-
-# ---- the engine chain: engine -> model, runtime (#72) ----------------------
 
 @pytest.fixture
 def gpu_box(machine):
@@ -576,8 +536,6 @@ def test_a_known_but_unlisted_model_still_discloses_its_size(speech_pane, gpu_bo
     assert "3.1 GB" in win.speech.stt.itemData(index, SUBTITLE_ROLE)
 
 
-# ---- the runtime, behind Advanced (#111) -----------------------------------
-
 def test_the_runtime_starts_hidden_behind_a_disclosure(speech_pane, gpu_box):
     """The one speech setting whose wrong answer fixes itself: `auto` probes
     and drops a rung."""
@@ -612,8 +570,6 @@ def test_the_cleanup_runtime_row_writes_the_value_not_its_label(speech_pane, gpu
     pick(win.speech.llm_runtime, "cpu")
     assert win.store.config.llm_runtime == "cpu"
 
-
-# ---- the speech download, watched and stoppable here too (#114, #115) ------
 
 @pytest.fixture
 def nothing_on_disk(monkeypatch):
@@ -753,8 +709,6 @@ def test_a_new_pick_clears_the_last_attempts_verdict(speech_pane, gpu_box):
     assert shown(win.speech.download_status) is False
 
 
-# ---- the cleanup rungs (#112) ----------------------------------------------
-
 @pytest.fixture
 def roomy_box(monkeypatch):
     """A machine every rung fits on, whatever the developer's box has."""
@@ -859,8 +813,6 @@ def test_choosing_a_file_writes_it_and_gives_it_a_row(speech_pane, gpu_box,
     assert win.store.config.llm_model_path == "D:/mine/tuned.gguf"
     assert win.speech.llm.currentData() == "D:/mine/tuned.gguf"
 
-# ---- Appearance (§5.3) -----------------------------------------------------
-
 def test_the_theme_row_says_which_windows_setting_it_follows(window):
     """Windows has two theme settings and Qt reports the *app* one, so
     without the line a light Cadent on a dark taskbar reads as a bug. The
@@ -906,20 +858,11 @@ def test_the_theme_control_stays_enabled_under_a_contrast_theme(qt_app, paths):
     win.close()
 
 
-# ---- a combo never takes the row's label column (#106) ---------------------
-# A combo sizing itself to its widest *item*, handed that width by row(). The
-# device names come from conftest, where the note on why they have to be real
-# lengths lives. §8.5's other half — that the cap survives 225% text scale — is
-# asserted in test_a11y_coverage.py, next to the rest of the scaling checks.
-
 LONG_DEVICES = LONG_DEVICE_NAMES
 
 
 @pytest.fixture
 def general_pane(styled, paths):
-    # These are geometry assertions, so they run under `styled`: without the
-    # app stylesheet the rows are measured in the platform's default font,
-    # and on macOS that font is wide enough to wrap the one-line hint.
     built = []
 
     def build(devices, show=False):
@@ -1014,8 +957,6 @@ def test_the_cleanup_model_combo_is_capped_the_same_way(speech_pane, gpu_box):
     assert own.sizeHint().width() == rungs.sizeHint().width()
 
 
-# ---- Setup lives in Settings only (#110) -----------------------------------
-
 def test_general_names_every_group_and_opens_on_setup(window):
     """With the tray item gone this is the only way back into the wizard, so it
     takes the first card — and once Setup holds the bare-first-card slot every
@@ -1033,8 +974,6 @@ def test_the_wizard_button_is_in_the_setup_card(window):
     assert card_of(window.general.wizard_button) is cards[0]
 
 
-# ---- Vocabulary & snippets (§5.4) -----------------------------------------
-
 def test_writing_the_vocabulary_file_is_applying_it(window, paths):
     """Re-read at the start of every dictation, so there is no engine to
     restart and no badge on this pane."""
@@ -1051,7 +990,7 @@ def test_editing_a_term_writes_only_that_row(window, paths):
     window.vocabulary.table.item(0, 1).setText("cooper netties")
     raw = json.loads(path.read_text(encoding="utf-8"))
     assert raw["terms"][0] == {"term": "Kubernetes", "soundsLike": ["cooper netties"]}
-    assert "_comment" in raw                       # the prose round-trips
+    assert "_comment" in raw
 
 
 def test_a_blank_row_is_never_written(window, paths):
@@ -1153,8 +1092,6 @@ def test_add_term_takes_the_empty_state_off_the_screen(window):
     window.vocabulary._add_term()
     assert window.vocabulary.table.rowCount() == 1
     assert shown(window.vocabulary.empty) is False
-    # The same row count that hides one note reveals the other, and order is
-    # the hint budget's priority — a list of one still has a first place.
     assert shown(window.vocabulary.order_note)
 
 
@@ -1188,8 +1125,6 @@ def test_a_multi_line_snippet_round_trips_through_the_detail_box(window, paths):
     table, _warning = snippets.load(path)
     assert table[snippets.normalize("my sig")] == "Regards,\nMe\nCadent"
 
-
-# ---- the vocabulary pane's file watcher (#119) -----------------------------
 
 def test_the_watcher_is_destroyed_with_the_pane_that_wanted_it(qt_app, tmp_path):
     """A watcher that outlives its pane is a live `ReadDirectoryChangesW`
@@ -1229,8 +1164,6 @@ def test_no_pane_reads_or_watches_the_developers_own_files(qt_app, tmp_path):
         win.close()
         win.deleteLater()
 
-
-# ---- App overrides (§5.5) --------------------------------------------------
 
 def test_the_pane_lists_every_shipped_rule(window):
     """The 10 rows first run writes are not noise — they are the answer to
@@ -1409,20 +1342,10 @@ def test_the_learned_chip_is_not_covered_by_the_strategy_combo(styled, paths):
 
 
 def _overrides_window(app, paths, learned: str = ""):
-    """The pane shown at the size #101 measured it at, laid out for real.
-
-    Geometry is the whole subject here, and a table that was never shown has
-    none: Qt places cell widgets from `updateEditorGeometries`, which runs on
-    layout.
-    """
     store = ConfigStore(paths / "config.json")
     if learned:
         store.config.app_overrides.append(
             AppOverride(process=learned, strategy="clipboard", learned=True))
-    # The store is mutated before the window is built, so the pane's own reload
-    # already sees the row. A second one would leave the cell widgets it
-    # replaced alive at their old geometry — setCellWidget only `deleteLater`s
-    # them, and nothing drains that without an event loop.
     win = SettingsWindow(store, tokens=tokens("dark"))
     win.resize(940, 680)
     win.show_pane("overrides")
@@ -1436,8 +1359,6 @@ def test_no_drag_handle_is_offered_because_order_is_inert(window):
     reordering would be theater."""
     assert not hasattr(window.overrides, "move_up")
 
-
-# ---- History (§5.6) --------------------------------------------------------
 
 def test_retention_is_a_dropdown_of_plausible_choices(window):
     captions = [window.history.retention.itemText(i)
@@ -1458,8 +1379,6 @@ def test_a_hand_edited_retention_is_shown_rather_than_snapped(qt_app, tmp_path):
     assert win.history.retention.currentData() == 137
     assert win.history.retention.currentText() == "137 days"
     win.close()
-
-# ---- config.json states (§7.2, §7.4, §7.5) --------------------------------
 
 def test_an_unreadable_config_shows_a_persistent_banner(qt_app, tmp_path):
     path = tmp_path / "config.json"
@@ -1513,8 +1432,6 @@ def test_closing_flushes_anything_pending(window):
     assert written(window)["min_hold_ms"] == 275
 
 
-# ---- table keyboard shortcuts (§8.3) ---------------------------------------
-
 def test_delete_removes_the_selected_row(window, paths):
     """Stock table semantics plus Delete: the Remove button is not the only
     way out."""
@@ -1565,8 +1482,6 @@ def test_the_overrides_table_gets_the_same_two_shortcuts(window):
     assert QKeySequence(QKeySequence.StandardKey.Undo) in keys
 
 
-# ---- the vocabulary view vs the file (§5.4) --------------------------------
-
 def test_a_filter_narrows_the_view_without_touching_order(window, paths):
     """Order is the hint budget's priority, so filtering must never rewrite
     it."""
@@ -1603,7 +1518,6 @@ def test_header_click_sorts_the_view_only(window, paths):
 
     window.vocabulary._on_sorted(0)
     assert window.vocabulary.table.item(0, 0).text() == "Alpha"
-    # The file is untouched, and reordering is off while the view is sorted.
     assert [t.term for t in vocabulary.load(path)[0]] == ["Zeta", "Alpha"]
     assert window.vocabulary.move_up.isEnabled() is False
     assert "unchanged" in window.vocabulary.order_note.text()
@@ -1662,8 +1576,6 @@ def test_the_duplicate_warning_clears_when_the_collision_goes(window, paths):
     assert shown(window.vocabulary.duplicate_note) is False
 
 
-# ---- app overrides: the row itself (§5.5) ---------------------------------
-
 def test_the_strategy_dropdown_in_the_row_writes(window):
     window.overrides.select("notepad.exe")
     row = next(i for i in range(window.overrides.table.rowCount())
@@ -1699,8 +1611,6 @@ def test_a_duplicate_add_flashes_the_row_it_found(window):
     assert window.overrides.table.item(row, 0).background().color().alpha() > 0
 
 
-# ---- notices land in the pane that owns the field (§7.4) ------------------
-
 def test_a_divergence_is_shown_in_the_pane_that_owns_the_field(qt_app, tmp_path):
     path = tmp_path / "config.json"
     store = ConfigStore(path)
@@ -1722,8 +1632,6 @@ def test_a_sanitize_report_lands_in_its_own_pane(qt_app, tmp_path):
     assert win.speech.notice.message.text() == ""
     win.close()
 
-# ---- Appearance under a contrast theme (§1.3) -----------------------------
-
 def test_the_contrast_reason_is_carried_visibly_not_just_as_a_tooltip(qt_app,
                                                                      paths):
     win = SettingsWindow(ConfigStore(paths / "config.json"),
@@ -1736,8 +1644,6 @@ def test_the_contrast_reason_is_carried_visibly_not_just_as_a_tooltip(qt_app,
 def test_the_reason_is_hidden_when_there_is_no_contrast_theme(window):
     assert shown(window.general.contrast_reason) is False
 
-
-# ---- the nav rail's shape (§5.1, the winning design direction) ------------
 
 def test_nav_rows_have_the_design_s_vertical_rhythm(styled, paths):
     """The rail is the surface the design was chosen on: ~38px rows, not a
@@ -1809,10 +1715,6 @@ def test_the_sidebar_grows_past_its_minimum_for_the_longest_pane_name(window):
         int(tokens("dark")["sidebar_min_w"])
 
 
-# ---- the darwin column (spec §7, #148) --------------------------------------
-# Built by pinning darwin-shaped capabilities, never by the host OS: the
-# autouse win32 pin above is overridden per-test.
-
 from conftest import pin_darwin_ui_platform  # noqa: E402
 
 
@@ -1835,7 +1737,6 @@ def test_no_accessibility_banner_when_granted_or_off_darwin(
     darwin, _plat = darwin_window(paths, monkeypatch, granted=True)
     assert darwin.permission_banner.isVisibleTo(darwin) is False
     darwin.close()
-    # The win32 window (the `window` fixture) never shows one at all.
     assert window.permission_banner.isVisibleTo(window) is False
 
 
@@ -1941,7 +1842,6 @@ def test_override_rows_render_display_names_when_the_lookup_resolves(
              for i in range(win.overrides.table.rowCount())}
     assert "Terminal" in texts
     assert "com.gone.app" in texts
-    # Selection still works on the raw identity the row is keyed by.
     win.overrides.select("com.apple.terminal")
     row_now = win.overrides.table.currentRow()
     assert win.overrides.table.item(row_now, 0).text() == "Terminal"
@@ -1975,7 +1875,6 @@ def test_the_picker_relists_running_apps_on_every_visit(qt_app, paths, monkeypat
     win.overrides.showEvent(None)
     combo = win.overrides.add_combo
     assert combo.findData("com.mitchellh.ghostty") >= 0
-    # Relisted, not re-appended: the row count follows the running set.
     assert combo.count() == 2
     win.close()
 
@@ -2053,9 +1952,6 @@ def test_reduced_pane_shows_the_note_and_stays_editable(qt_app, paths, monkeypat
     whole = window(True)
     assert whole.overrides.session_note.isHidden()
     whole.close()
-
-
-# ---- Hotkeys where the desktop owns the shortcut (spec §4) --------------------
 
 
 def portal_window(paths, monkeypatch, *, hotkey_available=True, bindings=None,

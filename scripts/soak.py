@@ -38,8 +38,6 @@ def main() -> int:
         print(f"run {i + 1}: exit={result.returncode}{' CRASH' if crashed else ''}"
               f" | {lines[-1][:90] if lines else ''}", flush=True)
         if crashed:
-            # The faulthandler traceback pytest printed before it died — the
-            # only clue the run leaves behind about where it was.
             for line in lines:
                 if " in test_" in line or "fatal" in line.lower():
                     print("   ", line.strip(), flush=True)

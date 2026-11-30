@@ -66,16 +66,16 @@ def test_auto_repeat_idempotent():
 def test_injected_events_ignored():
     sm = make()
     press_chord(sm)
-    assert sm.on_event(WIN_L, False, True, 0.5) == []      # our own SendInput echo
+    assert sm.on_event(WIN_L, False, True, 0.5) == []
     assert release_chord(sm, 1.0) == [Action.STOP]
 
 
 def test_non_chord_key_cancels_hold():
     sm = make()
     press_chord(sm)
-    acts = sm.on_event(KEY_A, True, False, 0.5)             # Ctrl+Win+A → OS shortcut
+    acts = sm.on_event(KEY_A, True, False, 0.5)
     assert acts == [Action.DISCARD]
-    assert release_chord(sm, 1.0) == []                      # already cancelled
+    assert release_chord(sm, 1.0) == []
 
 
 def test_no_start_on_partial_chord():
@@ -88,9 +88,8 @@ def test_toggle_flip_flop_with_rearm():
     sm = make("toggle")
     acts = press_chord(sm)
     assert Action.START in acts
-    # still held: pressing more chord keys must not stop
     assert sm.on_event(WIN_L, True, False, 0.3) == []
-    release_chord(sm, 0.5)                                   # full release re-arms
+    release_chord(sm, 0.5)
     acts = press_chord(sm, t=5.0)
     assert Action.STOP in acts
     release_chord(sm, 5.5)
@@ -101,21 +100,18 @@ def test_toggle_flip_flop_with_rearm():
 def test_toggle_no_retrigger_without_full_release():
     sm = make("toggle")
     press_chord(sm)
-    sm.on_event(WIN_L, False, False, 0.5)                    # win up, ctrl still down
-    acts = sm.on_event(WIN_L, True, False, 0.6)              # win down again
-    assert acts == []                                        # not re-armed yet
-
-
-# ---- tap_or_hold: one chord, both grips ----------------------------------
+    sm.on_event(WIN_L, False, False, 0.5)
+    acts = sm.on_event(WIN_L, True, False, 0.6)
+    assert acts == []
 
 
 def test_tap_or_hold_tap_latches_then_tap_stops():
     sm = make("tap_or_hold")
     acts = press_chord(sm)
     assert Action.START in acts and Action.MASK_MENU in acts
-    assert release_chord(sm, t=0.1) == []                    # tap: stays latched
+    assert release_chord(sm, t=0.1) == []
     acts = press_chord(sm, t=5.0)
-    assert acts == [Action.MASK_MENU]                        # stop comes on release
+    assert acts == [Action.MASK_MENU]
     assert release_chord(sm, t=5.05) == [Action.STOP]
 
 
@@ -123,16 +119,16 @@ def test_tap_or_hold_hold_stops_on_release():
     sm = make("tap_or_hold")
     press_chord(sm)
     assert release_chord(sm, t=1.0) == [Action.STOP]
-    acts = press_chord(sm, t=2.0)                            # next press starts again
+    acts = press_chord(sm, t=2.0)
     assert Action.START in acts
 
 
 def test_tap_or_hold_hold_while_latched_stops_on_release():
     sm = make("tap_or_hold")
     press_chord(sm)
-    release_chord(sm, t=0.1)                                 # latched
+    release_chord(sm, t=0.1)
     press_chord(sm, t=5.0)
-    assert release_chord(sm, t=7.0) == [Action.STOP]         # long hold still just stops
+    assert release_chord(sm, t=7.0) == [Action.STOP]
 
 
 def test_tap_or_hold_non_chord_key_cancels_physical_hold_only():
@@ -140,8 +136,7 @@ def test_tap_or_hold_non_chord_key_cancels_physical_hold_only():
     press_chord(sm)
     assert sm.on_event(KEY_A, True, False, 0.1) == [Action.DISCARD]
     sm.on_event(KEY_A, False, False, 0.15)
-    assert release_chord(sm, t=1.0) == []                    # already cancelled
-    # latched tap: other keys must not touch the recording
+    assert release_chord(sm, t=1.0) == []
     press_chord(sm, t=2.0)
     release_chord(sm, t=2.1)
     assert sm.on_event(KEY_A, True, False, 3.0) == []
@@ -153,20 +148,18 @@ def test_tap_or_hold_non_chord_key_cancels_physical_hold_only():
 def test_tap_or_hold_no_retrigger_without_full_release():
     sm = make("tap_or_hold")
     press_chord(sm)
-    sm.on_event(WIN_L, False, False, 0.1)                    # win up, ctrl still down
-    assert sm.on_event(WIN_L, True, False, 0.2) == []        # not re-armed yet
-    assert sm.on_event(WIN_L, False, False, 1.0) == []       # already inactive
+    sm.on_event(WIN_L, False, False, 0.1)
+    assert sm.on_event(WIN_L, True, False, 0.2) == []
+    assert sm.on_event(WIN_L, False, False, 1.0) == []
     assert sm.on_event(CTRL_L, False, False, 1.1) == []
-    acts = press_chord(sm, t=2.0)                            # full release re-armed
-    assert acts == [Action.MASK_MENU]                        # still latched from the tap
+    acts = press_chord(sm, t=2.0)
+    assert acts == [Action.MASK_MENU]
 
 
 def test_tap_or_hold_rejected_by_hold_and_toggle_unchanged():
     with pytest.raises(ValueError):
         ChordStateMachine("<ctrl>+<cmd>", "hybrid")
 
-
-# ---- TapChord (the cleanup toggle hotkey) ---------------------------------
 
 TAP_KEYS = (CTRL_L, SHIFT_L, ALT_L)
 
@@ -187,14 +180,14 @@ def tap_up(tc):
 
 def test_tap_fires_on_clean_release():
     tc = make_tap()
-    assert not tap_down(tc)                      # nothing fires while held
-    assert tap_up(tc)                            # fires once on release
+    assert not tap_down(tc)
+    assert tap_up(tc)
 
 
 def test_tap_fires_only_once_per_release():
     tc = make_tap()
     tap_down(tc)
-    assert tc.on_event(CTRL_L, False, False)     # first key up: chord broken -> fire
+    assert tc.on_event(CTRL_L, False, False)
     assert not tc.on_event(SHIFT_L, False, False)
     assert not tc.on_event(ALT_L, False, False)
 
@@ -219,9 +212,9 @@ def test_rearms_after_full_release():
 def test_no_refire_without_full_release():
     tc = make_tap()
     tap_down(tc)
-    assert tc.on_event(ALT_L, False, False)      # fire
-    assert not tc.on_event(ALT_L, True, False)   # re-press while others held
-    assert not tc.on_event(ALT_L, False, False)  # no second fire
+    assert tc.on_event(ALT_L, False, False)
+    assert not tc.on_event(ALT_L, True, False)
+    assert not tc.on_event(ALT_L, False, False)
 
 
 def test_partial_chord_release_never_fires():
@@ -233,11 +226,9 @@ def test_partial_chord_release_never_fires():
 def test_tap_ignores_injected_events():
     tc = make_tap()
     tap_down(tc)
-    assert not tc.on_event(CTRL_L, False, True)  # our own SendInput echo
+    assert not tc.on_event(CTRL_L, False, True)
     assert tc.on_event(CTRL_L, False, False)
 
-
-# ---- describing a chord for humans (#166) ----------------------------------
 
 WIN32_CAPTIONS = {"ctrl": "Ctrl", "shift": "Shift", "alt": "Alt",
                   "option": "Alt", "win": "Win", "cmd": "Win"}
@@ -287,11 +278,8 @@ def test_describe_combo_speaks_the_side_in_the_platforms_words():
     assert describe_combo("<ctrl_r>+<cmd>", WIN32_CAPTIONS) == "Right Ctrl+Win"
     assert describe_combo("<cmd_r>", DARWIN_CAPTIONS) == "Right Cmd"
     assert describe_combo("<lalt>+<ralt>", DARWIN_CAPTIONS) == "Left Option+Right Option"
-    # A bare "r" is a key, not a side of nothing.
     assert describe_combo("<ctrl>+r", WIN32_CAPTIONS) == "Ctrl+R"
 
-
-# ---- the recorder: parse_combo's inverse (#63) ------------------------------
 
 def record(*events, sided=False):
     """events are (keycode, is_down); the recorder answers on the last release."""
@@ -312,12 +300,11 @@ def test_recorder_spells_what_was_held_in_canonical_order():
     from cadent.chord import parse_combo
 
     assert record(*tap(CTRL_L, WIN_L)).chord == "<ctrl>+<cmd>"
-    assert record(*tap(ALT_L, CTRL_L)).chord == "<ctrl>+<alt>"      # press order ≠ spelling
+    assert record(*tap(ALT_L, CTRL_L)).chord == "<ctrl>+<alt>"
     assert record(*tap(CTRL_L, ALT_L, 0x78)).chord == "<ctrl>+<alt>+f9"
     assert record(*tap(SHIFT_L, KEY_A)).chord == "<shift>+a"
-    assert record(*tap(CTRL_L, 0xA3)).chord == "<ctrl>"             # both Ctrls, once
+    assert record(*tap(CTRL_L, 0xA3)).chord == "<ctrl>"
     assert record(*tap(0xA3, WIN_L), sided=True).chord == "<rctrl>+<lcmd>"
-    # Whatever it spells, the parser it feeds agrees with it.
     for chord in ("<ctrl>+<alt>+f9", "<rctrl>+<lcmd>", "<shift>+a"):
         parse_combo(chord)
 
@@ -329,9 +316,8 @@ def test_recorder_waits_for_the_release_that_leaves_nothing_held():
     rec = ChordRecorder(WIN32_KEYCODES)
     assert rec.on_event(CTRL_L, True) is None
     assert rec.on_event(WIN_L, True) is None
-    assert rec.on_event(CTRL_L, False) is None          # Win still down
+    assert rec.on_event(CTRL_L, False) is None
     assert rec.on_event(WIN_L, False).chord == "<ctrl>+<cmd>"
-    # A key that was down before recording began is nobody's business.
     assert rec.on_event(KEY_A, False) is None
 
 
@@ -339,9 +325,9 @@ def test_recorder_refuses_what_cannot_be_a_hotkey():
     from cadent.chord import LONE_KEY, TWO_KEYS, UNKNOWN_KEY
 
     assert record(*tap(KEY_A)).problem == LONE_KEY
-    assert record(*tap(0x78)).chord == "f9"                  # a function key alone is fine
+    assert record(*tap(0x78)).chord == "f9"
     assert record(*tap(CTRL_L, KEY_A, ord("B"))).problem == TWO_KEYS
-    assert record(*tap(CTRL_L, 0xBA)).problem == UNKNOWN_KEY  # VK_OEM_1: no name for it
+    assert record(*tap(CTRL_L, 0xBA)).problem == UNKNOWN_KEY
     assert record(*tap(CTRL_L, KEY_A)).problem is None
 
 

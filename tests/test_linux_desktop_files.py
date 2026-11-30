@@ -4,10 +4,6 @@ so it runs on every tier with no bus."""
 
 import pytest
 
-# The lookup itself needs no bus, but importing it runs the Linux package's
-# `__init__`, which imports the portal and so jeepney — a Linux-only
-# dependency. Without this the module fails to collect on Windows and macOS
-# and takes the whole run down with it.
 pytest.importorskip("jeepney")
 
 from cadent.platform.linux import desktop_files  # noqa: E402
@@ -22,7 +18,6 @@ def write(root, rel, body):
 
 @pytest.fixture
 def env(tmp_path, monkeypatch):
-    # The machine's own Flatpak apps are not part of any expectation here.
     monkeypatch.setattr(desktop_files, "FLATPAK_EXPORTS", ())
     home, usr, flat = tmp_path / "home", tmp_path / "usr", tmp_path / "flat"
     return {"XDG_DATA_HOME": str(home), "XDG_DATA_DIRS": str(usr),
@@ -84,7 +79,7 @@ def test_the_first_locale_variable_set_decides():
 
 
 def test_picker_is_identical_on_every_tier(env, monkeypatch):
-    pytest.importorskip("Xlib")     # the X11 tier's adapters import it
+    pytest.importorskip("Xlib")
     from test_linux_portal_input import FakePortal
 
     from cadent.platform import linux

@@ -10,17 +10,13 @@ from cadent.tray import ATTENTION, PAUSED, READY, Tray, TrayLedger
 
 @pytest.fixture(autouse=True)
 def _win32_facts(pinned_win32_facts):
-    """The menu reads `platform.current()` for `gpu_pack_available` (M5 §7).
-    These tests describe the win32 menu, so pin that column — the darwin menu
-    is tested by pinning darwin-shaped capabilities explicitly below."""
+    ...
 
 
 @pytest.fixture
 def ledger():
     return TrayLedger()
 
-
-# ---- the icon signals availability only ------------------------------------
 
 def test_a_clean_app_is_ready(ledger):
     assert ledger.state(paused=False) == READY
@@ -57,8 +53,6 @@ def test_an_unknown_ledger_entry_is_refused(ledger):
         ledger.raise_offer("vibes")
 
 
-# ---- offers clear on view, faults clear on fix (§3.4) ----------------------
-
 def test_an_offer_drops_the_colour_once_the_menu_has_been_opened(ledger):
     """Otherwise an NVIDIA user who never installs the pack sits permanently
     amber, which trains them to ignore the colour."""
@@ -74,8 +68,6 @@ def test_opening_the_menu_never_clears_a_fault(ledger):
     ledger.menu_opened()
     assert ledger.state(paused=False) == ATTENTION
 
-
-# ---- the status header is what makes a colour-only icon safe (§3.2) --------
 
 def test_the_header_names_the_mode_the_icon_no_longer_carries(ledger):
     """On/off rather than two named modes: it is one toggle (#113)."""
@@ -111,8 +103,6 @@ def test_unfinished_setup_replaces_the_header_entirely(ledger):
         "Cadent — setup unfinished"
 
 
-# ---- a download in flight (#115) -------------------------------------------
-
 def test_a_running_download_is_named_rather_than_left_silent(ledger):
     """One balloon at the start and then silence, for anything up to 3.1 GB,
     was the whole of #115."""
@@ -143,8 +133,6 @@ def test_a_download_is_named_beside_a_fault_not_instead_of_it(ledger):
     assert "downloading the cleanup model, 60%" in line
     assert "config.json couldn't be read" in line
 
-
-# ---- the menu --------------------------------------------------------------
 
 @pytest.fixture
 def tray(qt_app):
@@ -258,8 +246,6 @@ def test_unfinished_setup_bolds_a_way_back_and_disables_dictation(tray):
     assert tray.pause_action.isEnabled() is False
 
 
-# ---- left-click toggles pause (§3.3) ---------------------------------------
-
 def test_left_click_flips_pause(tray):
     tray._on_activated(QSystemTrayIcon.ActivationReason.Trigger)
     assert tray.calls["pause"] == [True]
@@ -336,8 +322,6 @@ def test_the_icon_changes_with_the_state(tray):
     assert tray.icon.icon().cacheKey() != ready
 
 
-# ---- the darwin menu (spec §7, #148) ----------------------------------------
-
 def test_no_gpu_pack_items_where_no_pack_exists(qt_app, monkeypatch):
     """Metal ships in the build, so there is nothing to download: the GPU
     section never joins the darwin menu, and an offer raised anyway (a bug
@@ -379,8 +363,6 @@ def test_a_darwin_icon_click_is_the_menu_not_a_pause(qt_app, monkeypatch):
         widget.icon.hide()
 
 
-# ---- the mark follows the surface it sits on --------------------------------
-
 def test_the_app_repaints_the_tray_when_the_taskbar_ink_moves(qt_app, monkeypatch):
     """The whole point of painting the mark ourselves: when the taskbar flips
     colour mode the icon has to follow it, or it goes invisible on the surface
@@ -414,12 +396,6 @@ def test_the_app_repaints_the_tray_when_the_taskbar_ink_moves(qt_app, monkeypatc
     before = instance.tray.icon.icon().cacheKey()
     plat.desktop.ink = "#00ff00"
 
-    # Fired from a worker thread, as `Win32Desktop._watch_ink` fires it — not
-    # from here. Calling it inline would deliver directly and prove nothing
-    # about the hop. `Tray` is not a QObject, so the affinity that makes this
-    # safe is the *bridge's*: PySide6 uses the sender's thread for a plain
-    # callable, which is why the repaint has to be waited for rather than
-    # observed on return.
     worker = threading.Thread(target=plat.desktop.ink_watcher)
     worker.start()
     worker.join()

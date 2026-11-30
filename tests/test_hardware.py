@@ -17,8 +17,6 @@ def suggest(vram=None, ram=16.0, cores=8, dx12=False, metal=False):
                                   dx12_gpu=dx12, metal_gpu=metal)
 
 
-# ---- the darwin branch (spec §4.3, measured on the M1 Max) -----------------
-
 def test_apple_silicon_gets_parakeet_at_sixteen_gigs():
     """Parakeet v2 wears the Apple-Silicon Recommended chip at RAM ≥ 16 GB:
     varied-length median 0.30 s on the CPU EP, well under the ~1 s bar
@@ -34,8 +32,6 @@ def test_apple_silicon_below_the_ram_bar_gets_distil_small():
     assert suggest(metal=True, ram=8.0).model == "distil-small.en"
     assert suggest(metal=True, ram=15.9, cores=10).model == "distil-small.en"
 
-
-# ---- the table, top-down, first match wins --------------------------------
 
 def test_a_big_gpu_gets_distil_large():
     assert suggest(vram=8.0).model == "distil-large-v3"
@@ -102,8 +98,6 @@ def test_every_suggested_model_is_one_settings_offers():
         assert suggestion.model in settings.model_choices(engine_of(suggestion))
 
 
-# ---- the Parakeet row, above the rest (#72) --------------------------------
-
 def engine_of(suggestion):
     """The model name is what carries the engine — see `engine_for_model`."""
     from cadent import settings
@@ -114,7 +108,6 @@ def engine_of(suggestion):
 def test_a_dx12_gpu_with_real_vram_gets_parakeet():
     suggestion = suggest(vram=24.0, dx12=True)
     assert engine_of(suggestion) == "parakeet"
-    # v2, the English-only checkpoint: measured 2.87% WER against v3's 4.35%.
     assert suggestion.model == "parakeet-tdt-0.6b-v2"
 
 
@@ -151,8 +144,6 @@ def test_the_dx12_probe_answers_without_raising():
 def test_detection_reports_whether_directml_has_anything_to_run_on():
     assert hardware.detect(FakeHardwareProbe(dx12=True)).dx12_gpu is True
 
-
-# ---- detection is best-effort, and its failure mode is the right answer ----
 
 def test_a_thrown_probe_falls_back_to_the_current_default(monkeypatch):
     def boom():

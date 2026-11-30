@@ -15,8 +15,6 @@ def vocab_file(tmp_path, data):
     return path
 
 
-# ---- load ------------------------------------------------------------------
-
 def test_load_bare_strings_and_sounds_like_objects(tmp_path):
     path = vocab_file(tmp_path, {"terms": [
         "Kubernetes",
@@ -43,7 +41,7 @@ def test_load_malformed_json_warns_and_acts_empty(tmp_path):
 
 
 def test_load_wrong_shape_warns_and_acts_empty(tmp_path):
-    path = vocab_file(tmp_path, ["Kubernetes"])   # missing {"terms": ...} wrapper
+    path = vocab_file(tmp_path, ["Kubernetes"])
     terms, warning = vocabulary.load(path)
     assert terms == []
     assert warning and "vocabulary.json" in warning
@@ -58,8 +56,6 @@ def test_load_skips_bad_entries_with_warning(tmp_path):
     assert warning and "vocabulary.json" in warning
 
 
-# ---- hotwords packing ------------------------------------------------------
-
 def T(term, *sounds_like):
     return vocabulary.Term(term, tuple(sounds_like))
 
@@ -72,7 +68,7 @@ def words_as_tokens(text):
 def test_hotwords_pack_canonical_terms_only_in_file_order():
     packed, dropped = vocabulary.pack_hotwords(
         [T("Kubernetes"), T("Parakeet", "park it")], words_as_tokens)
-    assert packed == "Kubernetes, Parakeet"   # never the soundsLike variants
+    assert packed == "Kubernetes, Parakeet"
     assert dropped == []
 
 
@@ -84,7 +80,7 @@ def test_hotwords_empty_vocabulary_packs_none():
 def test_hotwords_truncation_drops_whole_terms_from_the_end():
     terms = [T("alpha beta"), T("gamma delta"), T("epsilon zeta")]
     packed, dropped = vocabulary.pack_hotwords(terms, words_as_tokens, budget=4)
-    assert packed == "alpha beta, gamma delta"   # never truncated mid-term
+    assert packed == "alpha beta, gamma delta"
     assert dropped == ["epsilon zeta"]
 
 
@@ -92,10 +88,6 @@ def test_hotwords_all_terms_over_budget_packs_none():
     packed, dropped = vocabulary.pack_hotwords([T("a b c")], words_as_tokens, budget=2)
     assert packed is None and dropped == ["a b c"]
 
-
-# ---- correction gate -------------------------------------------------------
-# Gate order per ticket 04: exact → soundsLike alias → case-fix → fuzzy
-# (rapidfuzz similarity AND Metaphone equality, conjunctive).
 
 def test_exact_match_left_untouched():
     text = "deploy it to Kubernetes now"
@@ -133,8 +125,6 @@ def test_fuzzy_rewrite_keeps_surrounding_punctuation():
 
 
 def test_corrected_span_not_rescanned():
-    # Single pass: once "para keet" -> "Parakeet", the rewritten span is
-    # consumed — a second term must not fire inside it.
     got = vocabulary.correct("the para keet sings", [T("Parakeet", "para keet"),
                                                      T("Keeton", "keet")])
     assert got == "the Parakeet sings"
@@ -144,16 +134,13 @@ def test_empty_vocab_is_identity():
     assert vocabulary.correct("hello world", []) == "hello world"
 
 
-# False-rewrite corpus: ordinary sentences salted with near-misses — zero
-# rewrites. Pins the thresholds + conjunctive phonetic gate against regression.
-
 FALSE_REWRITE_CORPUS = [
-    ("we test the code daily", [T("Tess")]),          # phonetics differ
-    ("the colonel arrived early", [T("kernel")]),     # famous homophone, spelled differently
-    ("get the code from the repo", [T("Git")]),       # <=3-char span: never fuzzy
-    ("rest now and ship later", [T("Rust")]),         # 4-char span under 0.90
-    ("that costs a lot", [T("cost")]),                # inflection, phonetics differ
-    ("a parade of options", [T("Parakeet")]),         # low similarity
+    ("we test the code daily", [T("Tess")]),
+    ("the colonel arrived early", [T("kernel")]),
+    ("get the code from the repo", [T("Git")]),
+    ("rest now and ship later", [T("Rust")]),
+    ("that costs a lot", [T("cost")]),
+    ("a parade of options", [T("Parakeet")]),
 ]
 
 
@@ -163,7 +150,6 @@ def test_false_rewrite_corpus_untouched():
 
 
 def test_short_spans_still_get_case_fix():
-    # <=3 chars blocks only the fuzzy gate — exact-class fixes still apply.
     assert vocabulary.correct("push to git now", [T("Git")]) == "push to Git now"
 
 
@@ -177,9 +163,7 @@ def test_ensure_example_written_once_and_loads_clean(tmp_path):
     vocabulary.ensure_example(path)
     assert path.exists()
     terms, warning = vocabulary.load(path)
-    # The example must parse, and must ship no live terms: a seeded term
-    # biases the speech model for someone who never asked for it (M4 §5.4).
     assert warning is None and terms == []
     marker = path.read_text(encoding="utf-8")
-    vocabulary.ensure_example(path)    # second run must not clobber edits
+    vocabulary.ensure_example(path)
     assert path.read_text(encoding="utf-8") == marker

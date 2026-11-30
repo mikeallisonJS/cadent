@@ -52,8 +52,6 @@ class PortalDesktop(fallback.NullDesktop):
         self._unsubscribe: Callable[[], None] | None = None
         self._on_ink_change: Callable[[], None] | None = None
 
-    # -- snapshot --------------------------------------------------------
-
     def _snapshot(self) -> Snapshot:
         with self._lock:
             if not self._loaded:
@@ -62,8 +60,6 @@ class PortalDesktop(fallback.NullDesktop):
             return self._values
 
     def _load(self) -> None:
-        # Changes that land while ReadAll is in flight are newer than its
-        # reply, so they are held and replayed over it.
         with self._changes:
             self._pending = []
         try:
@@ -97,8 +93,6 @@ class PortalDesktop(fallback.NullDesktop):
 
     def _get(self, namespace: str, key: str) -> object | None:
         return self._snapshot().get((namespace, key))
-
-    # -- reads -----------------------------------------------------------
 
     def text_scale_factor(self) -> float:
         value = self._get(GNOME_INTERFACE, "text-scaling-factor")

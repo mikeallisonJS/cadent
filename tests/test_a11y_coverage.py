@@ -41,17 +41,6 @@ def history(tmp_path):
 
 @contextmanager
 def _windows(tmp_path, history):
-    """Every top-level surface the app can put on screen.
-
-    The overlay pill is deliberately absent: it takes no focus and is marked
-    as a tool window rather than announced (§4.6, §8.4), so a walk for
-    focusable controls has nothing to say about it.
-
-    Closed on the way out even when an assertion fires mid-walk — the shared
-    QApplication repolishes every live widget on each stylesheet change, so
-    leaking a window makes the rest of the suite slower rather than failing
-    it visibly.
-    """
     from cadent.wizard import SetupWizard
 
     built = [
@@ -123,15 +112,10 @@ def test_the_two_copy_buttons_say_which_block_they_copy(qt_app, history):
     dialog.deleteLater()
 
 
-# ---- keyboard reachability (§8.3) ------------------------------------------
-
 def _tab_cycle(window) -> set[int]:
-    """Every widget Tab lands on, walking one full cycle from the start."""
     window.focusNextChild()
     start = window.focusWidget()
     seen, steps = set(), 0
-    # A cycle should close well inside this; the bound only stops a runaway
-    # loop if some widget refuses to hand focus on.
     while steps <= len(a11y.focusables(window)) * 3 + 40:
         current = window.focusWidget()
         if current is not None:
@@ -169,8 +153,6 @@ def test_tab_reaches_every_visible_control_in_every_window(qt_app, tmp_path, his
                 unreachable[name] = missed
     assert unreachable == {}
 
-
-# ---- text scaling (§8.5) ---------------------------------------------------
 
 @pytest.fixture
 def scaled(qt_app):
@@ -281,8 +263,6 @@ def test_the_sidebar_never_shrinks_below_the_design_minimum(qt_app):
     assert rail.sizeHint().width() > 220
     rail.deleteLater()
 
-
-# ---- the darwin column's controls (M5 §7, #148) -----------------------------
 
 def test_the_darwin_only_controls_are_named_too(qt_app, tmp_path, monkeypatch,
                                                 history):

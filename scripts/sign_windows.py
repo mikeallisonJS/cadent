@@ -31,13 +31,8 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-# What Authenticode can carry. PyInstaller also collects .zip, .onnx, .json and
-# Qt resources, and handing those to signtool is an error rather than a no-op.
 PE_SUFFIXES = {".exe", ".dll", ".pyd", ".sys", ".ocx", ".cpl", ".scr"}
 
-# signtool takes a file list per invocation, and batching is the difference
-# between one Azure round trip and a thousand. Kept well under the ~32k command
-# line limit: these are long absolute paths inside _internal/.
 BATCH = 100
 
 
@@ -85,9 +80,6 @@ def resolve_signer() -> Signer | None:
             )
         return Signer(
             args=["/dlib", dlib, "/dmdf", metadata],
-            # Artifact Signing's certificates are valid for minutes, not years:
-            # the timestamp is what makes the signature outlive them, so this
-            # authority in particular is load-bearing rather than hygiene.
             timestamp_url=os.environ.get(
                 "CADENT_SIGN_TIMESTAMP", "http://timestamp.acs.microsoft.com"),
             description="Azure Artifact Signing",
@@ -154,7 +146,6 @@ def find_signtool() -> str:
             "signtool.exe not found - install the Windows SDK signing tools "
             "(the 'Windows SDK Signing Tools for Desktop Apps' component)."
         )
-    # Version directories sort lexically in release order (10.0.22621.0 ...).
     return str(sorted(candidates, key=lambda path: path.parent.parent.name)[-1])
 
 
@@ -193,16 +184,11 @@ def candidates(targets: list[Path]) -> list[Path]:
 
 def sign(signtool: str, signer: Signer, batch: list[Path]) -> None:
     command = [signtool, "sign", *signer.args,
-               # SHA-256 throughout. SHA-1 signatures are no longer accepted by
-               # the Store, and /td is a separate flag from /fd - a file digest
-               # of SHA-256 with a default-SHA-1 timestamp is a real and easy
-               # way to produce a signature that fails validation.
                "/fd", "SHA256",
                "/tr", signer.timestamp_url, "/td", "SHA256",
                *[str(path) for path in batch]]
     result = subprocess.run(command, capture_output=True, text=True)
     if result.returncode != 0:
-        # signtool puts the useful line on stdout and a generic one on stderr.
         sys.stderr.write(result.stdout)
         sys.stderr.write(result.stderr)
         raise SystemExit(f"signtool failed on a batch of {len(batch)} file(s)")
@@ -246,9 +232,6 @@ def main() -> int:
         sign(signtool, signer, batch)
         print(f"  {min(start + BATCH, len(pending))}/{len(pending)}", flush=True)
 
-    # Verifying after the fact rather than trusting signtool's exit code: a
-    # batch that signed but failed to timestamp is the failure this catches,
-    # and it is invisible until a certificate expires months later.
     unverified = [path for path in pending if not already_signed(signtool, path)]
     if unverified:
         print("SIGNING INCOMPLETE - these files still fail verification:",

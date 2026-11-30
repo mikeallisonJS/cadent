@@ -30,7 +30,6 @@ def test_current_matches_this_os():
         assert type(plat.focused_app).__module__.endswith("platform.darwin")
         assert type(plat.hotkey_tap).__module__.endswith("platform.darwin")
     elif sys.platform == "linux":
-        # The package or one of its tier modules (`platform.linux.x11`).
         assert ".platform.linux" in type(plat.keyboard).__module__
         assert plat.capabilities.support_tier in ("whole", "portal", "reduced")
     else:
@@ -56,7 +55,7 @@ def test_capabilities_carry_the_injection_column():
         assert caps.default_override_reasons == {}
         assert caps.app_identity_placeholder == "com.example.app"
         assert caps.autostart_label == "Start at login"
-    elif sys.platform != "linux":   # linux's columns: test_linux_platform.py
+    elif sys.platform != "linux":
         assert caps.default_injection_strategy == "type"
         assert caps.injection_rungs == ("type", "paste")
         assert caps.paste_chord == "ctrl+v"
@@ -67,10 +66,7 @@ def test_capabilities_carry_the_injection_column():
             == {o.process for o in config._default_overrides()}
         assert set(caps.default_override_reasons) <= \
             {o.process for o in caps.default_overrides}
-    # The runtime column (#146) has its own test below.
 
-
-# ---- the keycode table (§1.2: either OS's chord logic tests anywhere) --------
 
 def test_win32_table_parses_the_default_combos():
     assert parse_combo("<ctrl>+<cmd>", WIN32_KEYCODES) == \
@@ -101,7 +97,7 @@ def test_a_physical_key_names_itself_back():
     assert WIN32_KEYCODES.part_for(0x5B, sided=True) == "<lcmd>"
     assert WIN32_KEYCODES.part_for(ord("J")) == "j"
     assert WIN32_KEYCODES.part_for(0x78) == "f9"
-    assert WIN32_KEYCODES.part_for(0xBA) is None            # VK_OEM_1, the ; key
+    assert WIN32_KEYCODES.part_for(0xBA) is None
     assert DARWIN_KEYCODES.part_for(54) == "<cmd>"
     assert DARWIN_KEYCODES.part_for(54, sided=True) == "<rcmd>"
     assert DARWIN_KEYCODES.part_for(122) == "f1"
@@ -121,8 +117,6 @@ def test_win32_table_keeps_the_ord_fallback():
 def test_paste_chord_parses_against_the_table():
     assert parse_paste_chord("ctrl+v", WIN32_KEYCODES) == [0x11, ord("V")]
     assert parse_paste_chord("ctrl+shift+v", WIN32_KEYCODES) == [0x11, 0x10, ord("V")]
-    # Unrecognized parts drop; a fully unparseable chord returns [] and the
-    # caller falls back to Capabilities.paste_chord, the platform's spelling.
     assert parse_paste_chord("bogus+nothing", WIN32_KEYCODES) == []
 
 
@@ -163,8 +157,8 @@ def test_darwin_chord_machine_runs_on_carbon_events(monkeypatch):
     monkeypatch.setattr(platform_pkg, "_current",
                         dataclasses.replace(plat, capabilities=caps))
     sm = ChordStateMachine("<ctrl>+<cmd>", "hold", min_hold_s=0.2)
-    acts = sm.on_event(59, True, False, 0.0)      # left ctrl down
-    acts += sm.on_event(54, True, False, 0.0)     # *right* cmd down
+    acts = sm.on_event(59, True, False, 0.0)
+    acts += sm.on_event(54, True, False, 0.0)
     assert Action.START in acts
     acts = sm.on_event(54, False, False, 1.0)
     assert Action.STOP in acts
@@ -208,12 +202,7 @@ def test_darwin_capabilities_carry_the_ui_facts():
 
     assert fallback.CAPABILITIES.app_picker is False
     assert fallback.CAPABILITIES.mic_permission_hint is None
-    # The icon click is a spare gesture only where the menu lives on
-    # right-click; on darwin the same click opens the menu (#160).
     assert fallback.CAPABILITIES.tray_click_toggles_pause is True
-    # Shape carries the tray state on both platforms; what differs is who
-    # paints the silhouette (supersedes #164). Where nobody paints it for us
-    # the desktop has to be able to say what ink to use.
     assert fallback.CAPABILITIES.tray_icon_painted_by_os is False
     assert fallback.NullDesktop().tray_ink().startswith("#")
     if sys.platform == "darwin":
@@ -239,7 +228,6 @@ def test_darwin_table_parses_the_paste_chords():
     combo-group table is #145's. VK ints never appear in this table."""
     assert parse_paste_chord("cmd+v", DARWIN_KEYCODES) == [55, 9]
     assert parse_paste_chord("cmd+shift+v", DARWIN_KEYCODES) == [55, 56, 9]
-    # macOS terminals bind plain Cmd+V, but a hand-set chord still parses.
     assert parse_paste_chord("ctrl+shift+v", DARWIN_KEYCODES) == [59, 56, 9]
 
 
@@ -250,8 +238,6 @@ def test_darwin_table_has_no_ord_fallback():
     assert parse_paste_chord(";+v", DARWIN_KEYCODES) == [9]
 
 
-# ---- the fallback adapters stay inert -----------------------------------------
-
 def test_fallback_platform_is_harmless_everywhere():
     from cadent.platform import fallback
 
@@ -261,13 +247,11 @@ def test_fallback_platform_is_harmless_everywhere():
     assert plat.focused_app.injection_blocked() is None
     assert plat.desktop.text_scale_factor() == 1.0
     assert plat.desktop.animations_enabled() is True
-    plat.autostart.set_enabled(True)          # a no-op, never a crash
+    plat.autostart.set_enabled(True)
     assert plat.autostart.is_enabled() is False
-    plat.hotkey_tap.start(lambda *a: None)    # hears nothing, raises nothing
+    plat.hotkey_tap.start(lambda *a: None)
     plat.hotkey_tap.stop()
 
-
-# ---- the "sendinput" → "type" read alias (spec §2) ----------------------------
 
 def test_old_configs_keep_loading_with_the_alias():
     cfg, issues = config.parse({
@@ -276,7 +260,6 @@ def test_old_configs_keep_loading_with_the_alias():
     })
     assert cfg.injection_method == "type"
     assert cfg.app_overrides[0].strategy == "type"
-    # The alias is honoured silently — it is not a config mistake to report.
     assert not [i for i in issues if i.field == "injection_method"]
 
 
@@ -308,8 +291,6 @@ def test_config_defaults_come_from_capabilities(monkeypatch):
     assert cfg.app_overrides == []
 
 
-# ---- the tray ink comes from the taskbar, not the app -----------------------
-
 @pytest.mark.skipif(sys.platform != "win32", reason="reads the Windows registry")
 def test_win32_tray_ink_reads_the_taskbars_setting_not_the_apps(monkeypatch):
     """Windows themes the taskbar and apps separately, and Qt's colorScheme()
@@ -329,21 +310,18 @@ def test_win32_tray_ink_reads_the_taskbars_setting_not_the_apps(monkeypatch):
         return (1, 4)
 
     monkeypatch.setattr(win32.winreg, "QueryValueEx", fake_query)
-    assert desktop.tray_ink() == "#000000"        # light taskbar, dark ink
+    assert desktop.tray_ink() == "#000000"
     assert asked == ["SystemUsesLightTheme"]
 
     monkeypatch.setattr(win32.winreg, "QueryValueEx", lambda h, n: (0, 4))
-    assert desktop.tray_ink() == "#ffffff"        # dark taskbar, light ink
+    assert desktop.tray_ink() == "#ffffff"
 
-    # A missing value means a fresh Windows 11, whose taskbar is dark.
     def missing(handle, name):
         raise FileNotFoundError(name)
 
     monkeypatch.setattr(win32.winreg, "QueryValueEx", missing)
     assert desktop.tray_ink() == "#ffffff"
 
-    # Under a contrast theme neither black nor white is safe, so the theme's
-    # own text colour wins and the registry is not consulted at all.
     consulted: list[str] = []
     monkeypatch.setattr(desktop, "high_contrast", lambda: True)
     monkeypatch.setattr(win32.winreg, "QueryValueEx",

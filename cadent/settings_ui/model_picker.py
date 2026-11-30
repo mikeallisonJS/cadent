@@ -62,10 +62,6 @@ def add_model_row(combo: QComboBox, value: object, title: str, subtitle: str,
                         spoken_row(title, subtitle, chip))):
         combo.setItemData(index, data, role)
     if not enabled:
-        # Shown and disabled rather than hidden: a missing row explains
-        # nothing, and a disabled row that carries its own reason is not a
-        # trap. Hiding it would make the feature undiscoverable to anyone who
-        # later adds a graphics card (#111).
         combo.model().item(index).setEnabled(False)
 
 
@@ -84,8 +80,6 @@ class TwoLineDelegate(QStyledItemDelegate):
         self._t = t
         self._pad_x = int(t["sp_3"])
         self._pad_y = int(t["sp_2"])
-        # Tighter than sp_1: the two lines are one row, and a full spacing
-        # step between them reads as two.
         self._gap = int(t["sp_1"]) - 1
 
     def _subtitle_font(self, base: QFont) -> QFont:
@@ -146,11 +140,6 @@ class TwoLineDelegate(QStyledItemDelegate):
 
     def _paint_chip(self, painter, line: QRect, text: str, tone: str,
                     enabled: bool) -> int:
-        """Draw the chip at the right of line one; return the width it claimed.
-
-        Chip colours carry meaning, so they hold on the selected row too —
-        which is where a warning matters most.
-        """
         t = self._t
         font = QFont(painter.font())
         font.setPointSizeF(float(t["fs_caps"]))
@@ -213,8 +202,6 @@ def fill_speech_models(combo: QComboBox, *, configured: str = "",
     rather than merely keep the one they have. During first-run setup there is
     nothing to be stranded on yet.
     """
-    # The cheap probe, not `hardware.detect_cached()`: D3D12CreateDevice with
-    # null arguments answers in microseconds and is the actual gate.
     gpu = platform.current().hardware.dx12_gpu_present()
     recommended = models.recommended_speech_model(
         hardware.suggest_for_this_machine().model)
@@ -228,9 +215,6 @@ def fill_speech_models(combo: QComboBox, *, configured: str = "",
                       enabled=runnable)
     known = models.speech_model(configured)
     if configured and (known is None or not known.listed):
-        # A hand-edited config.json may name a model we don't list; it is still
-        # what is running, so it belongs in the list, saying where it came from
-        # rather than posing as a curated rung.
         add_model_row(combo, configured, configured,
                       models.unlisted_subtitle(configured))
     return recommended

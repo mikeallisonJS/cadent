@@ -23,17 +23,10 @@ import math
 import time
 from dataclasses import dataclass
 
-# Glyph slots. The state-aware leading glyph is why Cancelled and Paused look
-# different in *size* as well as text: they collapse to a short label in a
-# small neutral pill, and that difference is itself a signal.
 MIC, CLEANUP, WARNING = "mic", "cleanup", "warning"
 
-# Label styles, matching the QSS object names in theme/qss.py.
 PLAIN, MUTED, DANGER = "overlayLabel", "overlayLabelMuted", "overlayLabelDanger"
 
-# Meter modes. The meter *morphs* rather than swapping: recording's bars stop
-# tracking your voice and become an indeterminate sweep in the same geometry,
-# so recording -> transcribing feels like one continuous act.
 VOICE, INDETERMINATE = "voice", "indeterminate"
 
 HIDDEN = "hidden"
@@ -44,18 +37,9 @@ CANCELLED = "cancelled"
 PAUSED = "paused"
 FAILURE = "failure"
 
-# The states the "Show overlay while dictating" toggle governs. Failure is
-# deliberately absent: the setting turns off the ambient indicator, not the
-# alarm. Otherwise overlay-off plus Do Not Disturb would fail dictations into
-# total silence and the app would read as broken.
 ACTIVITY_STATES = frozenset({RECORDING, TRANSCRIBING, CLEANING, CANCELLED, PAUSED})
 
 
-# The meter's range (§4.5). Today's `min(1.0, level * 12)` is an unexplained
-# gain constant on a *linear* RMS->width map, so normal speech pins it near
-# full while quiet speech barely moves it: it reads as "on", not as "hearing
-# you", which is the reassurance the meter exists to give. Ranged so
-# conversational speech (~0.02-0.08 RMS) lands mid-scale with headroom above.
 METER_FLOOR_DB = -60.0
 METER_CEIL_DB = -6.0
 
@@ -78,8 +62,8 @@ class PillFrame:
     label: str = ""
     label_style: str = PLAIN
     meter: str | None = None
-    timeout_ms: int | None = None    # auto-hide after this long
-    fade_in: bool = True             # Recording snaps in; reactive states fade
+    timeout_ms: int | None = None
+    fade_in: bool = True
 
     @property
     def visible(self) -> bool:
@@ -91,19 +75,12 @@ def frame(state: str, *, cleanup: bool = False, detail: str = "",
     """The one place a state turns into glyph, label, meter and timeout."""
     mode_glyph = CLEANUP if cleanup else MIC
     if state == RECORDING:
-        # Zero fade: the pill is the "I'm listening" signal and nothing may
-        # delay it.
         return PillFrame(RECORDING, mode_glyph, meter=VOICE, fade_in=False)
     if state == TRANSCRIBING:
         return PillFrame(TRANSCRIBING, mode_glyph, meter=INDETERMINATE)
     if state == CLEANING:
-        # Cleaned-up dictation's <=3.5 s vs raw's <=2 s is entirely the LLM.
-        # Naming the second phase explains the wait rather than leaving a
-        # longer spinner.
         return PillFrame(CLEANING, CLEANUP, "Cleaning up", MUTED, INDETERMINATE)
     if state == CANCELLED:
-        # You can talk for eight seconds, hit a key, and today the pill just
-        # vanishes — indistinguishable from a crash.
         return PillFrame(CANCELLED, None, "Cancelled", MUTED,
                          timeout_ms=transient_ms)
     if state == PAUSED:

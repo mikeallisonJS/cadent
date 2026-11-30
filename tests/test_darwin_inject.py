@@ -36,9 +36,6 @@ def clipboard():
         clipboard.set_text(saved, exclude_from_history=False)
 
 
-# ---- NSPasteboard (spec §2) ---------------------------------------------------
-
-
 def test_pasteboard_round_trip(clipboard):
     clipboard.set_text("lf-roundtrip ✓ 𝄞", exclude_from_history=False)
     assert clipboard.get_text() == "lf-roundtrip ✓ 𝄞"
@@ -67,9 +64,6 @@ def test_transient_marker_rides_along_when_excluded(clipboard):
     assert "org.nspasteboard.TransientType" not in types
 
 
-# ---- NSWorkspace identity + preflights (spec §2, §5.1) ------------------------
-
-
 def test_identity_is_a_bundle_id_or_the_sentinel():
     """Whatever is frontmost while the suite runs resolves down the ADR 0004
     ladder — a non-empty identity, never an exception, never None."""
@@ -95,9 +89,6 @@ def test_secure_input_probe_is_callable():
     assert DarwinFocusedApp._secure_input_enabled() in (True, False)
 
 
-# ---- CGEvent output (spec §2) — posts real events, #149 territory -------------
-
-
 @pytest.mark.skipif(not REAL_INPUT, reason="posts real keyboard events; "
                     "set CADENT_REAL_INPUT_TESTS=1 (see #149)")
 def test_unicode_typing_posts_without_error():
@@ -107,7 +98,7 @@ def test_unicode_typing_posts_without_error():
 @pytest.mark.skipif(not REAL_INPUT, reason="posts a real Cmd-V; "
                     "set CADENT_REAL_INPUT_TESTS=1 (see #149)")
 def test_paste_chord_posts_without_error():
-    DarwinKeyboard().send_chord([55, 9])    # Cmd-V
+    DarwinKeyboard().send_chord([55, 9])
 
 
 def test_modifiers_down_reads_the_hid_state():

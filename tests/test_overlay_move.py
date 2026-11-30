@@ -129,8 +129,6 @@ def test_a_previously_moved_pill_opens_where_it_was(qt_app, tmp_path):
     win.close()
 
 
-# ---- the stand-in has to actually receive the mouse ------------------------
-
 class BlockWatcher(QObject):
     """Qt delivers WindowBlocked to every window a modal dialog locks out."""
 
@@ -138,7 +136,7 @@ class BlockWatcher(QObject):
         super().__init__()
         self.blocked = False
 
-    def eventFilter(self, obj, event):  # noqa: N802 (Qt naming)
+    def eventFilter(self, obj, event):  # noqa: N802
         if event.type() == QEvent.Type.WindowBlocked:
             self.blocked = True
         elif event.type() == QEvent.Type.WindowUnblocked:

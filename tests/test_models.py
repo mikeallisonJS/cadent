@@ -11,8 +11,6 @@ import pytest
 from cadent import config, models, settings, stt
 from cadent.config import Config
 
-# ---- the speech table ------------------------------------------------------
-
 
 def test_every_listed_speech_model_says_what_it_is():
     """Two lines and a size, for every row the user can see."""
@@ -97,8 +95,6 @@ def test_a_title_is_the_tier_then_the_googleable_name():
     tiny = models.speech_model("tiny.en")
     assert tiny.title == "Fastest — Whisper Tiny"
     assert tiny.subtitle == "Least accurate. For older or slower PCs.  ·  78 MB"
-    # Both tables read the same way, which is why the two lines live on the
-    # models rather than in whichever surface renders them.
     assert models.CLEANUP_MODELS[0].title == "Fastest — Llama 3.2 1B"
 
 
@@ -107,9 +103,6 @@ def test_display_names_drop_the_distil_prefix_the_config_still_holds():
     small = models.speech_model("distil-small.en")
     assert small.id == "distil-small.en"
     assert "distil" not in small.title.lower()
-
-
-# ---- what wears the "Recommended" chip --------------------------------------
 
 
 def test_a_suggested_model_that_is_listed_wears_the_chip_itself():
@@ -135,9 +128,6 @@ def test_every_suggestion_the_hardware_table_can_make_lands_on_a_listed_row():
         for dx12 in (False, True):
             suggested = hardware.suggest_model(vram, ram, cores, dx12).model
             assert models.recommended_speech_model(suggested) in listed
-
-
-# ---- the cleanup table -----------------------------------------------------
 
 
 def test_there_are_four_rungs_smallest_first():
@@ -171,8 +161,6 @@ def test_a_cleanup_model_is_found_by_a_full_path_too():
     assert models.cleanup_model(f"C:/anywhere/llm/{model.id}") is model
     assert models.cleanup_model("C:/mine/custom-finetune.gguf") is None
 
-
-# ---- the hardware rules (unmeasured, and they say so) -----------------------
 
 ROOMY = {"ram_gb": 32.0, "physical_cores": 16}
 

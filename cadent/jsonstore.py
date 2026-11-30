@@ -58,12 +58,6 @@ def write_raw(path: Path, raw: dict) -> None:
     os.replace(tmp, path)
 
 
-# ---- vocabulary.json -------------------------------------------------------
-#
-# Entries are bare strings or {"term": ..., "soundsLike": [...]}. Row order is
-# biasing priority: pack_hotwords() packs in file order and drops the overflow,
-# so a write must never reorder rows it wasn't asked to.
-
 def _entry_term(entry: object) -> str | None:
     if isinstance(entry, str):
         return entry.strip() or None
@@ -116,17 +110,10 @@ def reorder_terms(path: Path, order: list[str]) -> None:
     write_raw(path, raw)
 
 
-# ---- snippets.json ---------------------------------------------------------
-#
-# A flat trigger -> replacement mapping, where keys starting with "_" are
-# comments. Order is inert here, so an edit keeps the key in place.
-
 def upsert_snippet(path: Path, trigger: str, replacement: str,
                    replacing: str | None = None) -> None:
     raw = read_raw(path)
     if replacing is not None and replacing != trigger and replacing in raw:
-        # Rebuild in place so renaming a trigger keeps its position rather
-        # than moving the row to the end under the user's cursor.
         raw = {(trigger if k == replacing else k): (replacement if k == replacing else v)
                for k, v in raw.items()}
     else:

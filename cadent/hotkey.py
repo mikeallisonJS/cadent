@@ -78,14 +78,11 @@ class PushToTalk:
     def release_capture(self) -> None:
         self._capture = None
 
-    # Runs on the tap's hook thread — must stay fast; no callback work here.
     def _on_key_event(self, keycode: int, is_down: bool, injected: bool) -> None:
         if self._capture is not None:
             if injected:
                 return
             self._capture(keycode, is_down)
-            # Recording a Win chord would otherwise pop the Start menu on
-            # release — the same trick the chord itself relies on.
             if is_down and keycode in self._cmd_keys:
                 self._queue.put(Action.MASK_MENU)
             return
@@ -102,7 +99,7 @@ class PushToTalk:
                 return
             try:
                 self._handlers[action]()
-            except Exception:  # a callback crash must never kill the hotkey
+            except Exception:
                 log.exception("hotkey action %s failed", action)
 
     def start(self) -> None:

@@ -51,28 +51,6 @@ def _destroy_pending_widgets():
 
 @pytest.fixture(autouse=True)
 def _drain_deferred_deletes():
-    """Actually destroy widgets that asked to be deleted.
-
-    deleteLater() only queues a DeferredDelete event, and these tests never
-    run an event loop — so without this every widget any test ever built stays
-    alive. That is not just memory: app.setStyleSheet() re-polishes every live
-    widget, so a leaking suite gets quadratically slower.
-
-    Drained at setup as well as teardown (#119): a teardown-only drain leaves
-    anything that queued its delete *during* teardown — a replaced cell
-    widget, a focus proxy — alive into the next test, where the first
-    processEvents() delivers those deletes amid five shown windows. Starting
-    every test with an empty queue means processEvents() can only ever deliver
-    deletes the test itself queued.
-
-    Tried first as the whole fix for #119's access violation, and it was not:
-    nor were the two real races it turned up on the way (the wizard probe
-    thread's cross-thread emit, see `_probe_hardware`, and threads outliving
-    their test, see `_no_thread_outlives_its_test`). What closed that crash
-    was `_panes_never_see_the_real_data_dir` and `_no_window_outlives_its_test`
-    below — either was enough on its own in a soak, and both are kept;
-    `docs/research/qt-suite-access-violation.md` has the mechanism.
-    """
     _destroy_pending_widgets()
     yield
     _destroy_pending_widgets()
@@ -105,16 +83,6 @@ def destroy_windows_since(before):
 
 @pytest.fixture(autouse=True)
 def _no_window_outlives_its_test():
-    """Close and destroy the windows a test left behind.
-
-    `deleteLater()` at the end of a test is easy to forget and nothing notices:
-    the assertions still pass, so the only symptom is that the next test starts
-    with one more Settings window alive. `test_settings_ui.py` alone used to
-    end with ~500 of them, which is what #119's crash fed on and what made the
-    file take twice as long as it needed to — `setStyleSheet()` re-polishes
-    every live widget. `tests/test_suite_guards.py` tests this fixture,
-    because a guard nobody can see failing is a guard that stops working.
-    """
     before = top_level_widgets()
     yield
     destroy_windows_since(before)
@@ -122,18 +90,6 @@ def _no_window_outlives_its_test():
 
 @pytest.fixture(autouse=True)
 def _no_thread_outlives_its_test():
-    """Join every thread the test started before the next test begins.
-
-    The wizard probes hardware on a daemon thread (§6.2), so every wizard
-    construction starts one — and tests build wizards constantly. A probe
-    that outlives its test races the next test two distinct ways (#119): it
-    warms `hardware._cached` *after* that test's reset, with values computed
-    under the previous test's monkeypatches — a gpu_wizard test then reads a
-    dx12_gpu=False machine and recommends the wrong model — and it drives
-    native probes (cuInit, D3D12, DXGI COM) concurrently with whatever the
-    next test is doing, which on a bad day is an access violation in a test
-    that never started a thread at all.
-    """
     import threading
 
     before = set(threading.enumerate())
@@ -145,33 +101,11 @@ def _no_thread_outlives_its_test():
 
 @pytest.fixture(scope="session")
 def _absent_data_dir(tmp_path_factory):
-    """A data directory that is not the developer's, and does not exist.
-
-    Not created: the app's own files are absent on a fresh machine, which is
-    the state CI runs in and therefore the one the suite should describe.
-    """
     return tmp_path_factory.mktemp("not-the-real-data-dir") / "absent"
 
 
 @pytest.fixture(autouse=True)
 def _panes_never_see_the_real_data_dir(monkeypatch, _absent_data_dir):
-    """Point the paths a pane falls back on somewhere harmless (#119).
-
-    `PaneContext` defaults to the real `%LOCALAPPDATA%/Cadent` files, which
-    is correct in the app and wrong here twice: a Settings window built
-    without explicit paths loaded the developer's own vocabulary.json into the
-    table under test, and its watcher then watched that file. The second is
-    what made #119 machine-dependent rather than merely intermittent — see
-    `docs/research/qt-suite-access-violation.md`.
-
-    Scoped to the three paths `PaneContext` resolves through `cfg` at
-    construction, which is the only seam a monkeypatch here can reach. Every
-    other reader of these constants binds its own copy with `from .config
-    import ...` — `MODELS_DIR` in `stt`, and `CONFIG_PATH` as `ConfigStore`'s
-    default argument — so this fixture does not redirect a bare
-    `ConfigStore()`. No test builds one; a test that wants to has to pass a
-    path itself.
-    """
     from cadent import config as cfg
 
     monkeypatch.setattr(cfg, "VOCAB_PATH", _absent_data_dir / "vocabulary.json")
@@ -181,15 +115,6 @@ def _panes_never_see_the_real_data_dir(monkeypatch, _absent_data_dir):
 
 @pytest.fixture(autouse=True)
 def _reset_hardware_cache():
-    """Never let one test's probe answer another test's question.
-
-    `hardware.detect_cached()` is a module-level cache by design — the probe
-    runs once per session (§6.2). In tests that makes the result depend on
-    whether something earlier happened to build a wizard, which probes on
-    construction. The failure is silent and order-dependent: monkeypatching
-    `detect` does nothing once the cache is warm, so the test asserts against
-    the developer's own GPU instead of the fallback it meant to check.
-    """
     from cadent import hardware
 
     hardware.reset_cache()
@@ -240,17 +165,11 @@ def mic():
     return FakeMonitor()
 
 
-# Real Windows input device names, measured on the machine that reported #106.
-# Shared because two files need them for different reasons — how a row divides
-# space, and whether that survives 225% text scale — and the point of them is
-# that they are *real* lengths: every render pass and test before #106 used
-# short fakes ("Rode NT-USB Mini" is 16 characters), which is exactly why a
-# combo sizing itself to its widest item went unnoticed.
 LONG_DEVICE_NAMES = [
-    "Microphone (Steam Streaming Microphone Wave)",   # 44
-    "Stereo Mix (Realtek HD Audio Stereo input)",     # 42
-    "Microphone (Realtek HD Audio Mic input)",        # 39
-    "Line In (Realtek HD Audio Line input)",          # 37
+    "Microphone (Steam Streaming Microphone Wave)",
+    "Stereo Mix (Realtek HD Audio Stereo input)",
+    "Microphone (Realtek HD Audio Mic input)",
+    "Line In (Realtek HD Audio Line input)",
 ]
 
 
@@ -262,21 +181,9 @@ def long_device_names():
 class FakeLlama:
     instances = []
 
-    # Predicates on the constructor kwargs, set by tests that need a rung of
-    # the runtime ladder to fail (#116). Both failure modes are real and
-    # different: a GPU backend that can't be initialised throws at
-    # construction, while one that initialises and then can't compute — a
-    # driver missing the shaders llama.cpp wants — only throws at the first
-    # generation, which is the #38 rule restated for the cleanup path.
     fail_load_when = None
     fail_generate_when = None
 
-    # What `llama_cpp.llama_supports_gpu_offload()` says, and how many times
-    # it was asked. Default False, so a test that wants the GPU rung has to
-    # say so: it is the honest default for the machines this suite runs on,
-    # and the third failure mode it stands for — no GPU there at all — is
-    # the one llama.cpp does *not* report as a failure (it quietly puts every
-    # layer on the CPU and succeeds).
     gpu_offload_supported = False
     offload_queries = 0
 
@@ -286,9 +193,9 @@ class FakeLlama:
         self.reply = "cleaned text"
         self.delay = 0.0
         self.calls = []
-        FakeLlama.instances.append(self)      # appended first: a failed rung
+        FakeLlama.instances.append(self)
         if FakeLlama.fail_load_when and FakeLlama.fail_load_when(kwargs):
-            raise RuntimeError("llama could not load")   # is still an attempt
+            raise RuntimeError("llama could not load")
         self.raise_on_call = bool(FakeLlama.fail_generate_when
                                   and FakeLlama.fail_generate_when(kwargs))
 
@@ -325,11 +232,6 @@ def model_file(tmp_path):
     p.write_bytes(b"gguf")
     return p
 
-
-# ---- fakes at the platform seams (ADR 0005) ---------------------------------
-# The formalization of the monkeypatch seam test_inject.py invented: app-logic
-# tests hand these to the constructor under test; adapter internals are
-# platform-skipped and run on the real machines.
 
 class FakeKeyboard:
     def __init__(self, *, short_send=False, raise_on_type=False, held=False):
@@ -383,8 +285,6 @@ class FakeFocusedApp:
         self._name = name
         self._rect = rect
         self._blocked = blocked
-        # The #148 probes: the permission grant, the running-apps picker rows
-        # ((display, identity) pairs) and the display-name lookup table.
         self.granted = granted
         self.running = running or []
         self.names = names or {}
@@ -473,9 +373,6 @@ class FakeDesktop:
     def __init__(self):
         self.opened: list = []
         self.permission_settings_opens = 0
-        # The tray ink a test wants this desktop to be sitting on, and the
-        # callback the app registered — so a test can drive a taskbar theme
-        # change without a registry.
         self.ink = "#ffffff"
         self.ink_watcher = None
         self.ink_watch_stops = 0
@@ -623,18 +520,12 @@ def pinned_win32_facts(monkeypatch):
     plat = make_platform()
     from cadent import platform as platform_pkg
 
-    # Named-setting copy is the one column fallback deliberately does *not*
-    # mirror (it has no OS to name), so the win32 strings are spelled out here
-    # the way pin_darwin_ui_platform spells out darwin's.
     plat = dataclasses.replace(plat, capabilities=dataclasses.replace(
         plat.capabilities,
         theme_subtitle="Follows your Windows app colour mode",
         high_contrast_reason=("Windows is using a contrast theme, so Cadent "
                               "is following your system colours")))
 
-    # The memo, not the function: the `machine` fixture layers a hardware
-    # probe on top via `dataclasses.replace(platform_pkg.current(), ...)`,
-    # which must see (and then re-pin over) this platform.
     monkeypatch.setattr(platform_pkg, "_current", plat)
     return plat
 

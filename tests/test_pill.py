@@ -16,8 +16,6 @@ class FakeClock:
         self.now += ms / 1000
 
 
-# ---- shape carries mode -----------------------------------------------------
-
 def test_the_leading_glyph_is_the_mode_always_positively_rendered():
     """Cleanup used to be a dot that was either there or not there, so with
     nothing to compare against you could only tell 'there is a dot'."""
@@ -36,8 +34,6 @@ def test_cancelled_and_paused_carry_no_glyph_at_all():
     assert pill.frame(pill.CANCELLED).glyph is None
     assert pill.frame(pill.PAUSED).glyph is None
 
-
-# ---- colour carries state ---------------------------------------------------
 
 def test_failure_is_danger_and_non_events_are_muted():
     assert pill.frame(pill.FAILURE, detail="x").label_style == pill.DANGER
@@ -60,8 +56,6 @@ def test_processing_splits_into_transcribing_and_cleaning_up():
     assert pill.frame(pill.TRANSCRIBING).label == ""
     assert pill.frame(pill.CLEANING).label == "Cleaning up"
 
-
-# ---- the three events that had no feedback at all --------------------------
 
 def test_a_mid_hold_cancel_says_something():
     """Today the pill just vanishes, indistinguishable from a crash."""
@@ -97,8 +91,6 @@ def test_an_unknown_state_hides_rather_than_rendering_garbage():
     assert pill.frame("nonsense").state == pill.HIDDEN
 
 
-# ---- motion -----------------------------------------------------------------
-
 def test_recording_snaps_in_with_zero_fade():
     """The pill is the "I'm listening" signal and nothing may delay it."""
     assert pill.frame(pill.RECORDING).fade_in is False
@@ -108,8 +100,6 @@ def test_reactive_states_fade_in():
     for state in (pill.FAILURE, pill.CANCELLED, pill.PAUSED):
         assert pill.frame(state).fade_in is True
 
-
-# ---- the hide toggle governs activity only (§4.8) --------------------------
 
 @pytest.mark.parametrize("state", sorted(pill.ACTIVITY_STATES))
 def test_the_toggle_hides_every_activity_state(state):
@@ -132,8 +122,6 @@ def test_with_the_toggle_on_everything_shows():
     for state in sorted(pill.ACTIVITY_STATES):
         assert policy.request(state)[0].state == state
 
-
-# ---- the minimum-visible floor (§4.6) --------------------------------------
 
 def test_an_immediate_hide_is_deferred_to_the_floor():
     """A two-word dictation on GPU can go recording -> transcribing -> hidden
@@ -177,8 +165,6 @@ def test_a_suppressed_activity_state_never_starts_the_floor(qt_app=None):
     policy.request(pill.RECORDING)
     assert policy.request(pill.HIDDEN)[1] == 0
 
-
-# ---- the meter's mapping (§4.5) --------------------------------------------
 
 def test_silence_maps_to_the_bottom_of_the_scale():
     assert pill.meter_scale(0.0) == 0.0
