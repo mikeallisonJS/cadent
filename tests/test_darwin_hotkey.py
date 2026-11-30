@@ -33,9 +33,6 @@ def _trusted() -> bool:
     return bool(AXIsProcessTrusted())
 
 
-# ---- the pynput-key → Carbon-code translation ---------------------------------
-
-
 def test_pynput_keys_translate_to_carbon_codes():
     """Named keys arrive as `Key` enum members (their value is the KeyCode),
     everything else as a bare `KeyCode`; both must yield the Carbon codes the
@@ -47,11 +44,8 @@ def test_pynput_keys_translate_to_carbon_codes():
     assert _pynput_vk(keyboard.Key.cmd) == 55
     assert _pynput_vk(keyboard.Key.cmd_r) == 54
     assert _pynput_vk(keyboard.KeyCode.from_vk(9)) == 9
-    # pynput hands None for events it could not convert; drop, don't crash.
     assert _pynput_vk(None) is None
 
-
-# ---- the listener itself (needs the grant, and a Qt-free process) -------------
 
 _LISTENER_GATE = pytest.mark.skipif(
     not REAL_INPUT or not _trusted(),
@@ -63,9 +57,9 @@ _LISTENER_GATE = pytest.mark.skipif(
 def test_start_and_stop_are_idempotent():
     tap = DarwinHotkeyTap()
     tap.start(lambda *a: None)
-    tap.start(lambda *a: None)    # second start is a no-op, not a second tap
+    tap.start(lambda *a: None)
     tap.stop()
-    tap.stop()                    # second stop is quiet
+    tap.stop()
 
 
 @_LISTENER_GATE
@@ -89,7 +83,7 @@ def test_modifier_hold_and_release_arrive_with_the_injected_flag():
     tap = DarwinHotkeyTap()
     tap.start(on_event)
     try:
-        time.sleep(0.3)           # let the tap attach before posting
+        time.sleep(0.3)
         controller = keyboard.Controller()
         controller.press(keyboard.Key.ctrl)
         controller.release(keyboard.Key.ctrl)

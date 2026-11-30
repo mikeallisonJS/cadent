@@ -28,12 +28,9 @@ MANAGERS = ("ext_data_control_manager_v1", "zwlr_data_control_manager_v1")
 SEAT = "wl_seat"
 BIND_VERSION_CAP = 1
 
-# manager
 MGR_CREATE_SOURCE, MGR_GET_DEVICE = 0, 1
-# device
 DEV_SET_SELECTION = 0
 EV_DEV_DATA_OFFER, EV_DEV_SELECTION, EV_DEV_PRIMARY = 0, 1, 3
-# source / offer
 SRC_OFFER, SRC_DESTROY = 0, 1
 EV_SRC_SEND, EV_SRC_CANCELLED = 0, 1
 OFFER_RECEIVE, OFFER_DESTROY = 0, 1
@@ -41,7 +38,6 @@ EV_OFFER_OFFER = 0
 
 TEXT_MIMES = ("text/plain;charset=utf-8", "UTF8_STRING", "text/plain",
               "TEXT", "STRING")
-# Klipper and the other history managers skip a selection that carries this.
 HIDE_FROM_HISTORY = "x-kde-passwordManagerHint"
 HIDE_VALUE = b"secret"
 READ_TIMEOUT = 1.0
@@ -75,8 +71,6 @@ class DataControlClipboard:
         conn.on(self._device, self._device_event)
         conn.send(manager, MGR_GET_DEVICE, self._device, seat)
         conn.roundtrip()
-
-    # ---- Clipboard seam ---------------------------------------------------
 
     def get_text(self) -> str | None:
         with self._lock:
@@ -116,8 +110,6 @@ class DataControlClipboard:
     def sequence_number(self) -> int:
         with self._lock:
             return self._seq
-
-    # ---- events -----------------------------------------------------------
 
     def _device_event(self, opcode: int, payload: bytes) -> None:
         (object_id,) = struct.unpack_from("<I", payload)

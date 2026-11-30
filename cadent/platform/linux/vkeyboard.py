@@ -28,10 +28,9 @@ KB_KEYMAP, KB_KEY, KB_MODIFIERS = 0, 1, 2
 KEYMAP_FORMAT_XKB_V1 = 1
 KEY_RELEASED, KEY_PRESSED = 0, 1
 
-KEYCODE_BASE = 9                    # the first xkb keycode we assign
-MAX_KEYS = 200                      # distinct keysyms per uploaded keymap
+KEYCODE_BASE = 9
+MAX_KEYS = 200
 
-# keysym -> (xkb name, real modifier it stands for, mask bit)
 MODIFIERS = {
     0xFFE1: ("Shift_L", "Shift", 0x01), 0xFFE2: ("Shift_R", "Shift", 0x01),
     0xFFE3: ("Control_L", "Control", 0x04), 0xFFE4: ("Control_R", "Control", 0x04),
@@ -116,8 +115,6 @@ class VirtualKeyboard:
         except OSError as exc:
             log.warning("the paste chord could not be sent: %s", exc)
 
-    # ---- the wire -------------------------------------------------------
-
     def _type(self, keysyms: list[int]) -> None:
         distinct = list(dict.fromkeys(keysyms))
         self._load(distinct)
@@ -146,15 +143,12 @@ class VirtualKeyboard:
         self._conn.send(self._keyboard, KB_KEY, millis, code, state)
 
     def _load(self, keysyms: list[int]) -> None:
-        """Upload the keymap for `keysyms` unless it is the one already
-        loaded, and wait for the compositor to have applied it."""
         if tuple(keysyms) == self._loaded:
             return
         text = build_keymap(keysyms).encode("ascii")
         fd = os.memfd_create("cadent-keymap")
         try:
             os.write(fd, text)
-            # The fd is not in the byte stream: only format and size are.
             self._conn.send(self._keyboard, KB_KEYMAP, KEYMAP_FORMAT_XKB_V1,
                             len(text), fds=(fd,))
         finally:

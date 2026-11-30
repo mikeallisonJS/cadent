@@ -47,17 +47,6 @@ from .widgets import (
     preview,
 )
 
-# The state every new user meets, and load-bearing by design: §5.4 dropped the
-# seeded sample entries on purpose because one of them was live enough to
-# inject placeholder contact details, and said "the pane's empty state teaches
-# by example instead". The examples went and the teaching never arrived, so a
-# new user met two blank boxes and an Add term button (#102). Same register as
-# App overrides' own empty state — name what is not there, then teach the
-# concept in one more clause — so the two panes read as one product.
-#
-# "Sounds like" is the half nobody guesses: the point is not a spelling variant
-# but what the recogniser *mishears*, which is why the example is a word said
-# aloud rather than a word typed.
 EMPTY_VOCABULARY = ("No terms. Add a word Cadent keeps mishearing — a name, "
                     "an acronym, a product — with what it hears instead, and "
                     "it gets fixed in every transcript.")
@@ -68,9 +57,6 @@ EMPTY_SNIPPETS = ("No snippets. Say a short trigger phrase and Cadent types "
 
 ORDER_NOTE = ("Order is priority: terms higher in the list are hinted to the "
               "speech model first.")
-# What the same list means under an engine that can't be hinted at all (#72).
-# Leaving ORDER_NOTE up there would be the pane quietly claiming a mechanism
-# that isn't running.
 NO_HINTING_NOTE = ("This speech engine can't be hinted while it listens, so "
                    "order doesn't matter here — every term is still corrected "
                    "in the transcript.")
@@ -90,23 +76,18 @@ class VocabularyPane(QWidget):
                                   int(t["sp_6"]), int(t["sp_5"]))
         layout.setSpacing(int(t["sp_2"]))
 
-        # A quiet line for anything config.json disagrees with us about in
-        # this pane's own fields (§7.4, §7.5).
         self.notice = Notice(t, "", [])
         self.notice.setVisible(False)
         layout.addWidget(self.notice)
 
         layout.addWidget(page_title("Vocabulary & snippets"))
 
-        # ---- vocabulary card ----------------------------------------------
         layout.addWidget(caps("Vocabulary", t))
         self.error = Notice(t, "", [("Open file", self._open_vocab),
                                     ("Reload", self.reload)])
         self.error.setVisible(False)
         layout.addWidget(self.error)
 
-        # Narrows the view without touching order — order is the hint
-        # budget's priority, so filtering must never rewrite it.
         self.filter = QLineEdit()
         self.filter.setPlaceholderText("Filter terms…")
         self.filter.setAccessibleName("Filter terms")
@@ -115,11 +96,6 @@ class VocabularyPane(QWidget):
 
         self.table = QTableWidget(0, 2)
         self.table.setHorizontalHeaderLabels(["Term", "Sounds like"])
-        # Header-click sorts the **view** only, so tidying can never silently
-        # demote terms out of the hint budget (§5.4). Qt's own sorting mode
-        # stays off: switching it on re-sorts immediately, which would mean
-        # the pane never showed file order — and file order is the priority
-        # the user is here to manage.
         self.table.horizontalHeader().setSortIndicatorShown(True)
         self.table.horizontalHeader().sectionClicked.connect(self._on_sorted)
         self.table.horizontalHeader().setSectionResizeMode(
@@ -133,8 +109,6 @@ class VocabularyPane(QWidget):
         self.empty = label(EMPTY_VOCABULARY, "RowHint")
         layout.addWidget(self.empty)
 
-        # Rows render in file order, **which is biasing priority** —
-        # pack_hotwords() packs in file order and drops the overflow.
         self.order_note = label(self._order_note(), "RowHint")
         layout.addWidget(self.order_note)
         self.duplicate_note = label("", "Warning")
@@ -171,8 +145,6 @@ class VocabularyPane(QWidget):
         footer.addWidget(link("Open vocabulary.json", self._open_vocab))
         layout.addLayout(footer)
 
-        # ---- snippets card: master-detail, because replacements are
-        # multi-line and a table cell is the wrong shape for them.
         layout.addSpacing(int(t["sp_3"]))
         layout.addWidget(caps("Snippets", t))
         self.snippet_error = Notice(t, "", [("Open file", self._open_snippets),
@@ -185,8 +157,6 @@ class VocabularyPane(QWidget):
         self.triggers.currentRowChanged.connect(self._show_snippet)
         layout.addWidget(self.triggers, 1)
 
-        # Under the list rather than under the detail box: the list is what a
-        # new user looks at first, and the box below already has a placeholder.
         self.snippet_empty = label(EMPTY_SNIPPETS, "RowHint")
         layout.addWidget(self.snippet_empty)
 
@@ -212,18 +182,6 @@ class VocabularyPane(QWidget):
         snippet_footer.addWidget(link("Open snippets.json", self._open_snippets))
         layout.addLayout(snippet_footer)
 
-        # A watcher refreshes the tables when the files change and nothing is
-        # being typed. (config.json deliberately has no watcher — different
-        # apply contract, §7.1.)
-        #
-        # Parented to the pane (#119): a watcher is a native
-        # ReadDirectoryChangesW thread, and an unparented one is owned by
-        # Python, so destroying the pane does not stop the watch — it runs on
-        # for however long the pane's wrapper takes to go. Parenting makes the
-        # watcher's lifetime the pane's, which is what it was always meant to
-        # be. This is the ownership half of #119, not its cause: the sixty
-        # live watch threads that crash burned came from windows the suite
-        # never destroyed at all.
         self.watcher = QFileSystemWatcher(self)
         for path in (ctx.vocab_path, ctx.snippets_path):
             if path.exists():
@@ -232,8 +190,6 @@ class VocabularyPane(QWidget):
 
         bind_table_keys(self, self.table, self._remove_term, self.undo)
         self.reload()
-
-    # ---- loading -----------------------------------------------------------
 
     def reload(self) -> None:
         self._loading = True
@@ -251,8 +207,6 @@ class VocabularyPane(QWidget):
         self.error.setVisible(unreadable)
         if unreadable:
             self.error.set_text(warning)
-        # Editing is disabled while the file is unparseable, so the UI can
-        # never overwrite a file it failed to read.
         self.table.setEnabled(not unreadable)
         for button in (self.add_term, self.remove_term, self.move_up,
                        self.move_down):
@@ -260,17 +214,12 @@ class VocabularyPane(QWidget):
         if unreadable:
             self.table.setRowCount(0)
             self.count.setText("")
-            # "Nothing here yet" and "this file is broken" are different facts,
-            # and the wrong one invites the user to start typing into a pane
-            # whose editing has just been disabled.
             self.empty.setVisible(False)
             return
 
         self.table.setRowCount(len(terms))
         for i, term in enumerate(terms):
             cell = QTableWidgetItem(term.term)
-            # The term as it stands on disk, so an edit knows what it is
-            # replacing. Without it a rename appends and leaves the old row.
             cell.setData(Qt.ItemDataRole.UserRole, term.term)
             self.table.setItem(i, 0, cell)
             self.table.setItem(i, 1, QTableWidgetItem(", ".join(term.sounds_like)))
@@ -320,10 +269,7 @@ class VocabularyPane(QWidget):
         return {k: v for k, v in raw.items()
                 if not k.startswith("_") and isinstance(v, str)}
 
-    # ---- vocabulary edits --------------------------------------------------
-
     def _apply_filter(self, text: str) -> None:
-        """Hide non-matching rows. Nothing is written and nothing moves."""
         needle = text.strip().lower()
         for i in range(self.table.rowCount()):
             term = self.table.item(i, 0)
@@ -333,12 +279,6 @@ class VocabularyPane(QWidget):
             self.table.setRowHidden(i, bool(needle) and needle not in haystack)
 
     def _on_sorted(self, column: int) -> None:
-        """A sorted view is not a reordering.
-
-        Move up / Move down write file order, so they are disabled while the
-        view is sorted — otherwise "move this above that" would mean something
-        different from what the user can see. Reload restores file order.
-        """
         from PySide6.QtCore import Qt as _Qt
 
         ascending = not getattr(self, "_sort_ascending", False)
@@ -353,8 +293,6 @@ class VocabularyPane(QWidget):
             "unchanged; reload the pane to reorder.")
 
     def _terms_in_view(self) -> list[str]:
-        """The terms in *row* order — which is file order unless the user has
-        sorted the view, and reordering is disabled while they have."""
         return [self.table.item(i, 0).text().strip()
                 for i in range(self.table.rowCount())
                 if self.table.item(i, 0)]
@@ -367,7 +305,7 @@ class VocabularyPane(QWidget):
         alias_item = self.table.item(row, 1)
         term = (term_item.text().strip() if term_item else "")
         if not term:
-            return          # blank rows are never written
+            return
         aliases = [a.strip() for a in
                    ((alias_item.text() if alias_item else "").split(","))
                    if a.strip()]
@@ -378,7 +316,6 @@ class VocabularyPane(QWidget):
         self._warn_on_duplicates()
 
     def _warn_on_duplicates(self) -> None:
-        """Inline, non-blocking, and the edit is written anyway."""
         seen: set[str] = set()
         duplicates: set[str] = set()
         for term in self._terms_in_view():
@@ -393,13 +330,6 @@ class VocabularyPane(QWidget):
         self.duplicate_note.setVisible(bool(duplicates))
 
     def _reflect_row_count(self) -> None:
-        """Which of the two notes under the table applies.
-
-        Read off the table rather than off the loader's list, because
-        `_add_term` puts a row on screen *without* reloading — a blank row is
-        never written, so there is no file state to reload from yet. Told from
-        both places or "No terms" sits under the row the user is typing into.
-        """
         rows = self.table.rowCount()
         self.empty.setVisible(not rows)
         self.order_note.setVisible(bool(rows))
@@ -417,8 +347,6 @@ class VocabularyPane(QWidget):
         self.table.editItem(self.table.item(row, 0))
 
     def _remove_term(self) -> None:
-        """`✕` writes immediately with an Undo strip — no confirm dialog on
-        the pane's most routine action."""
         row = self.table.currentRow()
         if row < 0 or not self.table.item(row, 0):
             return
@@ -435,15 +363,11 @@ class VocabularyPane(QWidget):
 
     def _restore_term(self, term: str, aliases: list[str],
                       order: list[str]) -> None:
-        """Back to the position it was deleted from. Appending would silently
-        demote it, because order is the hint budget's priority."""
         jsonstore.upsert_term(self.ctx.vocab_path, term, aliases)
         jsonstore.reorder_terms(self.ctx.vocab_path, order)
         self.reload()
 
     def _move(self, delta: int) -> None:
-        """The drag handle's keyboard equivalent — and it says what it does,
-        because reordering rewrites the hint budget's priority."""
         row = self.table.currentRow()
         order = self._terms_in_view()
         target = row + delta
@@ -453,8 +377,6 @@ class VocabularyPane(QWidget):
         jsonstore.reorder_terms(self.ctx.vocab_path, order)
         self.reload()
         self.table.setCurrentCell(target, 0)
-
-    # ---- snippet edits -----------------------------------------------------
 
     def _current_trigger(self) -> str | None:
         item = self.triggers.currentItem()
@@ -512,8 +434,6 @@ class VocabularyPane(QWidget):
         jsonstore.upsert_snippet(self.ctx.snippets_path, trigger, replacement)
         self.reload()
 
-    # ---- the hotword budget (§5.4) ----------------------------------------
-
     def _order_note(self) -> str:
         return (ORDER_NOTE if settings.supports_biasing(self.ctx.config.stt_engine)
                 else NO_HINTING_NOTE)
@@ -541,8 +461,6 @@ class VocabularyPane(QWidget):
             "prioritize.")
         self.budget_note.setVisible(True)
 
-    # ---- files -------------------------------------------------------------
-
     def _open_vocab(self) -> None:
         open_in_explorer(self.ctx.vocab_path)
 
@@ -551,9 +469,9 @@ class VocabularyPane(QWidget):
 
     def _on_file_changed(self, path: str) -> None:
         if self.table.state() == QTableWidget.State.EditingState:
-            return          # never yank the table out from under a typist
+            return
         if self.replacement.hasFocus():
             return
         self.reload()
         if path not in self.watcher.files():
-            self.watcher.addPath(path)      # editors replace rather than write
+            self.watcher.addPath(path)

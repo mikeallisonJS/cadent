@@ -52,8 +52,6 @@ class PortalClipboard:
                 P.signal_rule(P.CLIPBOARD, "SelectionOwnerChanged", P.PORTAL_PATH),
                 self._on_owner)
 
-    # ---- Clipboard seam ---------------------------------------------------
-
     def get_text(self) -> str | None:
         with self._lock:
             own, mimes = self._own, list(self._mimes)
@@ -62,8 +60,6 @@ class PortalClipboard:
         session = self._session()
         if session is None:
             return None
-        # A selection made before the session started was never announced:
-        # ask for plain text and let the portal say no.
         mime = next((m for m in TEXT_MIMES if m in mimes), TEXT_MIMES[0])
         try:
             fd = self._take_fd(self._portal.call(P.selection_read_message(session, mime)))
@@ -84,8 +80,6 @@ class PortalClipboard:
     def sequence_number(self) -> int:
         with self._lock:
             return self._seq
-
-    # ---- signals (portal thread) -------------------------------------------
 
     def _on_owner(self, msg: Message) -> None:
         _session, options = msg.body[:2]

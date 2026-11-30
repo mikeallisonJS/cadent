@@ -27,10 +27,6 @@ from .theme.manager import repolish
 
 log = logging.getLogger(__name__)
 
-# Focus arriving for one of these reasons is keyboard focus and gets a ring.
-# A mouse click does not — measured: Fusion changes 284px on a QPushButton
-# under keyboard focus and **0px** under mouse focus, so ringing on click
-# would be a behaviour change, not a styling one.
 _KEYBOARD_REASONS = (
     Qt.FocusReason.TabFocusReason,
     Qt.FocusReason.BacktabFocusReason,
@@ -69,8 +65,6 @@ def install(app) -> FocusVisibleFilter:
     app.installEventFilter(focus_filter)
     return focus_filter
 
-
-# ---- naming ----------------------------------------------------------------
 
 def bind_label(label: QLabel, control: QWidget) -> None:
     """Give a control its visible label as its accessible name.
@@ -140,12 +134,9 @@ def _name_of(widget: QWidget) -> str:
     name = widget.accessibleName()
     if name:
         return name
-    # Qt derives a name from the widget's own text when it has one.
     text = getattr(widget, "text", None)
     return (text() or "").replace("&", "") if callable(text) else ""
 
-
-# ---- announcements ---------------------------------------------------------
 
 def announce(widget: QWidget, message: str | None = None) -> None:
     """Say something to a screen reader, if one is listening.
@@ -159,5 +150,5 @@ def announce(widget: QWidget, message: str | None = None) -> None:
     try:
         QAccessible.updateAccessibility(
             QAccessibleEvent(widget, QAccessible.Event.Alert))
-    except Exception:       # pragma: no cover - never break the UI to announce
+    except Exception:  # pragma: no cover
         log.debug("accessibility alert failed", exc_info=True)

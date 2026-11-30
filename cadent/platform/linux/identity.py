@@ -80,9 +80,6 @@ def launcher_path(env: Mapping[str, str], executable: str) -> str:
 
 
 def _drop_generated_entry(entry: Path) -> None:
-    """Remove a user entry we wrote earlier, so the system one shows through.
-    Only a file whose `Exec=` is one Cadent would have generated: a hand-edited
-    entry is left alone."""
     try:
         lines = entry.read_text(encoding="utf-8").splitlines()
     except OSError:

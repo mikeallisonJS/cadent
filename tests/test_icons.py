@@ -27,8 +27,6 @@ def build_icons():
     return module
 
 
-# ---- the rasterised set ----------------------------------------------------
-
 @pytest.mark.parametrize("state", icons.STATES)
 @pytest.mark.parametrize("size", icons.SIZES)
 def test_every_state_ships_every_size_at_exact_dimensions(qt_app, state, size):
@@ -71,8 +69,6 @@ def test_unknown_state_falls_back_to_ready(qt_app):
     assert not icons.state_icon("nonsense").isNull()
 
 
-# ---- the hand-corrected 16-unit grid ---------------------------------------
-
 def test_the_seam_sits_between_20_and_24(qt_app, build_icons):
     """At 16px the 24-unit master puts the cradle across three rows at half
     alpha and reads as a grey smudge, so 16 and 20 come from a hand-corrected
@@ -82,8 +78,6 @@ def test_the_seam_sits_between_20_and_24(qt_app, build_icons):
         assert (icons.icons_dir() / f"mark-{state}-16.svg").exists()
         assert (icons.icons_dir() / f"mark-{state}.svg").exists()
 
-
-# ---- the hand-assembled .ico -----------------------------------------------
 
 def _parse_ico(data: bytes):
     reserved, kind, count = struct.unpack_from("<HHH", data, 0)
@@ -132,8 +126,6 @@ def test_write_ico_round_trips_what_it_was_given(qt_app, build_icons, tmp_path):
     assert [e["w"] for e in entries] == [16, 0]
     assert QImage.fromData(entries[1]["payload"], "PNG").width() == 256
 
-
-# ---- the hand-assembled .icns (#171) ---------------------------------------
 
 def _parse_icns(data: bytes):
     assert data[:4] == b"icns"
@@ -186,8 +178,6 @@ def test_write_icns_round_trips_what_it_was_given(qt_app, build_icons, tmp_path)
     assert QImage.fromData(entries[-1]["payload"], "PNG").width() == 1024
 
 
-# ---- one silhouette set, painted per platform (supersedes #164) -------------
-
 def test_states_differ_by_shape_not_colour(qt_app):
     """Colour says nothing about the state on either platform now, so the
     three states must have three silhouettes — flow lines, pause bars, the
@@ -236,8 +226,6 @@ def test_the_tray_mark_is_painted_in_the_desktops_ink(qt_app, monkeypatch):
         img = icons.state_icon("ready").pixmap(QSize(24, 24), 1.0).toImage()
         painted = {img.pixelColor(x, y).name()
                    for y in range(img.height()) for x in range(img.width())
-                   # Fully opaque only: premultiplied storage rounds the
-                   # channels of a partly transparent edge pixel by a step.
                    if img.pixelColor(x, y).alpha() == 255}
         assert painted == {ink}, f"tray mark not painted in {ink}"
 
@@ -252,12 +240,9 @@ def test_the_app_icon_is_the_tile_even_on_darwin(qt_app, monkeypatch):
     assert icon.isMask() is False
     img = icon.pixmap(QSize(128, 128), 1.0).toImage()
 
-    # A rounded square: the corner is outside it, the centre is inside.
     assert img.pixelColor(1, 1).alpha() < 128, "the tile has no rounded corner"
     assert img.pixelColor(64, 64).alpha() == 255, "the tile is not filled"
 
-    # The gradient runs light at the top-left to dark at the bottom-right, and
-    # the mark is knocked out of it in white.
     top_left = img.pixelColor(24, 24)
     bottom_right = img.pixelColor(104, 104)
     assert top_left.lightness() > bottom_right.lightness(), \
@@ -295,6 +280,5 @@ def test_the_small_entries_trade_tile_margin_for_glyph(qt_app, build_icons):
     assert build_icons.SMALL_MARK_FILL > build_icons.MARK_FILL
     small = round(16 * build_icons.SMALL_MARK_FILL)
     assert small > round(16 * build_icons.MARK_FILL)
-    # ...and the large sizes keep the proportion the design was chosen at.
     assert build_icons.app_icon(256).width() == 256
     assert round(256 * build_icons.MARK_FILL) == 160

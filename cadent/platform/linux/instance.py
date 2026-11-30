@@ -53,9 +53,6 @@ class LinuxSingleInstance:
             log.debug("no running Cadent answered the knock", exc_info=True)
 
     def _listen(self) -> None:
-        """Bind with the lock, so a knock that beats `serve_second_launch`
-        waits in the backlog instead of being lost."""
-        # Holding the lock makes any socket file left here stale.
         self._socket_path.unlink(missing_ok=True)
         server = socket.socket(socket.AF_UNIX)
         try:

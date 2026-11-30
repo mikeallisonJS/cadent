@@ -28,16 +28,9 @@ from pathlib import Path
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
 
-# Availability only (spec §3.1). Whether cleanup is on is deliberately absent: it
-# lives in the tooltip and the menu checkbox, because a 16px icon Windows
-# frequently collapses into the overflow flyout is the wrong surface for a
-# mode you check *while dictating*.
 STATES = ("ready", "paused", "attention")
 SIZES = (16, 20, 24, 32, 48, 256)
 
-# Keyed by ink as well as state: a taskbar that flips from light to dark asks
-# for the same state in a new colour, and a key that ignored the ink would
-# serve the old one back for the life of the process.
 _cache: dict[tuple[str, str | None], QIcon] = {}
 _app_icon: QIcon | None = None
 
@@ -65,11 +58,6 @@ def icns_path() -> Path:
 
 
 def _tinted(path: Path, ink: str) -> QPixmap:
-    """One raster painted in `ink`, keeping its alpha.
-
-    `SourceIn` fills only where the silhouette already is, which is why the
-    shipped PNGs can be a single colourless set: the shape is the asset, the
-    colour is a runtime decision."""
     source = QPixmap(str(path))
     out = QPixmap(source.size())
     out.fill(Qt.GlobalColor.transparent)
@@ -82,8 +70,6 @@ def _tinted(path: Path, ink: str) -> QPixmap:
 
 
 def _mark(state: str, ink: str | None) -> QIcon:
-    """The mark in one state. `ink` None means ship it as a mask and let the
-    OS paint it; a colour means paint it here."""
     if state not in STATES:
         state = "ready"
     key = (state, ink)
@@ -97,7 +83,6 @@ def _mark(state: str, ink: str | None) -> QIcon:
                 icon.addFile(str(path))
             else:
                 icon.addPixmap(_tinted(path, ink))
-        # A mask lets the OS recolour the mark to the menu bar it sits in.
         icon.setIsMask(ink is None)
         _cache[key] = icon
     return _cache[key]

@@ -27,13 +27,10 @@ from .config import CUDA_DIR
 
 log = logging.getLogger(__name__)
 
-# The pack's Windows payload. cuDNN is not needed at ctranslate2 >= 4.6.3 (#40).
 PACK_DLLS = ("cublas64_12.dll", "cublasLt64_12.dll")
 
-# Pinned nvidia-cublas-cu12 release; ~412 MB wheel, ~550 MB extracted (#40).
 PACK_VERSION = "12.9.2.10"
 
-# What `cuDriverGetVersion` reports for an R580 driver (CUDA 13.0).
 CUDA_13_DRIVER = 13000
 DRIVER_UPDATE_NOTE = ("Update your NVIDIA driver to 580 or newer to run "
                       "Parakeet on the GPU.")
@@ -43,14 +40,14 @@ DRIVER_UPDATE_NOTE = ("Update your NVIDIA driver to 580 or newer to run "
 class Edition:
     key: str
     engine: str
-    size: str                                 # disclosed before any download
-    what: str                                 # "NVIDIA cuBLAS" — disclosure copy
-    wheels: tuple[tuple[str, str], ...]       # (PyPI project, pinned version)
-    wheel_tags: tuple[str, ...]               # substrings picking the wheel
-    required: tuple[str, ...]                 # present on disk == installed
-    extract: tuple[str, ...]                  # fnmatch globs for wheel members
-    preload: tuple[str, ...] = ()             # Linux: dlopen order; () = PATH
-    min_driver_cuda: int = 0                  # cuDriverGetVersion floor
+    size: str
+    what: str
+    wheels: tuple[tuple[str, str], ...]
+    wheel_tags: tuple[str, ...]
+    required: tuple[str, ...]
+    extract: tuple[str, ...]
+    preload: tuple[str, ...] = ()
+    min_driver_cuda: int = 0
 
 
 _LINUX_TAGS = ("manylinux", "x86_64")
@@ -157,8 +154,6 @@ def should_offer(configured_device: str, engine_device: str,
 
 def _wheel_url(pypi_data: dict, tags: tuple[str, ...] = ("win_amd64",),
                project: str = "nvidia-cublas-cu12") -> str:
-    """Pick the matching wheel out of PyPI's per-version file list
-    (the /pypi/<pkg>/<version>/json response's "urls" array)."""
     for release in pypi_data.get("urls", []):
         name = release.get("filename", "")
         if name.endswith(".whl") and all(tag in name for tag in tags):
@@ -168,12 +163,11 @@ def _wheel_url(pypi_data: dict, tags: tuple[str, ...] = ("win_amd64",),
 
 def _fetch_wheel(project: str, version: str, tags: tuple[str, ...],
                  dest: Path) -> None:
-    """Download one pinned wheel from PyPI to dest (streamed)."""
     import json
     import ssl
     import urllib.request
 
-    import certifi  # bundled by the PyInstaller certifi hook (#40)
+    import certifi
 
     ctx = ssl.create_default_context(cafile=certifi.where())
     meta = f"https://pypi.org/pypi/{project}/{version}/json"

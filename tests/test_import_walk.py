@@ -20,21 +20,16 @@ import pytest
 
 import cadent
 
-# The per-OS adapter modules: the only legal homes for OS imports. Only the
-# factory (cadent/platform/__init__.py) may import them.
-# linux is a subpackage (ADR 0013): everything under it is adapter code.
 ADAPTERS = {"cadent.platform.win32", "cadent.platform.darwin",
             "cadent.platform.linux"}
 FACTORY = "cadent.platform"
 
-# Top-level distributions that exist on one OS only. `ctypes.windll` is an
-# attribute, not a module, so the scan checks for it separately.
 OS_ONLY_MODULES = {
-    "winreg", "winsound", "msvcrt", "_winapi",             # Windows
-    "AppKit", "Quartz", "Foundation", "Cocoa", "objc",     # macOS (pyobjc)
-    "ApplicationServices",                                 # macOS (pyobjc, #144)
-    "fcntl",                                               # Unix only
-    "jeepney", "Xlib",                                     # Linux (ADR 0013)
+    "winreg", "winsound", "msvcrt", "_winapi",
+    "AppKit", "Quartz", "Foundation", "Cocoa", "objc",
+    "ApplicationServices",
+    "fcntl",
+    "jeepney", "Xlib",
 }
 
 PACKAGE_DIR = Path(cadent.__file__).parent

@@ -38,8 +38,6 @@ CONFIGS = [
     ("faster-whisper", "distil-medium.en", "cpu"),
 ]
 
-# Ten utterances, short to long. Lengths are whatever the TTS makes of them;
-# the point is that they are all *different* lengths.
 UTTERANCES = [
     "Send it.",
     "Move the meeting to three.",
@@ -100,7 +98,7 @@ def synth(text: str, path: Path) -> None:
         import win32com.client
 
         stream = win32com.client.Dispatch("SAPI.SpFileStream")
-        stream.Format.Type = 18  # SAFT16kHz16BitMono
+        stream.Format.Type = 18
         stream.Open(str(path), 3)
         voice = win32com.client.Dispatch("SAPI.SpVoice")
         voice.AllowAudioOutputFormatChangesOnNextSet = False
@@ -111,8 +109,6 @@ def synth(text: str, path: Path) -> None:
         subprocess.run(["say", "-o", str(path), "--data-format=LEI16@16000", text],
                        check=True)
     else:
-        # espeak-ng ships on every target distro; robotic, but latency does
-        # not care about the voice and this keeps the set reproducible.
         subprocess.run(["espeak-ng", "-w", str(path), "-s", "165", text], check=True)
 
 
@@ -178,9 +174,9 @@ def bench(engine_name: str, model: str, device: str, folder: Path,
         return time.perf_counter() - t, text
 
     run(warmup)
-    first = [run(c) for c in clips]                       # varied, first pass
+    first = [run(c) for c in clips]
     times = sorted(t for t, _ in first)
-    repeat = sorted(run(clips[3])[0] for _ in range(5))   # one clip, repeated
+    repeat = sorted(run(clips[3])[0] for _ in range(5))
     rss_after = proc.memory_info().rss
     n = len(times)
     p95 = times[int(0.95 * (n - 1))]
@@ -257,7 +253,6 @@ def main() -> None:
         print(f"\n[{r['model']}] per clip (audio s, latency s): {r['per_clip']}")
         print(f"[{r['model']}] {r['text']}")
     if failed:
-        # A partial table must not read as a finished benchmark.
         print(f"\n{len(failed)} row(s) FAILED: {', '.join(failed)}", file=sys.stderr)
         sys.exit(1)
 

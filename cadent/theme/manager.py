@@ -23,13 +23,6 @@ log = logging.getLogger(__name__)
 
 PREFERENCES = ("system", "light", "dark")
 
-# Residual limit worth stating where anyone would look for it: native file
-# dialogs are OS-drawn and follow the *Windows* setting regardless of our
-# override, so any path-browsing dialog Cadent ever grows must pass
-# QFileDialog.DontUseNativeDialog to stay in the app's theme. QMessageBox is a
-# Qt widget and follows the palette, so it needs nothing (§1.2).
-
-# Type-scale tokens multiplied by the Windows Text size setting (§8.5).
 _TYPE_SCALE_KEYS = ("fs_display", "fs_title", "fs_row", "fs_body", "fs_desc",
                     "fs_caps")
 
@@ -43,10 +36,6 @@ def high_contrast_active(hints=None) -> bool:
     """
     if hints is not None and hasattr(hints, "accessibility"):
         try:
-            # PySide6 gotcha, reproducible: chaining
-            # `app.styleHints().accessibility().contrastPreference()` raises
-            # "Internal C++ object (QAccessibilityHints) already deleted".
-            # The caller holds the QStyleHints reference; we hold this one.
             a11y_hints = hints.accessibility()
             return (a11y_hints.contrastPreference()
                     == Qt.ContrastPreference.HighContrast)
@@ -84,7 +73,7 @@ def repolish(widget: QWidget) -> None:
 class ThemeManager(QObject):
     """Applies the stylesheet, and re-applies it whenever anything moves."""
 
-    changed = Signal()   # theme or contrast state flipped: custom painters repaint
+    changed = Signal()
 
     def __init__(self, app: QApplication, preference: str = "system",
                  text_scale: float = 1.0) -> None:
@@ -92,15 +81,10 @@ class ThemeManager(QObject):
         self._app = app
         self._preference = preference if preference in PREFERENCES else "system"
         self._text_scale = text_scale
-        # Held for the lifetime of the manager — see high_contrast_active().
         self._hints = app.styleHints()
         self._a11y_hints = (self._hints.accessibility()
                             if hasattr(self._hints, "accessibility") else None)
 
-        # Fusion unconditionally, on every Windows version: it is what the
-        # design was proven on, the Win11 default draws its own control assets
-        # and resists restyling, and on Windows 10 `windowsvista` cannot render
-        # dark at all. Under a contrast theme Fusion costs nothing.
         app.setStyle("fusion")
 
         self._scheme = self._hints.colorScheme()
@@ -111,13 +95,11 @@ class ThemeManager(QObject):
             try:
                 self._a11y_hints.contrastPreferenceChanged.connect(
                     self._on_contrast_changed)
-            except AttributeError:      # pragma: no cover - Qt < 6.10
+            except AttributeError:  # pragma: no cover
                 log.debug("contrastPreferenceChanged unavailable")
 
         self._apply_color_scheme()
         self.apply()
-
-    # ---- state -----------------------------------------------------------
 
     @property
     def preference(self) -> str:
@@ -132,9 +114,6 @@ class ThemeManager(QObject):
         """The live colour column: "light" or "dark"."""
         if self._preference in ("light", "dark"):
             return self._preference
-        # Written Light -> light, else -> dark. The naive inverse silently
-        # serves light tokens under a dark contrast theme, because Qt reports
-        # ColorScheme.Unknown there (§1.3).
         return "light" if self._scheme == Qt.ColorScheme.Light else "dark"
 
     @property
@@ -146,8 +125,6 @@ class ThemeManager(QObject):
                 t[key] = round(float(t[key]) * self._text_scale, 1)
         return t
 
-    # ---- changing it ------------------------------------------------------
-
     def set_preference(self, preference: str) -> None:
         if preference not in PREFERENCES or preference == self._preference:
             return
@@ -156,8 +133,6 @@ class ThemeManager(QObject):
         self.apply()
 
     def _apply_color_scheme(self) -> None:
-        """Push the preference at Qt so the palette — and with it the native
-        dark title bar — follows. Qt 6.8+."""
         if self._preference == "system":
             self._hints.unsetColorScheme()
         else:
@@ -179,14 +154,8 @@ class ThemeManager(QObject):
         t = self.tokens
         self._app.setStyleSheet(qss.render(t, pixmaps.generate(self.theme, t)))
 
-    # ---- signals ----------------------------------------------------------
-
     def _on_color_scheme_changed(self, scheme: Qt.ColorScheme) -> None:
-        """Decide off the signal's argument, never QGuiApplication.palette():
-        the old palette is still in effect when the signal fires."""
         self._scheme = scheme
-        # colorSchemeChanged also fires on a contrast-theme toggle, so this
-        # handler runs at the right moment for free — as a trigger only.
         self._high_contrast = high_contrast_active(self._hints)
         self.apply()
         self.changed.emit()

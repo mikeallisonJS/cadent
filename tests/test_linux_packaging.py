@@ -22,8 +22,6 @@ if sys.platform != "linux":
 from cadent.platform.linux import autostart, desktop_files, identity  # noqa: E402
 from cadent.platform.linux.instance import LinuxSingleInstance  # noqa: E402
 
-# ---- LOAD_BEARING --------------------------------------------------------------
-
 GOOD = [
     "Cadent",
     "_internal/ctranslate2/libctranslate2-abc.so.4",
@@ -64,9 +62,6 @@ def test_a_bundled_libasound_fails_the_build():
 def test_libjack_is_present_in_a_good_bundle():
     assert any(f.endswith("libjack.so.0") for f in GOOD)
     assert build.check_bundle(GOOD, "linux") == []
-
-
-# ---- desktop entry and identity ------------------------------------------------
 
 
 def _env(tmp_path, **extra):
@@ -144,9 +139,6 @@ def test_a_system_entry_leaves_a_customised_user_entry(tmp_path):
     assert mine.exists()
 
 
-# ---- autostart -----------------------------------------------------------------
-
-
 def _autostart(tmp_path, executable="/opt/cadent/Cadent", **env):
     return autostart.XdgAutostart(tmp_path / "autostart", env=env,
                                   executable=executable)
@@ -181,9 +173,6 @@ def test_autostart_follows_a_moved_appimage(tmp_path):
 def test_autostart_label_is_start_at_login():
     from cadent.platform.linux import Session, capabilities_for
     assert capabilities_for(Session("x11", ())).autostart_label == "Start at login"
-
-
-# ---- single instance -----------------------------------------------------------
 
 
 def _lock_in_child(lock) -> int:

@@ -44,8 +44,6 @@ from .speech import SpeechPane
 from .vocab import VocabularyPane
 from .widgets import Notice, open_in_explorer
 
-# Which pane owns each config field, so a divergence or sanitize notice
-# appears where the setting lives rather than as one strip over all six (§7.4).
 FIELD_PANES: dict[str, str] = {
     "autostart": "general", "input_device": "general", "theme": "general",
     "show_overlay": "general", "overlay_snap": "general",
@@ -63,7 +61,6 @@ FIELD_PANES: dict[str, str] = {
 }
 DEFAULT_NOTICE_PANE = "general"
 
-# (group heading, [(pane title, factory attribute)])
 STRUCTURE = (
     ("Workspace", (("General", "general"), ("Hotkeys", "hotkeys"))),
     ("Text", (("Speech & cleanup", "speech"),
@@ -99,16 +96,11 @@ class NavRail(QListWidget):
     def _content_width(self) -> int:
         margins = self.viewportMargins()
         chrome = margins.left() + margins.right() + 2 * self.frameWidth()
-        # The scrollbar comes out of the viewport, so a rail too short for its
-        # rows loses that width from the space the labels have — ten pixels is
-        # enough to put them back into ellipsis. Reserved whether or not one is
-        # showing: the alternative is a rail that changes width when the window
-        # is resized past the threshold.
         if self.verticalScrollBarPolicy() != Qt.ScrollBarPolicy.ScrollBarAlwaysOff:
             chrome += self.verticalScrollBar().sizeHint().width()
         return max(self._floor, self.sizeHintForColumn(0) + chrome)
 
-    def sizeHint(self) -> QSize:  # noqa: N802 (Qt naming)
+    def sizeHint(self) -> QSize:  # noqa: N802
         return QSize(self._content_width(), super().sizeHint().height())
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802
@@ -118,16 +110,12 @@ class NavRail(QListWidget):
 class SettingsWindow(QDialog):
     """Six panes under a grouped sidebar. No OK, no Cancel."""
 
-    applied = Signal(str)               # a config field was written
+    applied = Signal(str)
     theme_requested = Signal(str)
     move_overlay_requested = Signal()
     wizard_requested = Signal()
-    # The tray-less footer's two controls (§10.2).
     pause_requested = Signal(bool)
     quit_requested = Signal()
-    # The Speech pane's download controls. Re-emitted rather than reached for
-    # through `window.speech`, so app.py keeps talking to the window it holds
-    # and the pane stays a detail of it.
     model_download_requested = Signal()
     model_download_cancel_requested = Signal()
 
@@ -162,15 +150,9 @@ class SettingsWindow(QDialog):
         self.speech.download_requested.connect(self.model_download_requested)
         self.speech.cancel_requested.connect(self.model_download_cancel_requested)
 
-        # A floor plus row-derived sizing, never a fixed width: Windows' Text
-        # size setting scales the type and a fixed 220 clips outright at 150%
-        # (§8.5). A minimum alone does not fix it — see NavRail.
         self.sidebar = NavRail(int(tokens["sidebar_min_w"]))
         self.sidebar.setObjectName("Sidebar")
         self.sidebar.setAccessibleName("Settings sections")
-        # The nav rail's inset. QSS padding on a QAbstractScrollArea lands on
-        # the frame, not the viewport, so this is the only thing that keeps
-        # the selected pill from touching the window edge.
         self.sidebar.setViewportMargins(int(tokens["sp_3"]), int(tokens["sp_5"]),
                                         int(tokens["sp_3"]), int(tokens["sp_3"]))
         self.stack = QStackedWidget()
@@ -178,13 +160,7 @@ class SettingsWindow(QDialog):
 
         for index, (group, panes) in enumerate(STRUCTURE):
             heading = QListWidgetItem(group.upper())
-            # NoItemFlags: visible and enabled, reports selectable=0, cannot
-            # be landed on. It reads as a heading rather than a dead row.
             heading.setFlags(Qt.ItemFlag.NoItemFlags)
-            # Styled on the *item*, not in QSS: a QSS attribute selector
-            # matches widgets, and list items are not widgets — a
-            # `QListWidget::item[heading="true"]` rule silently does nothing,
-            # which is how the headings ended up clipped.
             font = QFont(self.sidebar.font())
             font.setBold(True)
             font.setPointSizeF(float(tokens["fs_caps"]))
@@ -192,9 +168,6 @@ class SettingsWindow(QDialog):
                                   float(tokens["tracking_caps"]))
             heading.setFont(font)
             heading.setForeground(QColor(tokens["text_faint"]))
-            # A *valid* hint — QSize(0, h) is valid where QSize(-1, h) is not,
-            # and an invalid one is silently discarded. Groups after the first
-            # carry their own air above them.
             heading.setSizeHint(QSize(
                 0, QFontMetrics(font).height() + int(tokens["sp_2"])
                 + (int(tokens["sp_4"]) if index else 0)))
@@ -214,14 +187,8 @@ class SettingsWindow(QDialog):
             tokens, UNREADABLE_CONFIG,
             [("Open the file", self._open_config),
              ("Back it up and start fresh", self._start_fresh)])
-        # A persistent inline error state, not a prompt — mirroring the
-        # vocabulary pane rather than inventing a second pattern (§7.2).
         self.banner.setVisible(not store.readable)
         body.addWidget(self.banner)
-        # The permission banner (M5 §7): persistent while the grant
-        # is missing, cleared the moment it lands. The app owns the grant
-        # poll and pushes the answer via `set_permission_missing`; the copy
-        # is the platform's (ADR 0012).
         plat = platform.current()
         permission = plat.capabilities.permission
         self.permission_banner = Notice(
@@ -233,13 +200,9 @@ class SettingsWindow(QDialog):
             permission is not None and not plat.focused_app.permission_granted())
         body.addWidget(self.stack, 1)
 
-        # Pause and Quit for a desktop with no tray host. Shown only while
-        # none exists; polled because a host can appear mid-session.
         self._tray_available = tray_available or QSystemTrayIcon.isSystemTrayAvailable
         self.footer = QWidget()
         self.footer.setObjectName("Footer")
-        # Never the widest thing in the window: at 225% text its minimum would
-        # otherwise squeeze the nav rail into ellipsis (§8.5).
         self.footer.setSizePolicy(QSizePolicy.Policy.Ignored,
                                   QSizePolicy.Policy.Preferred)
         footer_row = QHBoxLayout(self.footer)
@@ -265,13 +228,9 @@ class SettingsWindow(QDialog):
         layout.addWidget(self.sidebar)
         layout.addLayout(body, 1)
 
-        # Connected only once the notices exist: selecting the first row
-        # refreshes them.
         self.sidebar.currentRowChanged.connect(self._on_row_changed)
         self.sidebar.setCurrentRow(self._pane_rows[0])
         self.refresh_notices()
-
-    # ---- navigation --------------------------------------------------------
 
     def _on_row_changed(self, row: int) -> None:
         if row in self._pane_rows:
@@ -280,12 +239,6 @@ class SettingsWindow(QDialog):
             self.refresh_notices()
 
     def _sync_microphone(self) -> None:
-        """The General pane's meter listens only while it is what you see.
-
-        Scoped to the pane rather than to the window because Settings is
-        long-lived — the microphone is open for as long as you are looking at
-        the control it describes, and not a moment longer.
-        """
         showing = (self.isVisible()
                    and self.stack.currentWidget().widget() is self.general)
         if showing:
@@ -304,21 +257,12 @@ class SettingsWindow(QDialog):
                     return
                 index += 1
 
-    # ---- instant apply -----------------------------------------------------
-
     def _on_applied(self, field: str) -> None:
-        """Heavy fields announce their restart on commit; light fields stay
-        silent in both channels, mirroring §5.2's own split (§8.4)."""
         announcement = settings.restart_announcement(field)
         if announcement:
             a11y.announce(self.sidebar, announcement)
             self.sidebar.setAccessibleName("Settings sections")
         if field in ("stt_engine", "stt_model"):
-            # The Vocabulary pane describes what biasing *does*, which is a
-            # property of the engine — so it goes stale the moment the engine
-            # changes under an open window (#72). Since #111 the engine is
-            # never written on its own: picking a model is what changes it, and
-            # `stt_model` is the write that announces.
             self.vocabulary.refresh_order_note()
         self.refresh_notices()
         self.applied.emit(field)
@@ -378,28 +322,21 @@ class SettingsWindow(QDialog):
         open_in_explorer(self.store.path)
 
     def _start_fresh(self) -> None:
-        """The rename-aside is the **only** thing allowed to displace the
-        file, and only because the user clicked it."""
         self.store.back_up_and_start_fresh()
         self.refresh_notices()
 
-    # ---- lifecycle ---------------------------------------------------------
-
-    def showEvent(self, event) -> None:  # noqa: N802 (Qt naming)
+    def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
         self.refresh_tray()
         self._tray_timer.start()
         self._sync_microphone()
 
     def hideEvent(self, event) -> None:  # noqa: N802
-        # Hidden is this window's common resting state, not an edge case: the
-        # app keeps the instance around and re-shows it from the tray.
         self.general.stop_monitoring()
         self._tray_timer.stop()
         super().hideEvent(event)
 
     def closeEvent(self, event) -> None:  # noqa: N802
-        # Flush anything a repeating control left pending; closing is done.
         self.general.stop_monitoring()
         self.store.flush()
         super().closeEvent(event)
@@ -413,8 +350,5 @@ def _scrolled(pane: QWidget, title: str) -> QScrollArea:
     area = QScrollArea()
     area.setWidgetResizable(True)
     area.setWidget(pane)
-    # A scroll area is focusable, so it needs a name of its own — otherwise a
-    # screen reader lands on an anonymous region between the sidebar and the
-    # first control.
     area.setAccessibleName(title)
     return area

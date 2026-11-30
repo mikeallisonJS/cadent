@@ -33,9 +33,6 @@ WAYLAND_GNOME = {"XDG_SESSION_TYPE": "wayland",
 WAYLAND_SWAY = {"XDG_SESSION_TYPE": "wayland", "XDG_CURRENT_DESKTOP": "sway"}
 
 
-# ---- tier detection ---------------------------------------------------------
-
-
 @pytest.mark.parametrize("env,tier", [
     (X11_KDE, "whole"),
     ({"XDG_SESSION_TYPE": "x11", "XDG_CURRENT_DESKTOP": "GNOME"}, "whole"),
@@ -67,9 +64,6 @@ def test_an_unknown_desktop_is_not_named_rather_than_echoed():
         {"XDG_SESSION_TYPE": "x11", "XDG_CURRENT_DESKTOP": "WeirdWM"}))
     assert line.startswith("X11 session — Whole")
     assert "WeirdWM" not in line
-
-
-# ---- the Capabilities columns ------------------------------------------------
 
 
 def caps(env):
@@ -141,8 +135,6 @@ def test_current_returns_the_linux_platform_on_linux(monkeypatch):
 
 def test_every_wayland_seam_adapter_is_handed_the_one_connection():
     class Probed(Portal):
-        """Answers the one startup probe (spec §1.3) without a bus."""
-
         def has_interface(self, interface: str) -> bool:
             return True
 
@@ -161,9 +153,6 @@ def test_the_whole_tier_starts_without_opening_the_bus():
     plat = create(X11_KDE, portal=portal)
     for adapter in (plat.hardware, plat.desktop):
         assert adapter._portal is portal
-
-
-# ---- portal: message building -------------------------------------------------
 
 
 def test_messages_carry_explicit_signatures():
@@ -201,9 +190,6 @@ def test_request_paths_mangle_the_unique_name():
     assert portal_mod.sender_token(":1.42") == "1_42"
     assert portal_mod.request_path(":1.42", "cadent_3") == \
         "/org/freedesktop/portal/desktop/request/1_42/cadent_3"
-
-
-# ---- portal: the Request handshake against a fake -----------------------------
 
 
 class FakeRouter:
@@ -253,10 +239,10 @@ def test_a_request_subscribes_before_it_sends_and_checks_the_handle():
     portal.consent_request(build, lambda code, results: got.append((code, results)))
 
     assert [m.header.fields[3] for m in router.sent] == ["AddMatch", "ListShortcuts"]
-    assert router.filter_count_at_send == [1, 1]    # filter was live for both
+    assert router.filter_count_at_send == [1, 1]
     rule = list(router.filters.filters.values())[0].rule
     assert rule.header_fields["path"] == router._expected()
-    assert got == []                                # never awaited
+    assert got == []
 
     router.respond(router._expected(), 0, {"shortcuts": ("a(sa{sv})", [])})
     assert got == [(0, {"shortcuts": []})]

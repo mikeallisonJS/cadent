@@ -13,15 +13,13 @@ from cadent.stt import make_engine
 
 @pytest.fixture(autouse=True)
 def _win32_facts(pinned_win32_facts):
-    """The provider ladder is filtered to the platform's runtime column
-    (#146); these tests describe the win32 shape (DML leads `auto`), so pin
-    it. Darwin-column behavior pins one-rung capabilities explicitly."""
+    ...
 
 
 class FakeWhisperModel:
     calls: list[dict] = []
     fail_devices: set[str] = set()
-    lazy_fail_devices: set[str] = set()   # fail at first encode, like a broken CUDA runtime
+    lazy_fail_devices: set[str] = set()
 
     def __init__(self, model_name, **kwargs):
         FakeWhisperModel.calls.append({"model_name": model_name, **kwargs})
@@ -95,8 +93,6 @@ def test_unknown_engine_rejected():
         make_engine("kaldi", "x", "cpu")
 
 
-# ---- vocabulary biasing (M2 ticket 09) ------------------------------------
-
 class FakeEncoding:
     def __init__(self, ids):
         self.ids = ids
@@ -133,8 +129,6 @@ def test_faster_whisper_declares_hotword_support(fake_whisper):
     assert make_engine("faster-whisper", "small.en", "cpu").supports_hotwords is True
 
 
-# ---- Parakeet (#72) -------------------------------------------------------
-
 class FakeOrtSession:
     """Just enough of onnxruntime.InferenceSession: the provider list the
     session actually built with, which is the only honest `landed_on` source
@@ -152,9 +146,6 @@ class FakeAsrModel:
     def __init__(self, providers):
         self.providers = providers
         self.probed = False
-        # The real load_model returns an adapter holding the model, which
-        # holds its ORT sessions; ORT appends the CPU EP to every session it
-        # builds unless the lie knob says otherwise.
         landed = FakeOnnxAsr.session_lands_on.get(
             providers[0], providers + ["CPUExecutionProvider"]
             if "CPUExecutionProvider" not in providers else providers)
@@ -175,11 +166,9 @@ class FakeOnnxAsr:
     calls: list[dict] = []
     sessions: list = []
     downloads: list[dict] = []
-    probe_fail_providers: set[str] = set()   # fail at first encode, not at load
-    load_fail_providers: set[str] = set()    # fail at session construction
-    missing_locally: bool = False            # weights not on disk yet
-    # requested provider -> what the session reports it actually built with;
-    # the macOS DML lie is {"DmlExecutionProvider": ["CPUExecutionProvider"]}.
+    probe_fail_providers: set[str] = set()
+    load_fail_providers: set[str] = set()
+    missing_locally: bool = False
     session_lands_on: dict[str, list[str]] = {}
 
     @staticmethod
@@ -220,9 +209,6 @@ def fake_parakeet(monkeypatch):
 
 
 def _providers(fake):
-    """The providers tried, in order. A successful rung builds two sessions —
-    one to probe and throw away, one to keep — so consecutive repeats collapse.
-    """
     tried = [c["providers"][0] for c in fake.calls]
     return [p for i, p in enumerate(tried) if i == 0 or tried[i - 1] != p]
 
@@ -392,9 +378,6 @@ def test_parakeet_empty_audio_short_circuits(fake_parakeet):
 def test_parakeet_rejects_an_unknown_checkpoint(fake_parakeet):
     with pytest.raises(ValueError):
         make_engine("parakeet", "distil-small.en", "cpu")
-
-
-# ---- prefetching, so a download can be watched and stopped (#114, #115) -----
 
 
 @pytest.fixture

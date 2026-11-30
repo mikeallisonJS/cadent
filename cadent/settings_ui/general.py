@@ -23,11 +23,6 @@ NO_TRAY_NOTE = ("No system tray found, so Pause and Quit live here. On GNOME, "
                 "the AppIndicator and KStatusNotifierItem Support extension "
                 "adds one.")
 
-# The two lines below name an OS setting, so they are platform facts read from
-# Capabilities (`theme_subtitle`, `high_contrast_reason`) rather than constants
-# here: Windows has an app colour mode and a contrast theme, macOS has one
-# Appearance control and Increase contrast.
-
 
 class GeneralPane(QWidget):
     def __init__(self, ctx: PaneContext, high_contrast: bool = False) -> None:
@@ -46,8 +41,6 @@ class GeneralPane(QWidget):
         self.autostart.toggled.connect(
             lambda on: ctx.set("autostart", on))
 
-        # Capped and eliding: real Windows device names run to 44 characters,
-        # and a stock combo sizes to its widest item (#106).
         self.mic = CappedCombo()
         self.mic.addItem("System default", None)
         for name in ctx.devices:
@@ -59,10 +52,6 @@ class GeneralPane(QWidget):
         self.mic.setCurrentIndex(max(self.mic.findData(ctx.config.input_device), 0))
         self.mic.currentIndexChanged.connect(self._on_device_changed)
 
-        # The same live meter the wizard's microphone page carries (#105).
-        # Picking a microphone is the same question in both places, and it is
-        # the one setting whose correctness cannot be read off the control —
-        # a device name tells you nothing about whether it hears you.
         self.level = Meter(t)
         self.level.level_source = (
             (lambda: ctx.mic_monitor.level) if ctx.mic_monitor else None)
@@ -78,16 +67,11 @@ class GeneralPane(QWidget):
             max(self.theme.findData(ctx.config.theme), 0))
         self.theme.currentIndexChanged.connect(self._on_theme)
 
-        # A quiet line for anything config.json disagrees with us
-        # about in this pane's own fields (§7.4, §7.5).
         self.notice = Notice(t, "", [])
         self.notice.setVisible(False)
         layout.addWidget(self.notice)
         layout.addWidget(page_title("General"))
 
-        # First card, because Settings is the only way back into the wizard
-        # now that the tray item is gone (#110). "again" is what keeps it
-        # reading as redo rather than as something still to do.
         self.wizard_button = QPushButton("Run setup wizard")
         self.wizard_button.clicked.connect(ctx.request_wizard)
         layout.addWidget(caps("Setup", t))
@@ -96,10 +80,6 @@ class GeneralPane(QWidget):
                 desc="Walk through microphone, model and hotkey again"),
         ]))
 
-        # Every group is named now: Setup taking the bare-first-card slot would
-        # otherwise leave these rows heading-less and reading as Setup's own.
-        # Runtime state, not a Capabilities fact: a tray host can arrive (the
-        # extension gets enabled) or leave mid-session (§10.2).
         self.tray_row = row(t, "System tray", desc=NO_TRAY_NOTE)
         self.tray_row.setVisible(False)
 
@@ -116,9 +96,6 @@ class GeneralPane(QWidget):
             row(t, "Theme", self.theme, desc=self._caps.theme_subtitle),
             self.tray_row,
         ]))
-        # Carried *visibly* as well as as accessibleDescription: the control
-        # stays enabled under a contrast theme, and the reason it currently
-        # appears to do nothing has to be readable (§1.3).
         self.contrast_reason = label(self._caps.high_contrast_reason, "RowHint")
         self.contrast_reason.setVisible(False)
         layout.addWidget(self.contrast_reason)
@@ -144,9 +121,6 @@ class GeneralPane(QWidget):
             layout.addSpacing(int(t["sp_2"]))
             layout.addWidget(caps("Overlay", t))
             layout.addWidget(card([
-                # The toggle governs the *activity* states only — failures appear
-                # regardless, so turning off the indicator never turns off the
-                # alarm (§4.8).
                 row(t, "Show overlay while dictating", self.show_overlay,
                     desc="Failures still appear, so a failed dictation is never silent"),
                 row(t, "Snap to guides", self.snap,
@@ -160,8 +134,6 @@ class GeneralPane(QWidget):
 
     def set_tray_missing(self, missing: bool) -> None:
         self.tray_row.setVisible(missing)
-
-    # ---- the microphone meter ---------------------------------------------
 
     def _on_device_changed(self, _index: int) -> None:
         device = self.mic.currentData()

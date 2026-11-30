@@ -27,7 +27,6 @@ from pathlib import Path
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPen, QPixmap
 
-# The @Nx variants Qt will look for. qt_findAtNxFile caps its search at 3x.
 _SCALES = (1, 2, 3)
 
 
@@ -54,7 +53,6 @@ def _out_dir() -> Path:
 
 
 def _write(name: str, paint, w: float, h: float) -> str:
-    """Paint one indicator at every @Nx scale; return the 1x path for QSS."""
     base = _out_dir() / f"{name}.png"
     for scale in _SCALES:
         pm = QPixmap(round(w * scale), round(h * scale))

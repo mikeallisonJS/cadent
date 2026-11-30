@@ -23,8 +23,6 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
-# The catch-all. Also what a thrown probe returns, so a detection failure
-# degrades to the status quo rather than to a guess.
 FALLBACK_MODEL = "distil-small.en"
 
 
@@ -34,25 +32,18 @@ class Hardware:
     ram_gb: float = 0.0
     physical_cores: int = 1
     gpu_present: bool = False
-    vram_gb: float | None = None    # None = no usable NVIDIA GPU
-    dx12_gpu: bool = False          # a Direct3D 12 device — the DirectML gate (#72)
-    nvidia_driver: bool = False     # nvcuda loadable — the GPU-pack gate (#55)
-    cuda_driver: int | None = None  # cuDriverGetVersion: 13000 = R580+, the Parakeet CUDA floor
-    metal_gpu: bool = False         # Apple Silicon — the darwin suggestion gate (#146)
+    vram_gb: float | None = None
+    dx12_gpu: bool = False
+    nvidia_driver: bool = False
+    cuda_driver: int | None = None
+    metal_gpu: bool = False
 
 
 @dataclass(frozen=True)
 class Suggestion:
     model: str
-    reason: str                     # one line, shown under the pre-selected row
-    # Model only — no engine and no runtime. Since #72 the model name says
-    # which engine owns it (`settings.engine_for_model`), and `auto` is always
-    # the right runtime to start on: each engine's ladder already walks down
-    # to the CPU on a failed probe, so anything more specific could only be
-    # wrong.
+    reason: str
 
-
-# ---- detection -------------------------------------------------------------
 
 def detect(probe: HardwareProbe | None = None) -> Hardware:
     """Probe this machine. Call off the UI thread — `cuInit` can block."""
@@ -108,8 +99,6 @@ def reset_cache() -> None:
     _cached = None
 
 
-# ---- the suggestion table --------------------------------------------------
-
 def suggest_model(vram_gb: float | None, ram_gb: float, physical_cores: int,
                   dx12_gpu: bool = False, metal_gpu: bool = False,
                   cuda_driver: int | None = None,
@@ -122,13 +111,6 @@ def suggest_model(vram_gb: float | None, ram_gb: float, physical_cores: int,
     stays a manual "accuracy over latency" pick for >= 6 GB GPUs.
     """
     gpu = f"your {_gpu_label(vram_gb)}" if vram_gb else "your GPU"
-    # The Apple Silicon branch first (spec §4.3, measured on the M1 Max):
-    # speech runs on the CPU there, so the NVIDIA rows below can never match.
-    # Parakeet v2 earns the chip at 16 GB of unified memory — varied-length
-    # median 0.30 s against the ~1 s bar — and distil-small.en is the
-    # sub-second Whisper fallback (0.78 s); distil-medium/large sit above the
-    # 1 s line (1.61 s / 2.79 s) and are not defensible darwin defaults, no
-    # matter the core count.
     if metal_gpu:
         if ram_gb >= 16:
             return Suggestion("parakeet-tdt-0.6b-v2",
@@ -137,24 +119,10 @@ def suggest_model(vram_gb: float | None, ram_gb: float, physical_cores: int,
         return Suggestion(FALLBACK_MODEL,
                           "The most accurate model that stays under a second "
                           "on this Mac.")
-    # Parakeet sits above every Whisper row on hardware that can run it: half
-    # the word error rate of any of them (2.87% against distil-small's 6.26%
-    # and distil-large-v3's 5.30%), and punctuated without being asked. It is
-    # *not* the fastest row — ~0.4 s an utterance against distil-small-on-CUDA's
-    # ~0.07 s — but both are far inside the dictation budget, and accuracy is
-    # what the user notices (#72).
-    #
-    # The gate is deliberately narrow: a Direct3D 12 device *and* measurable
-    # VRAM. `cuda_total_memory` only measures NVIDIA, so an AMD or Intel GPU
-    # falls through to Whisper — Parakeet stays one dropdown away, but a
-    # 660 MB download is a poor thing to recommend onto an integrated GPU we
-    # cannot size.
     if dx12_gpu and vram_gb is not None and vram_gb >= 4:
         return Suggestion("parakeet-tdt-0.6b-v2",
                           f"Half the mistakes on {gpu}, and it punctuates as "
                           "it types.")
-    # Linux's NVIDIA branch: the CUDA rung is the Parakeet pack, which needs a
-    # CUDA-13 driver (R580+) — without one the Whisper rows below stand (#38).
     if (cuda_driver is not None and cuda_driver >= gpu_pack.CUDA_13_DRIVER
             and vram_gb is not None and vram_gb >= 4):
         return Suggestion("parakeet-tdt-0.6b-v2",
@@ -166,16 +134,10 @@ def suggest_model(vram_gb: float | None, ram_gb: float, physical_cores: int,
     if vram_gb is not None and vram_gb >= 4:
         return Suggestion("distil-medium.en",
                           f"Fits {gpu} with room for the runtime.")
-    # No GPU row fit. Where the CPU bench earned it (Linux, x86: 0.66 s median,
-    # faster than distil-small.en at every length — docs/research/linux-
-    # parakeet-cpu-bench.md), Parakeet v2 takes the chip at 4+ physical cores
-    # and 8+ GB. distil-medium.en is never a CPU default there.
     if parakeet_on_cpu and physical_cores >= 4 and ram_gb >= 8:
         return Suggestion("parakeet-tdt-0.6b-v2",
                           f"Half the mistakes, and {physical_cores} cores keep "
                           "up — it punctuates as it types.")
-    # Under 4 GB the GPU tier can't hold fp16 weights plus ~1.4 GB of runtime
-    # VRAM and compositor headroom, so we fall through to the CPU rows.
     if ram_gb < 6:
         return Suggestion("tiny.en",
                           f"Smallest model — this PC has {ram_gb:.0f} GB of RAM.")

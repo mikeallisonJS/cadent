@@ -36,7 +36,7 @@ from jeepney.bus_messages import message_bus
 
 log = logging.getLogger(__name__)
 
-BOUNDED_TIMEOUT = 5.0           # seconds, every method reply (spec §2.2)
+BOUNDED_TIMEOUT = 5.0
 THREAD_NAME = "cadent-portal"
 
 PORTAL_BUS = "org.freedesktop.portal.Desktop"
@@ -49,7 +49,7 @@ REMOTE_DESKTOP = "org.freedesktop.portal.RemoteDesktop"
 CLIPBOARD = "org.freedesktop.portal.Clipboard"
 SETTINGS = "org.freedesktop.portal.Settings"
 
-KEYBOARD_DEVICE = 1             # RemoteDesktop device-type bit for keyboards
+KEYBOARD_DEVICE = 1
 KEY_PRESSED, KEY_RELEASED = 1, 0
 
 
@@ -59,10 +59,7 @@ class PortalError(Exception):
 
 Variant = tuple[str, Any]
 Options = Mapping[str, Variant]
-Builder = Callable[[str], Message]      # handle token -> the call to send
-
-
-# ---- hand-built messages: pure, explicit signatures, no bus ----------------
+Builder = Callable[[str], Message]
 
 
 def _address(interface: str) -> DBusAddress:
@@ -153,9 +150,6 @@ def read_all_message(namespaces: list[str]) -> Message:
     return _call(SETTINGS, "ReadAll", "as", (namespaces,))
 
 
-# ---- Request paths ----------------------------------------------------------
-
-
 def sender_token(unique_name: str) -> str:
     """`:1.42` → `1_42`: the connection's name as it appears in a handle."""
     return unique_name.lstrip(":").replace(".", "_")
@@ -176,10 +170,6 @@ def response_rule(path: str) -> MatchRule:
 
 
 class _CallbackQueue(queue.Queue):
-    """A filter queue that calls back on the receiving thread instead of
-    waiting to be read — how a consent response reaches its seam without a
-    thread of ours waiting on it."""
-
     def __init__(self, callback: Callable[[Message], None]) -> None:
         super().__init__(maxsize=1)
         self._callback = callback
@@ -210,10 +200,8 @@ class Portal:
         self._router: Any = None
         self._lock = threading.Lock()
         self._tokens = itertools.count(1)
-        self._live: dict[str, Any] = {}     # handle path -> open filter
-        self._answered: list[str] = []      # handle paths whose Request is over
-
-    # -- connection -----------------------------------------------------
+        self._live: dict[str, Any] = {}
+        self._answered: list[str] = []
 
     def router(self) -> Any:
         with self._lock:
@@ -236,8 +224,6 @@ class Portal:
 
     def new_token(self) -> str:
         return f"cadent_{next(self._tokens)}"
-
-    # -- bounded --------------------------------------------------------
 
     def call(self, message: Message, timeout: float = BOUNDED_TIMEOUT) -> tuple:
         """Send a method call and return its reply body (bounded class)."""
@@ -297,8 +283,6 @@ class Portal:
             raise PortalError(f"no reply: {exc!r}") from exc
         return lambda: handle.__exit__(None, None, None)
 
-    # -- consent --------------------------------------------------------
-
     def consent_request(self, build: Builder,
                         on_response: Callable[[int, dict], None] | None = None
                         ) -> None:
@@ -314,12 +298,7 @@ class Portal:
 
         self._request(build, deliver)
 
-    # -- the Request handshake ------------------------------------------
-
     def _request(self, build: Builder, deliver: Callable[[Message], None]) -> None:
-        """Subscribe to `Response` on the predicted handle *before* sending,
-        then check the handle the portal returned (a Response that raced the
-        reply would otherwise be lost)."""
         router = self.router()
         self._sweep()
         token = self.new_token()
@@ -356,9 +335,6 @@ class Portal:
 
     def _on_response(self, path: str, deliver: Callable[[Message], None],
                      msg: Message) -> None:
-        # A Request answers exactly once, but this runs inside jeepney's
-        # dispatch loop over its filters: closing the handle here would change
-        # that dict mid-iteration, so it is swept by the next request instead.
         self._answered.append(path)
         deliver(msg)
 

@@ -165,8 +165,6 @@ def test_history_disabled_still_inserts(tmp_path):
     assert injector.inserted and history.search() == []
 
 
-# ---- snippets ------------------------------------------------------------
-
 def snippets_file(tmp_path, data):
     path = tmp_path / "snippets.json"
     path.write_text(json.dumps(data), encoding="utf-8")
@@ -183,8 +181,8 @@ def test_snippet_replaces_whole_utterance_verbatim(tmp_path):
     assert report.text == "Best,\nMike"
     assert report.snippet_expanded
     row = history.search()[0]
-    assert row["raw_text"] == "My email sig."      # raw transcript preserved
-    assert row["cleaned_text"] == "Best,\nMike"    # what was inserted
+    assert row["raw_text"] == "My email sig."
+    assert row["cleaned_text"] == "Best,\nMike"
 
 
 def test_non_matching_utterance_flows_through_unchanged(tmp_path):
@@ -204,7 +202,7 @@ def test_snippets_reread_each_dictation(tmp_path):
     pipe, _ = make_pipeline(tmp_path, FakeEngine("ship it"), injector,
                             snippets_path=path)
     pipe.process(AUDIO)
-    snippets_file(tmp_path, {"ship it": "LGTM 🚀"})   # edit between dictations
+    snippets_file(tmp_path, {"ship it": "LGTM 🚀"})
     pipe.process(AUDIO)
     assert [t for t, _ in injector.inserted] == ["ship it", "LGTM 🚀"]
 
@@ -229,8 +227,6 @@ def test_snippet_history_disabled_still_expands(tmp_path):
     assert pipe.process(AUDIO).text == "Hello there!"
     assert history.search() == []
 
-
-# ---- the cleanup stage (M2 ticket 08) -------------------------------------
 
 class FakeCleaner:
     def __init__(self, fn=None):
@@ -321,10 +317,6 @@ def test_cleaner_crash_still_inserts_raw(tmp_path):
     assert history.search()[0]["cleaned_text"] is None
 
 
-# ---- vocabulary (M2 ticket 09) --------------------------------------------
-# Order per ticket 04: STT (hotwords) -> raw-to-history -> snippets ->
-# vocab correction (either way) -> cleanup (when on) -> insert.
-
 def vocab_json(tmp_path, data):
     path = tmp_path / "vocabulary.json"
     path.write_text(json.dumps(data), encoding="utf-8")
@@ -356,13 +348,11 @@ def test_correction_applies_in_raw_mode_and_lands_in_history(tmp_path):
     assert injector.inserted == [("deploy to Kubernetes now", "test.exe")]
     assert report.text == "deploy to Kubernetes now"
     row = history.search()[0]
-    assert row["raw_text"] == "deploy to kubernetes now"      # raw = uncorrected
-    assert row["cleaned_text"] == "deploy to Kubernetes now"  # what was inserted
+    assert row["raw_text"] == "deploy to kubernetes now"
+    assert row["cleaned_text"] == "deploy to Kubernetes now"
 
 
 def test_snippet_match_beats_correction(tmp_path):
-    # Snippets match on the uncorrected transcript, and a match skips the
-    # correction stage entirely — the replacement is inserted verbatim.
     spath = snippets_file(tmp_path, {"sign off": "Best,\nMike"})
     vpath = vocab_json(tmp_path, {"terms": ["SignOff"]})
     injector = FakeInjector()
@@ -403,14 +393,14 @@ def test_oversized_vocab_logs_dropped_terms_without_toast(tmp_path, caplog):
 
     path = vocab_json(tmp_path, {"terms": [f"term{i}" for i in range(230)]})
     engine = FakeEngine("hello")
-    engine.count_tokens = lambda text: len(text.split())   # 1 token per word
+    engine.count_tokens = lambda text: len(text.split())
     pipe, _ = make_pipeline(tmp_path, engine, FakeInjector(), vocab_path=path)
     with caplog.at_level(logging.WARNING, logger="cadent.pipeline"):
         report = pipe.process(AUDIO)
-    assert engine.hotwords[0].endswith("term222")          # whole-term prefix kept
+    assert engine.hotwords[0].endswith("term222")
     dropped_logs = [r.message for r in caplog.records if "term229" in r.message]
-    assert dropped_logs                                     # warning names the dropped terms
-    assert report.notices == []                             # deliberate: log only, no toast
+    assert dropped_logs
+    assert report.notices == []
 
 
 def test_vocab_reread_each_dictation(tmp_path):
@@ -419,14 +409,10 @@ def test_vocab_reread_each_dictation(tmp_path):
     pipe, _ = make_pipeline(tmp_path, FakeEngine("use kubernetes"), injector,
                             vocab_path=path)
     pipe.process(AUDIO)
-    vocab_json(tmp_path, {"terms": ["Kubernetes"]})   # edit between dictations
+    vocab_json(tmp_path, {"terms": ["Kubernetes"]})
     pipe.process(AUDIO)
     assert [t for t, _ in injector.inserted] == ["use kubernetes", "use Kubernetes"]
 
-
-# The three charter fallback paths, proven end-to-end with the real Cleaner
-# (over the conftest FakeLlama): LLM dead, hard timeout, diff-guard rejection
-# -> the raw transcript is what reaches the injector.
 
 @pytest.fixture
 def real_cleaner(model_file, fake_llama):
@@ -447,7 +433,7 @@ def cleanup_pipeline(tmp_path, cleaner):
 
 
 def test_llm_dead_inserts_raw(tmp_path, real_cleaner):
-    pipe, injector, history = cleanup_pipeline(tmp_path, real_cleaner)  # never loaded
+    pipe, injector, history = cleanup_pipeline(tmp_path, real_cleaner)
     assert pipe.process(AUDIO).outcome == "inserted"
     assert injector.inserted == [(RAW_UTTERANCE, "test.exe")]
     assert history.search()[0]["cleaned_text"] is None
@@ -464,15 +450,12 @@ def test_llm_timeout_inserts_raw(tmp_path, real_cleaner, fake_llama, monkeypatch
 
 def test_diff_guard_rejection_inserts_raw(tmp_path, real_cleaner, fake_llama):
     real_cleaner.load()
-    # A hijacked cleanup, structurally unlike the input.
     fake_llama.instances[-1].reply = "done"
     pipe, injector, history = cleanup_pipeline(tmp_path, real_cleaner)
     assert pipe.process(AUDIO).outcome == "inserted"
     assert injector.inserted == [(RAW_UTTERANCE, "test.exe")]
     assert history.search()[0]["cleaned_text"] is None
 
-
-# ---- M4: the cleanup boundary and the hotword-budget report ----------------
 
 def test_cleanup_signals_the_stt_to_cleanup_boundary(tmp_path):
     """The pill splits "processing" into Transcribing and Cleaning up, and
@@ -518,7 +501,7 @@ def test_the_report_hands_the_dropped_terms_to_settings(tmp_path):
     pipe, _ = make_pipeline(tmp_path, engine, FakeInjector(), vocab_path=path)
     report = pipe.process(AUDIO)
     assert "term229" in report.dropped_hotwords
-    assert report.notices == []          # still no toast
+    assert report.notices == []
 
 
 def test_a_vocabulary_inside_the_budget_reports_nothing_dropped(tmp_path):
@@ -527,8 +510,6 @@ def test_a_vocabulary_inside_the_budget_reports_nothing_dropped(tmp_path):
                             vocab_path=path)
     assert pipe.process(AUDIO).dropped_hotwords == []
 
-
-# ---- an engine that cannot be biased at all (#72) --------------------------
 
 def test_an_engine_without_hotwords_is_sent_none(tmp_path):
     """Parakeet has no `hotwords` equivalent. Biasing is layer 1; the terms
@@ -560,8 +541,6 @@ def test_an_engine_without_hotwords_still_gets_vocabulary_corrections(tmp_path):
     assert "Kubernetes" in pipe.process(AUDIO).text
 
 
-# ---- the zero-buffer heuristic (M5 §7, #148) --------------------------------
-
 ZEROS = np.zeros(16_000, dtype=np.float32)
 HINT = "check Microphone permission for your terminal or IDE in System Settings"
 
@@ -575,7 +554,7 @@ def test_an_all_zero_capture_surfaces_the_mic_permission_hint(tmp_path):
     report = pipe.process(ZEROS)
     assert report.outcome == "failed"
     assert report.detail == HINT
-    assert engine.hotwords == []        # never reached the engine
+    assert engine.hotwords == []
     assert history.search() == []
 
 

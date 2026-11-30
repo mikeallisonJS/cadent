@@ -12,9 +12,7 @@ WIN = gpu_pack.EDITIONS["cublas-win"]
 
 @pytest.fixture(autouse=True)
 def _windows_column(pinned_win32_facts):
-    """These tests describe the Windows edition; the Linux ones pin their own."""
-
-# ---- offer gate ------------------------------------------------------------
+    ...
 
 def test_offers_when_driver_present_but_stt_fell_back_to_cpu(tmp_path):
     assert gpu_pack.should_offer("auto", "cpu", tmp_path / "cuda",
@@ -61,14 +59,12 @@ def test_no_offer_when_pack_already_installed(tmp_path):
     assert gpu_pack.should_offer("auto", "cpu", cuda, driver_present=True) is False
 
 
-# ---- install ---------------------------------------------------------------
-
 def fake_fetch(project, version, tags, dest, dlls=gpu_pack.PACK_DLLS):
     """Stand-in for the PyPI download: writes a wheel-shaped zip to dest."""
     with zipfile.ZipFile(dest, "w") as zf:
         for dll in dlls:
             zf.writestr(f"nvidia/cublas/bin/{dll}", b"MZ" + dll.encode())
-        zf.writestr("nvidia/cublas/bin/nvblas64_12.dll", b"MZ extra")  # not wanted
+        zf.writestr("nvidia/cublas/bin/nvblas64_12.dll", b"MZ extra")
         zf.writestr("nvidia_cublas_cu12-12.9.2.10.dist-info/METADATA", b"meta")
 
 
@@ -102,8 +98,8 @@ def test_install_fails_cleanly_when_wheel_lacks_a_dll(tmp_path, monkeypatch):
             fetch=lambda *a: fake_fetch(*a, dlls=("cublas64_12.dll",)))
 
     assert not gpu_pack.pack_installed(WIN, cuda)
-    assert os.environ["PATH"] == "C:\\existing"      # no prepend on failure
-    assert not list(cuda.glob("*.whl"))              # temp wheel cleaned up
+    assert os.environ["PATH"] == "C:\\existing"
+    assert not list(cuda.glob("*.whl"))
 
 
 def test_install_leaves_no_wheel_behind(tmp_path, monkeypatch):
@@ -115,10 +111,7 @@ def test_install_leaves_no_wheel_behind(tmp_path, monkeypatch):
     assert not list(cuda.glob("*.whl"))
 
 
-# ---- wheel URL selection ---------------------------------------------------
-
 def test_wheel_url_picks_windows_wheel():
-    # Shape of PyPI's /pypi/<pkg>/<version>/json response.
     data = {"urls": [
         {"filename": "nvidia_cublas_cu12-x-py3-none-manylinux_x86_64.whl",
          "url": "https://files.example/linux.whl"},

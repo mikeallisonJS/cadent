@@ -124,6 +124,7 @@ First run downloads the faster-whisper model (default `small.en`) and creates co
 ```sh
 pytest          # unit tests (vocab, config, history — no audio/GPU needed)
 ruff check .    # lint
+python scripts/check_comments.py   # no comments outside the four kept kinds (AGENTS.md)
 ```
 
 The suite runs on both OSes — `windows-latest` and `macos-15` — for every PR

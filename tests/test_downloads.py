@@ -11,8 +11,6 @@ import pytest
 
 from cadent import downloads
 
-# ---- how a reading reads ----------------------------------------------------
-
 
 def test_a_reading_says_what_is_done_out_of_what_was_promised():
     reading = downloads.Progress(130_000_000, 792_723_456)
@@ -48,9 +46,6 @@ def test_a_reading_never_goes_past_the_end():
     assert downloads.Progress(100, 50).percent == 100
 
 
-# ---- the handle -------------------------------------------------------------
-
-
 def bar(download, total=400):
     """A progress bar built the way huggingface_hub builds one."""
     return download.tqdm_class(desc="model.bin", total=total, initial=0,
@@ -67,7 +62,6 @@ def test_bytes_off_the_wire_reach_the_watcher():
     handle.update(150)
 
     assert [reading.done for reading in seen] == [100, 250]
-    # The denominator is the whole job, not the file this bar happens to be on.
     assert seen[-1].total == 1_000
 
 
@@ -107,15 +101,12 @@ def test_a_rolled_back_chunk_comes_off_the_count():
     assert download.progress.done == 0
 
 
-# ---- fetching a repo --------------------------------------------------------
-
-
 class FakeHub:
     """The two hub calls `fetch` makes, with no network behind them."""
 
     def __init__(self, files: dict[str, int], cached: tuple[str, ...] = ()):
         self.files = files
-        self.cached = cached        # already on disk: no bytes, so no bar
+        self.cached = cached
         self.downloaded: list[str] = []
         self.kwargs: list[dict] = []
 

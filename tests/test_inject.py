@@ -47,8 +47,6 @@ def test_the_sendinput_alias_still_resolves():
     assert resolve_override("chrome.exe", [], "sendinput").strategy == "type"
 
 
-# ---- auto-learn (#45) ------------------------------------------------------
-
 def test_learn_appends_clipboard_override_for_unseen_app():
     overrides = []
     learned = learn_override("slack.exe", overrides)
@@ -56,8 +54,6 @@ def test_learn_appends_clipboard_override_for_unseen_app():
     assert learned.process == "slack.exe"
     assert learned.strategy == "clipboard"
     assert learned.learned is True
-    # Byte-for-byte the fallback configuration that just succeeded there —
-    # "" is the platform-default sentinel (Capabilities.paste_chord).
     assert learned.paste_chord == ""
     assert learned.settle_delay_ms == 150
     assert learned.restore_clipboard is True
@@ -95,10 +91,6 @@ def test_unidentifiable_app_never_learns():
         assert overrides == []
 
 
-# ---- the ladder over fake seams ---------------------------------------------
-# The failure-reason distinction that gates learning, tested at insert() with
-# fakes at the platform seams (the formalized monkeypatch seam, ADR 0005).
-
 def fallback_injector(*, released=True, short_send=False, raises=False):
     keyboard = FakeKeyboard(short_send=short_send, raise_on_type=raises,
                             held=not released)
@@ -106,7 +98,6 @@ def fallback_injector(*, released=True, short_send=False, raises=False):
                          focused_app=FakeFocusedApp())
     inj = Injector([], platform=plat)
     if not released:
-        # Don't sit out the real 2 s release timeout in a unit test.
         inj._wait_modifiers_released = lambda timeout_s=0: False
     return inj, plat
 
@@ -161,7 +152,7 @@ def test_paste_restores_the_prior_clipboard():
     assert result.outcome == "inserted"
     assert plat.clipboard.get_text() == "previous"
     assert "hello" in plat.clipboard.writes
-    assert plat.keyboard.chords  # the paste chord went out
+    assert plat.keyboard.chords
 
 
 def test_an_unparseable_paste_chord_falls_back_to_the_platforms():
@@ -172,7 +163,7 @@ def test_an_unparseable_paste_chord_falls_back_to_the_platforms():
                              paste_chord="bogus+nothing", settle_delay_ms=0)]
     result = Injector(overrides, platform=plat).insert("hello", "term.exe")
     assert result.outcome == "inserted"
-    assert plat.keyboard.chords == [[0x11, ord("V")]]   # ctrl+v on this table
+    assert plat.keyboard.chords == [[0x11, ord("V")]]
 
 
 def test_paste_does_not_restore_when_someone_else_wrote():
@@ -201,20 +192,15 @@ def test_total_failure_leaves_the_transcript_on_the_clipboard():
     def set_text(text, exclude_from_history):
         clipboard_calls.append((text, exclude_from_history))
         if exclude_from_history:
-            raise OSError("clipboard busy")   # the paste rung fails...
-        real_set(text, exclude_from_history)  # ...the last resort succeeds
+            raise OSError("clipboard busy")
+        real_set(text, exclude_from_history)
 
     plat.clipboard.set_text = set_text
     result = Injector([], platform=plat).insert("hi", "app.exe")
     assert result.outcome == "failed"
     assert result.on_clipboard is True
-    # Last resort deliberately skips the exclusion format (PRD §6).
     assert clipboard_calls[-1] == ("hi", False)
 
-
-# ---- the darwin-shaped ladder (#144: paste by default, no fall-through) -----
-# Behavior tests over fakes, so they run on any OS; the darwin adapter
-# internals are platform-skipped in test_darwin_inject.py.
 
 def darwin_platform(**overrides):
     import dataclasses
@@ -237,8 +223,8 @@ def test_darwin_default_pastes_with_cmd_v():
     result = Injector(overrides, "clipboard", platform=plat) \
         .insert("hello", "com.apple.terminal")
     assert result.outcome == "inserted"
-    assert plat.keyboard.typed == []              # never the type rung
-    assert plat.keyboard.chords == [[55, 9]]      # Cmd-V, not Ctrl-V
+    assert plat.keyboard.typed == []
+    assert plat.keyboard.chords == [[55, 9]]
     assert "hello" in plat.clipboard.writes
 
 
@@ -261,12 +247,10 @@ def test_darwin_type_override_never_falls_through_to_paste():
     result = Injector(overrides, "clipboard", platform=plat) \
         .insert("hi", "legacy.app")
     assert result.outcome == "failed"
-    assert result.on_clipboard is True            # transcript left pasteable
+    assert result.on_clipboard is True
     assert result.typing_failed is False
-    assert plat.keyboard.chords == []             # no paste chord went out
+    assert plat.keyboard.chords == []
 
-
-# ---- Win32 adapter internals (platform-skipped, run on the real machine) ----
 
 def test_input_struct_matches_win32_layout():
     """SendInput validates cbSize against the real INPUT struct (40 bytes on
@@ -300,13 +284,11 @@ def test_clipboard_roundtrip_survives_x64_handles():
 
 def test_utf16_units_surrogate_pairs():
     assert _utf16_units("ab") == [0x61, 0x62]
-    units = _utf16_units("🎤")           # U+1F3A4 → surrogate pair
+    units = _utf16_units("🎤")
     assert len(units) == 2
     assert 0xD800 <= units[0] <= 0xDBFF
     assert 0xDC00 <= units[1] <= 0xDFFF
 
-
-# ---- utf16_chunks (spec §2: CGEvent typing chunks at 20 UTF-16 units) --------
 
 def test_chunks_cap_at_the_event_limit():
     units = _utf16_units("a" * 47)
@@ -316,8 +298,6 @@ def test_chunks_cap_at_the_event_limit():
 
 
 def test_chunks_never_split_a_surrogate_pair():
-    # 13 BMP chars then emoji: units 13-14 are a pair straddling a naive
-    # 14-unit boundary — the chunk backs off one unit instead of splitting.
     units = _utf16_units("a" * 13 + "🎤🎤🎤🎤")
     chunks = utf16_chunks(units, 14)
     assert [u for c in chunks for u in c] == units

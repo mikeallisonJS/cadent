@@ -43,17 +43,14 @@ from build_icons import app_icon, png_bytes  # noqa: E402
 
 OUT = Path(__file__).resolve().parent.parent / "packaging" / "store"
 
-# From cadent/theme/tokens.py: the dark canvas, primary and dim text. The art
-# sits on the app's own background, so a listing looks like the product.
 CANVAS = QColor("#14111a")
 TEXT = QColor("#edeaf6")
 TEXT_DIM = QColor("#a79fc0")
 
-FONT_FAMILY = "Segoe UI"  # tokens.py's first choice; Windows ships it
+FONT_FAMILY = "Segoe UI"
 NAME = "Cadent"
 TAGLINE = "Private, offline dictation"
 
-# WCAG AA for normal text, which is the bar Microsoft names for poster art.
 MIN_CONTRAST = 4.5
 
 
@@ -151,7 +148,7 @@ def poster_art(width: int = 1440, height: int = 2160) -> QImage:
     tile_top = height * 0.12
     place_tile(img, tile, width / 2, tile_top)
 
-    background = img.copy()  # what the text will sit on, for the contrast check
+    background = img.copy()
     name_top = tile_top + tile + height * 0.055
     name_box = text_line(img, NAME, width * 0.135, QFont.Weight.DemiBold, TEXT, name_top)
     tag_top = name_box.bottom() + height * 0.02

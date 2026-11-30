@@ -27,17 +27,14 @@ log = logging.getLogger(__name__)
 @dataclass
 class DictationReport:
     text: str = ""
-    outcome: str = "empty"    # empty|not-ready|inserted|fallback|notify-only|failed
+    outcome: str = "empty"
     on_clipboard: bool = False
     detail: str = ""
     snippet_expanded: bool = False
-    stt_crashed: bool = False  # engine-fatal: the app should rebuild the engine (#38)
-    app_name: str = ""         # focused app at injection time
-    typing_failed: bool = False   # auto-learn signal (#45), from InjectionResult
-    notices: list[str] = field(default_factory=list)   # non-fatal warnings to surface
-    # Vocabulary terms that didn't fit the model's hotwords budget (M4 §5.4).
-    # Surfaced by the Vocabulary pane only when it actually bit — exact counts
-    # from the model's own tokenizer, which an in-pane estimate can't produce.
+    stt_crashed: bool = False
+    app_name: str = ""
+    typing_failed: bool = False
+    notices: list[str] = field(default_factory=list)
     dropped_hotwords: list[str] = field(default_factory=list)
 
 
@@ -53,28 +50,18 @@ class Pipeline:
                  vocab_threshold_short: float = 0.90,
                  on_cleanup_start: Callable[[], None] | None = None,
                  mic_zero_hint: str | None = None) -> None:
-        self.stt_supplier = stt_supplier   # returns an SttEngine, or None while loading
+        self.stt_supplier = stt_supplier
         self.injector = injector
         self.history = history
         self.sample_rate = sample_rate
         self.history_enabled = history_enabled
-        self.snippets_path = snippets_path  # None = snippets disabled (tests)
-        self.cleaner = cleaner              # None = cleanup disabled (tests)
-        # Is cleanup on? Asked at dictation time, not at construction.
+        self.snippets_path = snippets_path
+        self.cleaner = cleaner
         self.cleanup_supplier = cleanup_supplier
-        self.vocab_path = vocab_path        # None = vocabulary disabled (tests)
+        self.vocab_path = vocab_path
         self.vocab_threshold = vocab_threshold
         self.vocab_threshold_short = vocab_threshold_short
-        # The STT->cleanup boundary, so the overlay can split "processing"
-        # into Transcribing and Cleaning up (M4 §4.3). Cleaned-up dictation's
-        # <=3.5 s vs raw's <=2 s is entirely the LLM; naming the second phase
-        # explains the wait rather than leaving an undifferentiated longer
-        # spinner.
         self.on_cleanup_start = on_cleanup_start
-        # `Capabilities.mic_permission_hint`: what an all-zero capture means
-        # here, or None where silence is just silence (a muted mic). On
-        # darwin a missing Microphone TCC grant raises no exception — it
-        # records zeros — so transcribing them would fail silently forever.
         self.mic_zero_hint = mic_zero_hint
 
     def process(self, audio) -> DictationReport:
@@ -88,7 +75,6 @@ class Pipeline:
             return DictationReport(outcome="not-ready",
                                    detail="speech model is still loading")
 
-        # Vocabulary: re-read per dictation, biased into the STT via hotwords.
         notices: list[str] = []
         terms: list[vocabulary.Term] = []
         hotwords = None
@@ -98,21 +84,13 @@ class Pipeline:
             if vocab_warning:
                 log.warning(vocab_warning)
                 notices.append(vocab_warning)
-            # An engine with no hotwords equivalent (Parakeet, #72) is sent
-            # none, and reports none dropped: nothing was ever going to be
-            # sent, so calling the terms "dropped" would turn an over-budget
-            # warning into a permanent one that means nothing.
             if getattr(engine, "supports_hotwords", True):
-                # Fakes without a tokenizer get a rough chars/4 BPE estimate.
                 count = getattr(engine, "count_tokens", None) or (lambda s: len(s) // 4 + 1)
                 hotwords, dropped = vocabulary.pack_hotwords(terms, count)
                 if dropped:
                     log.warning("vocabulary over the hotwords budget; dropped: %s",
-                                ", ".join(dropped))   # deliberate: log only, no toast
+                                ", ".join(dropped))
 
-        # A transcribe-time crash can leave the engine wedged (a CUDA failure
-        # does — #38); flag it engine-fatal so the app rebuilds the engine
-        # rather than feeding it further dictations.
         try:
             raw = engine.transcribe(audio, self.sample_rate, hotwords=hotwords)
         except Exception as exc:
@@ -126,18 +104,11 @@ class Pipeline:
         cleanup = (self.cleanup_supplier()
                    if self.cleanup_supplier is not None else False)
 
-        # Transcript safety: persist the raw transcript BEFORE anything else.
         row_id = None
         if self.history_enabled:
-            # The stored mode values stay "flow"/"raw": they are user data in
-            # a shipped database, and a migration that risks it to rename a
-            # string nobody reads is a bad trade (#113).
             row_id = self.history.add(raw, None, duration, app_name,
                                       "flow" if cleanup else "raw")
 
-        # Snippets: re-read per dictation; matched on the *uncorrected*
-        # transcript (correction could rewrite a trigger word); a match
-        # inserts the replacement verbatim, skipping correction and cleanup.
         text, expanded = raw, False
         if self.snippets_path is not None:
             table, warning = snippets.load(self.snippets_path)
@@ -148,16 +119,10 @@ class Pipeline:
             if replacement is not None:
                 text, expanded = replacement, True
 
-        # Vocab post-correction, both modes: `raw` in history stays the
-        # uncorrected transcript; the correction shows up via `cleaned`.
         if not expanded and terms:
             text = vocabulary.correct(text, terms, self.vocab_threshold,
                                       self.vocab_threshold_short)
 
-        # Cleanup: the LLM pass, fed the corrected text. Cleaner.clean
-        # already falls back to its input on its own failure paths (not
-        # loaded, timeout, diff-guard rejection); the extra net here keeps a
-        # crashing cleaner from ever costing a dictation.
         if cleanup and not expanded and self.cleaner is not None:
             try:
                 if self.on_cleanup_start is not None:
@@ -167,9 +132,6 @@ class Pipeline:
                 log.exception("cleanup crashed; inserting uncleaned text")
 
         if text != raw and row_id is not None:
-            # Recorded before insertion (same write-before-inject rule as raw):
-            # on failure, `cleaned` is what went to the clipboard fallback, and
-            # `outcome` says whether it landed.
             self.history.set_cleaned(row_id, text)
 
         try:

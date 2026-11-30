@@ -47,8 +47,6 @@ def read(path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-# ---- seeding a new file ----------------------------------------------------
-
 def test_a_missing_file_is_seeded_with_defaults_and_its_own_documentation(tmp_path):
     """config's `_editing` states the *opposite* apply semantics to its
     siblings', which is exactly why it belongs in the file (§7.6)."""
@@ -69,8 +67,6 @@ def test_an_existing_file_is_never_backfilled_with_comments(tmp_path):
     assert "_comment" not in read(path)
 
 
-# ---- delta writes ----------------------------------------------------------
-
 def test_a_write_names_its_key_and_leaves_the_rest_of_the_file_alone(tmp_path):
     path = tmp_path / "config.json"
     path.write_text(json.dumps({
@@ -84,9 +80,9 @@ def test_a_write_names_its_key_and_leaves_the_rest_of_the_file_alone(tmp_path):
 
     raw = read(path)
     assert raw["paused"] is True
-    assert raw["_comment"] == "hand-written note"       # comments round-trip
-    assert raw["some_future_field"] == 1                # unknown keys survive
-    assert raw["hotkey"] == "<ctrl>+<alt>"              # untouched keys survive
+    assert raw["_comment"] == "hand-written note"
+    assert raw["some_future_field"] == 1
+    assert raw["hotkey"] == "<ctrl>+<alt>"
 
 
 def test_a_hand_edit_to_another_key_between_writes_is_not_stomped(tmp_path):
@@ -128,7 +124,7 @@ def test_app_overrides_are_written_by_key_from_the_live_list(tmp_path):
     live.append(AppOverride(process="slack.exe", strategy="clipboard", learned=True))
     store.set("app_overrides")
 
-    assert store.config.app_overrides is live          # never rebound
+    assert store.config.app_overrides is live
     written = read(path)["app_overrides"]
     assert written[-1] == {"process": "slack.exe", "strategy": "clipboard",
                            "paste_chord": "", "chunk_size": 0,
@@ -141,11 +137,9 @@ def test_setting_an_unknown_field_is_refused(store):
         store.set("not_a_config_field", 1)
 
 
-# ---- an unreadable file is never overwritten -------------------------------
-
 def test_a_malformed_file_starts_the_app_on_defaults_and_says_so(tmp_path):
     path = tmp_path / "config.json"
-    path.write_text('{"hotkey": "<ctrl>"', encoding="utf-8")   # truncated JSON
+    path.write_text('{"hotkey": "<ctrl>"', encoding="utf-8")
     store = ConfigStore(path)
     assert store.readable is False
     assert store.config.hotkey == Config().hotkey
@@ -162,7 +156,7 @@ def test_a_malformed_file_is_never_written_to(tmp_path):
     store.set("paused", True)
 
     assert path.read_text(encoding="utf-8") == original
-    assert store.config.paused is True          # session only, never persisted
+    assert store.config.paused is True
 
 
 def test_a_file_that_breaks_while_running_is_not_written_to(tmp_path):
@@ -199,8 +193,6 @@ def test_backing_up_and_starting_fresh_is_the_only_thing_that_displaces_it(tmp_p
     store.set("paused", True)
     assert read(path)["paused"] is True
 
-
-# ---- divergence (§7.4) -----------------------------------------------------
 
 def test_divergence_is_measured_against_the_startup_raw_dict(tmp_path):
     path = tmp_path / "config.json"
@@ -247,8 +239,6 @@ def test_an_unreadable_file_reports_no_divergence(tmp_path):
     assert store.divergence() == {}
 
 
-# ---- the sanitize report (§7.5) --------------------------------------------
-
 def test_a_bad_value_is_reported_rather_than_silently_repaired(tmp_path):
     path = tmp_path / "config.json"
     path.write_text(json.dumps({"hotkey_mode": "hodl",
@@ -257,7 +247,7 @@ def test_a_bad_value_is_reported_rather_than_silently_repaired(tmp_path):
     reported = {i.field: (i.file_value, i.used) for i in store.sanitized}
     assert reported["hotkey_mode"] == ("hodl", "tap_or_hold")
     assert reported["max_utterance_seconds"] == ("x", 120)
-    assert path.read_text(encoding="utf-8")      # the file is left alone
+    assert path.read_text(encoding="utf-8")
 
 
 def test_setting_the_field_in_the_pane_clears_its_report(tmp_path):
@@ -273,8 +263,6 @@ def test_setting_the_field_in_the_pane_clears_its_report(tmp_path):
 def test_a_valid_file_reports_nothing(store):
     assert store.sanitized == []
 
-
-# ---- coalescing (§7.3) -----------------------------------------------------
 
 def test_discrete_acts_write_immediately(tmp_path):
     """A blanket debounce makes a discrete act like `paused` losable if the
@@ -298,8 +286,8 @@ def test_a_repeating_control_coalesces_until_the_timer_fires(tmp_path):
 
     for value in (210, 220, 230):
         store.set("min_hold_ms", value, coalesce=True)
-    assert read(path)["min_hold_ms"] == baseline    # nothing on disk yet
-    assert store.config.min_hold_ms == 230          # memory is already current
+    assert read(path)["min_hold_ms"] == baseline
+    assert store.config.min_hold_ms == 230
     assert timer.running is True
 
     timer.fire()
@@ -346,8 +334,6 @@ def test_a_pending_write_is_dropped_when_the_file_is_unreadable(tmp_path):
     assert path.read_text(encoding="utf-8") == "{"
     assert store.config.min_hold_ms == 250
 
-
-# ---- one write per gesture (§4.6) ------------------------------------------
 
 def test_set_many_lands_several_fields_in_one_write(tmp_path):
     """The overlay anchor is three fields settled by one gesture, so it is one

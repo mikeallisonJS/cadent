@@ -36,7 +36,7 @@ SESSION_IFACE = "org.freedesktop.portal.Session"
 DICTATE, CLEANUP = "dictate", "cleanup"
 DESCRIPTIONS = {DICTATE: "Dictate with Cadent",
                 CLEANUP: "Turn Cadent's cleanup on or off"}
-HEALTH_TTL = 2.0            # seconds a health reading is trusted
+HEALTH_TTL = 2.0
 
 TOKEN_KEY = "remote_desktop"
 
@@ -78,7 +78,7 @@ def keysym_for(codepoint: int) -> int:
     if codepoint == 0x09:
         return KEYSYM_TAB
     if codepoint < 0x100:
-        return codepoint        # Latin-1 keysyms are their code points
+        return codepoint
     return KEYSYM_UNICODE_BASE + codepoint
 
 
@@ -119,11 +119,7 @@ class PortalInput:
                  needs_input: bool = True) -> None:
         self._portal = portal
         self._tokens = tokens
-        # False where typing and paste both use the compositor's own
-        # protocols: the grant is then the shortcut binding alone (spec §4).
         self._needs_input = needs_input
-        # Set by `create()` where the Clipboard portal is the paste mechanism;
-        # it asks for the clipboard on each input session before it starts.
         self.clipboard: Any = None
         self._clock = clock
         self._lock = threading.RLock()
@@ -132,14 +128,12 @@ class PortalInput:
         self._shortcuts_session: str | None = None
         self._input_session: str | None = None
         self._unsubscribe: list[Callable[[], None]] = []
-        self._bindings: dict[str, str] = {}     # shortcut id → compositor's words
+        self._bindings: dict[str, str] = {}
         self._granted = False
         self._checked_at = float("-inf")
         self._refreshing = False
-        self._recovering: set[str] = set()      # sessions already recovered once
-        self._wired = False                     # Activated/Deactivated subscribed
-
-    # ---- the hotkey side ---------------------------------------------------
+        self._recovering: set[str] = set()
+        self._wired = False
 
     def attach(self, chords: dict[str, str],
                on_shortcut: Callable[[str, bool], None]) -> None:
@@ -168,8 +162,6 @@ class PortalInput:
         try:
             self._open_shortcuts()
             if self._needs_input and self._tokens.get(TOKEN_KEY):
-                # Granted before: binding again and restoring the input
-                # session are both answered without a dialog.
                 self._bind()
                 self._open_input()
         except PortalError as exc:
@@ -226,12 +218,7 @@ class PortalInput:
         with self._lock:
             self._bindings = bound
 
-    # ---- the typing side ----------------------------------------------------
-
     def _open_input(self) -> None:
-        """CreateSession + SelectDevices (carrying the restore token), then
-        Start — a consent request: instant when the token is honoured, a
-        dialog when it is not."""
         session = self._create_session(P.REMOTE_DESKTOP, "cadent_input")
         token = self._tokens.get(TOKEN_KEY)
         code, _ = self._portal.bounded_request(
@@ -276,8 +263,6 @@ class PortalInput:
             return False
         return True
 
-    # ---- the grant -----------------------------------------------------------
-
     def request_permission(self) -> None:
         """Raise whichever dialogs are still owed. Fire-and-forget, and never
         retried on its own: a denial leaves the button for the user to press."""
@@ -307,8 +292,6 @@ class PortalInput:
             return self._granted
 
     def _refresh(self) -> None:
-        """ListShortcuts must report our shortcut, and the input session must
-        be live — never the listener's own flag (ADR 0002)."""
         with self._lock:
             self._refreshing = True
             session = self._shortcuts_session
@@ -329,8 +312,6 @@ class PortalInput:
                 self._checked_at = self._clock()
                 self._refreshing = False
 
-    # ---- sessions ------------------------------------------------------------
-
     def _create_session(self, interface: str, handle: str) -> str:
         code, results = self._portal.bounded_request(
             lambda t: P.create_session_message(interface, t, handle))
@@ -345,9 +326,6 @@ class PortalInput:
             lambda _msg: self._on_closed(kind)))
 
     def _on_closed(self, kind: str) -> None:
-        """`xdg-desktop-portal` restarting closes sessions silently. Recover
-        once with the saved token; if that session closes again before it came
-        back, admit it — the grant goes false and nothing retries (§2.2)."""
         with self._lock:
             if kind == "shortcuts":
                 self._shortcuts_session = None

@@ -33,8 +33,6 @@ LIVE = []
 
 @pytest.fixture(autouse=True)
 def _hang_up_compositors():
-    """Every connection a test opened ends with it: its reader threads would
-    otherwise outlive the test."""
     yield
     while LIVE:
         LIVE.pop().close()
@@ -47,7 +45,7 @@ class Compositor:
     def __init__(self, globals_):
         self.client_sock, self.sock = socket.socketpair()
         self.globals = globals_
-        self.requests = []          # (object id, opcode, payload, fds)
+        self.requests = []
         self.on_request = None
         self._messages = wayland.Messages()
         self.conn = None
@@ -92,11 +90,11 @@ class Compositor:
 
     def _handle(self, obj, opcode, payload, fds):
         import struct
-        if obj == 1 and opcode == 1:                    # get_registry
+        if obj == 1 and opcode == 1:
             (registry,) = struct.unpack("<I", payload)
             for name, (interface, version) in enumerate(self.globals.items(), 1):
                 self.push(registry, 0, name, interface, version)
-        elif obj == 1 and opcode == 0:                  # sync
+        elif obj == 1 and opcode == 0:
             (callback,) = struct.unpack("<I", payload)
             self.push(callback, 0, 0)
         else:
@@ -124,9 +122,6 @@ def wait_for(predicate, timeout=2.0):
 
 EXT = {"ext_data_control_manager_v1": 1, "wl_seat": 1}
 SWAY = {**EXT, "zwp_virtual_keyboard_manager_v1": 1}
-
-
-# ---- ext-data-control ------------------------------------------------------
 
 
 def clipboard_on(globals_=EXT):
@@ -196,7 +191,7 @@ def test_someone_taking_the_selection_ends_ownership_and_moves_the_counter():
     comp.push(clip._device, datacontrol.EV_DEV_DATA_OFFER, offer)
     comp.push(clip._device, datacontrol.EV_DEV_SELECTION, offer)
     assert wait_for(lambda: clip.sequence_number() > seq)
-    assert clip.get_text() is None          # theirs has no text mime
+    assert clip.get_text() is None
 
 
 def test_the_wlr_protocol_is_used_where_only_it_is_offered():
@@ -206,9 +201,6 @@ def test_the_wlr_protocol_is_used_where_only_it_is_offered():
     datacontrol.DataControlClipboard(conn)
 
 
-# ---- virtual keyboard -------------------------------------------------------
-
-
 def keyboard_on():
     comp = Compositor(SWAY)
     return comp, vkeyboard.VirtualKeyboard(comp.connection())
@@ -216,7 +208,7 @@ def keyboard_on():
 
 def keys_sent(comp, kb):
     import struct
-    kb._conn.roundtrip()        # the compositor has handled everything sent
+    kb._conn.roundtrip()
     return [struct.unpack("<III", p)[1:] for o, op, p, _ in comp.requests
             if op == vkeyboard.KB_KEY and o == kb._keyboard]
 
@@ -241,13 +233,12 @@ def test_typing_uploads_one_keymap_and_presses_each_character():
                if o == kb._keyboard and op == vkeyboard.KB_KEYMAP]
     assert len(keymaps) == 1 and len(keymaps[0][1]) == 1
     codes = [(code, state) for code, state in keys_sent(comp, kb)]
-    # h, i distinct → evdev 1, 2; h again reuses key 1
     assert codes == [(1, 1), (1, 0), (2, 1), (2, 0), (1, 1), (1, 0)]
 
 
 def test_unicode_outside_any_layout_types_without_a_dialog():
     comp, kb = keyboard_on()
-    assert kb.send_text_units([0xD83D, 0xDE00])          # one emoji, as UTF-16
+    assert kb.send_text_units([0xD83D, 0xDE00])
     assert len(keys_sent(comp, kb)) == 2
 
 
@@ -268,7 +259,6 @@ def test_the_paste_chord_sets_and_clears_the_modifier_state():
               if o == kb._keyboard and op in (vkeyboard.KB_MODIFIERS, vkeyboard.KB_KEY)]
     mods = [value for op, value in events if op == vkeyboard.KB_MODIFIERS]
     assert mods == [0x04, 0]
-    # modifiers on before the v key goes down
     assert events[0][0] == vkeyboard.KB_MODIFIERS
 
 
@@ -276,9 +266,6 @@ def test_a_dead_compositor_fails_the_rung_without_raising():
     comp, kb = keyboard_on()
     kb._conn.close()
     assert kb.send_text_units([ord("a")]) is False
-
-
-# ---- Clipboard portal -------------------------------------------------------
 
 
 class ClipPortal(FakePortal):
@@ -369,9 +356,6 @@ def test_with_no_input_session_the_portal_clipboard_cannot_write():
     assert clip.get_text() is None
 
 
-# ---- choosing the mechanisms -------------------------------------------------
-
-
 def fake_conn(*interfaces):
     class Conn:
         def offers(self, *names):
@@ -426,7 +410,7 @@ def test_create_on_wlroots_needs_no_remote_desktop_grant(monkeypatch):
     assert plat.capabilities.injection_rungs == ("paste", "type")
     assert plat.capabilities.permission is not None
     plat.hotkey_tap.start(lambda *a: None, ("<ctrl>+<cmd>+space", "<ctrl>+<cmd>+c"))
-    assert plat.keyboard.send_text_units([ord("a")])        # no input session needed
+    assert plat.keyboard.send_text_units([ord("a")])
 
 
 def test_create_on_kde_pastes_with_data_control():

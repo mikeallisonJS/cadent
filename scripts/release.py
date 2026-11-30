@@ -27,7 +27,7 @@ PYPROJECT = REPO / "pyproject.toml"
 CHANGELOG = REPO / "CHANGELOG.md"
 
 VALID_TYPES = {"breaking", "feature", "bugfix", "chore", "docs"}
-HIDDEN_TYPES = {"chore", "docs"}  # never rendered; towncrier never sees them
+HIDDEN_TYPES = {"chore", "docs"}
 
 
 def fragment_type(path: Path) -> str | None:
@@ -59,7 +59,6 @@ def current_version() -> str:
 
 def next_version(current: str, types: set[str]) -> str:
     major, minor, patch = (int(p) for p in current.split("."))
-    # Semver-0: breaking changes ride the minor rung until 1.0 exists.
     if "breaking" in types and major >= 1:
         return f"{major + 1}.0.0"
     if "breaking" in types or "feature" in types:
@@ -89,8 +88,6 @@ def relock() -> None:
     rewrites that one field and nothing else.
     """
     if shutil.which("uv") is None:
-        # Loud, not skipped: a release that quietly leaves the lock behind is
-        # exactly how the drift accumulated in the first place.
         raise SystemExit("uv is not on PATH, so uv.lock cannot be re-locked "
                          "after the version bump")
     subprocess.run(["uv", "lock"], cwd=REPO, check=True)

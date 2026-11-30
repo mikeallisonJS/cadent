@@ -32,10 +32,10 @@ class FakePortal:
 
     def __init__(self, interfaces=(P.GLOBAL_SHORTCUTS,), listed=()):
         self.interfaces = set(interfaces)
-        self.listed = list(listed)      # shortcut ids ListShortcuts reports
+        self.listed = list(listed)
         self.sent = []
-        self.signals = {}               # member -> callback
-        self.consents = []              # (message, on_response)
+        self.signals = {}
+        self.consents = []
         self.fail = False
         self.restore_seen = None
 
@@ -89,9 +89,6 @@ def grants(tmp_path):
         clock=lambda: 1e9)
 
 
-# ---- pure helpers -------------------------------------------------------------
-
-
 def test_chords_become_freedesktop_triggers():
     assert input_mod.trigger_for("<ctrl>+<cmd>+space") == "CTRL+LOGO+space"
     assert input_mod.trigger_for("<ctrl>+<cmd>+c") == "CTRL+LOGO+c"
@@ -120,9 +117,6 @@ def test_a_modifier_only_chord_gives_way_to_the_default_on_the_wayland_tiers():
     whole = capabilities_for(detect_session(
         {"XDG_SESSION_TYPE": "x11"}))
     assert hotkey_mod.runnable_combo("<ctrl>+<cmd>", "x", whole) == "<ctrl>+<cmd>"
-
-
-# ---- binding and synthesizing the chords -------------------------------------
 
 
 def start_tap(grants, chords=("<ctrl>+<cmd>+space", "<ctrl>+<cmd>+c")):
@@ -169,9 +163,6 @@ def test_the_cleanup_shortcut_is_its_own_chord(grants):
     assert events[-1] == (ord("c"), True, False)
 
 
-# ---- the grant ---------------------------------------------------------------
-
-
 def test_request_permission_raises_both_dialogs_and_never_awaits_them(grants):
     start_tap(grants)
     grants.request_permission()
@@ -189,7 +180,7 @@ def test_a_denial_leaves_the_grant_false_and_does_not_retry(grants):
     settle(grants)
     assert grants.granted() is False
     settle(grants)
-    assert len(grants._portal.consents) == 2    # nothing asked again
+    assert len(grants._portal.consents) == 2
 
 
 def test_the_grant_needs_the_shortcut_listed_and_a_live_input_session(grants):
@@ -201,7 +192,7 @@ def test_the_grant_needs_the_shortcut_listed_and_a_live_input_session(grants):
     start(0, {"restore_token": "fresh"})
     settle(grants)
     grants._checked_at = float("-inf")
-    assert grants.granted() is False        # ListShortcuts reports nothing
+    assert grants.granted() is False
     settle(grants)
 
     portal.listed = ["dictate"]
@@ -211,7 +202,7 @@ def test_the_grant_needs_the_shortcut_listed_and_a_live_input_session(grants):
     assert grants.granted() is True
     assert grants._tokens.get(input_mod.TOKEN_KEY) == "fresh"
 
-    portal.listed = []                      # unbound in the compositor dialog
+    portal.listed = []
     grants._checked_at = float("-inf")
     grants.granted()
     settle(grants)
@@ -241,17 +232,14 @@ def test_a_portal_restart_is_recovered_once_then_admitted(grants):
     before = len(portal.consents)
     grants._on_closed("input")
     settle(grants)
-    assert len(portal.consents) > before    # re-created with the token
+    assert len(portal.consents) > before
     assert portal.restore_seen == ("s", "held")
 
     after = len(portal.consents)
-    grants._on_closed("input")              # closed again before it came back
+    grants._on_closed("input")
     settle(grants)
     assert len(portal.consents) == after
     assert grants._input_session is None
-
-
-# ---- typing --------------------------------------------------------------------
 
 
 def test_text_is_typed_as_keysym_presses_and_releases(grants):
@@ -275,15 +263,12 @@ def test_typing_without_a_live_session_fails_the_rung_rather_than_raising(grants
     assert keyboard.send_text_units([ord("x")]) is False
 
 
-# ---- the missing interface ---------------------------------------------------
-
-
 def test_stock_sway_disarms_the_hotkey_without_asking_for_a_permission():
     plat = create(WAYLAND_SWAY, portal=FakePortal(interfaces=()),
                   windows=lambda: None)
     caps = plat.capabilities
     assert caps.hotkey_available is False
-    assert caps.permission is None          # never alongside the fault
+    assert caps.permission is None
     assert "doesn't let apps listen" in caps.hotkey_note
     assert plat.focused_app.permission_granted() is True
     assert plat.hotkey_tap.bindings() == {}
@@ -301,9 +286,6 @@ def test_no_toplevel_protocol_drops_per_app_overrides_for_the_run():
     plat = create(WAYLAND_KDE, portal=FakePortal(), windows=lambda: None)
     assert plat.capabilities.per_app_overrides is False
     assert plat.focused_app.name() == "unknown"
-
-
-# ---- plasma-window-management ------------------------------------------------
 
 
 def test_the_wire_format_round_trips():
@@ -327,16 +309,16 @@ def test_the_focused_app_id_follows_the_active_window():
     assert wayland.INTERFACE.encode() in bind
     manager = windows._manager
 
-    windows.feed(wayland.pack(manager, 1, 100))     # a window appears
+    windows.feed(wayland.pack(manager, 1, 100))
     window = windows._next_id - 1
     windows.feed(wayland.pack(window, 1, "org.kde.dolphin"))
-    assert windows.focused_app_id is None           # not active yet
+    assert windows.focused_app_id is None
     windows.feed(wayland.pack(window, 2, wayland.STATE_ACTIVE))
     assert windows.focused_app_id == "org.kde.dolphin"
     windows.feed(wayland.pack(window, 2, 0))
     assert windows.focused_app_id is None
     windows.feed(wayland.pack(window, 2, wayland.STATE_ACTIVE))
-    windows.feed(wayland.pack(window, 5))           # unmapped
+    windows.feed(wayland.pack(window, 5))
     assert windows.focused_app_id is None
 
 
@@ -348,10 +330,10 @@ def test_connect_against_a_compositor_that_offers_the_protocol(tmp_path):
 
     def compositor():
         conn, _ = server.accept()
-        conn.recv(4096)                             # get_registry + sync
+        conn.recv(4096)
         conn.sendall(wayland.pack(2, 0, 9, wayland.INTERFACE, 4)
                      + wayland.pack(3, 0))
-        conn.recv(4096)                             # the bind
+        conn.recv(4096)
         conn.close()
 
     thread = threading.Thread(target=compositor, daemon=True)

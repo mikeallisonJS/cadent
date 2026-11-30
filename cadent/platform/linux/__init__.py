@@ -40,9 +40,6 @@ TOKENS_FILENAME = "portal-tokens.json"
 
 Tier = Literal["whole", "portal", "reduced"]
 
-# Desktops by the token `XDG_CURRENT_DESKTOP` carries, lower-cased. A desktop
-# not listed here is simply not named: the summary drops the clause rather than
-# print a raw environment value (spec §9.4).
 DESKTOP_NAMES = {
     "kde": "KDE Plasma", "gnome": "GNOME", "sway": "Sway",
     "hyprland": "Hyprland", "xfce": "Xfce", "x-cinnamon": "Cinnamon",
@@ -50,7 +47,6 @@ DESKTOP_NAMES = {
     "budgie": "Budgie", "cosmic": "COSMIC", "pantheon": "Pantheon",
 }
 
-# Literals, not `config.Config()`: its defaults read this very factory.
 WHOLE_DEFAULT_COMBO = "<ctrl>+<cmd>"
 WHOLE_DEFAULT_CLEANUP_COMBO = "<ctrl>+<shift>+<alt>"
 WAYLAND_DEFAULT_COMBO = "<ctrl>+<cmd>+space"
@@ -113,7 +109,7 @@ def choose_mechanisms(conn: wlclient.Connection | None,
 @dataclasses.dataclass(frozen=True)
 class Session:
     kind: Literal["x11", "wayland"]
-    desktops: tuple[str, ...]       # lower-cased XDG_CURRENT_DESKTOP tokens
+    desktops: tuple[str, ...]
 
     @property
     def tier(self) -> Tier:
@@ -171,9 +167,6 @@ def capabilities_for(session: Session, *, hotkey_available: bool = True,
     return dataclasses.replace(
         fallback.CAPABILITIES,
         keycode_table=LINUX_KEYCODES,
-        # The Wayland tiers paste first, with no automatic fall-through to
-        # typing; with no paste mechanism (neither a data-control protocol nor
-        # the Clipboard portal) typing is the only rung for the run (§1.3).
         default_injection_strategy=(
             "type" if whole or not paste_available else "clipboard"),
         injection_rungs=(("type", "paste") if whole
@@ -188,8 +181,6 @@ def capabilities_for(session: Session, *, hotkey_available: bool = True,
         gpu_pack_editions={"faster-whisper": "cublas-linux",
                            "parakeet": "cuda13-linux"},
         recommend_parakeet_on_cpu=True,
-        # Never alongside `hotkey-unavailable`: with no shortcut interface
-        # there is no grant to ask for.
         permission=None if whole or not hotkey_available else PORTAL_PERMISSION,
         autostart_label="Start at login",
         app_identity_placeholder="org.mozilla.firefox",
@@ -214,11 +205,6 @@ def capabilities_for(session: Session, *, hotkey_available: bool = True,
         desktop_file_name=identity.APP_ID,
     )
 
-
-# One class per seam, each holding the shared connection. Behaviour is the
-# fallback's inert version until the ticket for that seam lands; the point of
-# the skeleton is that the wiring — one `Portal`, constructor-injected — is
-# already the shape the real adapters will fill.
 
 class _PortalAdapter:
     def __init__(self, portal: Portal) -> None:
@@ -369,8 +355,6 @@ def create(env: Mapping[str, str] | None = None,
     session = detect_session(environ)
     portal = portal or Portal()
     if session.tier == "whole":
-        # Imported here, not at the top: Xlib is only needed — and an X
-        # server only assumed — on the tier that talks to one.
         from . import x11
 
         gate = x11.InjectionGate()
@@ -385,8 +369,6 @@ def create(env: Mapping[str, str] | None = None,
             single_instance=LinuxSingleInstance(),
             desktop=LinuxDesktop(portal, desktops=session.desktops),
         )
-    # The Wayland tiers probe the compositor and the portals once; the answers
-    # fix the run.
     hotkey_available = portal.has_interface(GLOBAL_SHORTCUTS)
     tracker = None
     if "kde" in session.desktops:

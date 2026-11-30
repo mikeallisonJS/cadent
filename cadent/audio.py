@@ -29,7 +29,7 @@ class Recorder:
         self._chunks: list[np.ndarray] = []
         self._stream: sd.InputStream | None = None
         self._lock = threading.Lock()
-        self.level: float = 0.0  # RMS of the latest chunk, for the overlay animation
+        self.level: float = 0.0
 
     def _callback(self, indata: np.ndarray, frames: int, time_info, status) -> None:
         with self._lock:
@@ -45,7 +45,6 @@ class Recorder:
         except Exception:
             if self.device is None:
                 raise
-            # Configured device gone (unplugged headset): fall back to default.
             self._stream = self._open(None)
         self._stream.start()
 
@@ -92,8 +91,8 @@ class LevelMonitor:
         self._stream: sd.InputStream | None = None
         self._lock = threading.Lock()
         self._device: str | None = None
-        self._wanted = False        # a surface is showing a meter right now
-        self.level: float = 0.0     # RMS of the latest block
+        self._wanted = False
+        self.level: float = 0.0
 
     def _callback(self, indata: np.ndarray, frames: int, time_info, status) -> None:
         with self._lock:
@@ -128,8 +127,6 @@ class LevelMonitor:
             if self._device is None:
                 log.debug("no input device to monitor", exc_info=True)
                 return
-            # Configured device gone (unplugged headset): fall back to
-            # default, the same way Recorder.start does.
             try:
                 self._stream = self._open(None)
             except Exception:

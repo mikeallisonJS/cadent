@@ -33,10 +33,6 @@ EXAMPLE = {
         "Edit this file freely; it is re-read at the start of every dictation. "
         "If it becomes invalid JSON, Cadent warns and ignores it."
     ),
-    # No live sample terms (M4 §5.4): a seeded term biases the speech model
-    # and rewrites transcripts for someone who never asked for it. The prose
-    # above is what teaches the JSON shape; the Vocabulary pane's empty state
-    # teaches by example.
     "terms": [],
 }
 
@@ -81,9 +77,6 @@ def load(path: Path) -> tuple[list[Term], str | None]:
     return terms, warning
 
 
-# faster-whisper spends at most max_length//2 - 1 = 223 tokens of the
-# per-window prompt on hotwords; beyond that it truncates mid-term itself,
-# so we truncate first, on whole terms (ticket 04).
 HOTWORDS_TOKEN_BUDGET = 223
 
 
@@ -107,9 +100,7 @@ def pack_hotwords(terms: list[Term], count_tokens: Callable[[str], int],
 
 @dataclass(frozen=True)
 class _Word:
-    """A whitespace token's letter core, with surrounding punctuation left in
-    place in the text (so rewriting 'kubernetis:' keeps the colon)."""
-    start: int   # core start/end offsets into the original text
+    start: int
     end: int
     core: str
 
@@ -141,7 +132,7 @@ def correct(text: str, terms: list[Term],
     """
     if not terms:
         return text
-    from jellyfish import metaphone  # lazy imports: keep app startup lean
+    from jellyfish import metaphone
     from rapidfuzz import fuzz
 
     prepared = [(t, {normalize(a) for a in t.sounds_like}) for t in terms]
@@ -150,8 +141,6 @@ def correct(text: str, terms: list[Term],
                     default=1))
 
     def match_span(span: str) -> str | None:
-        """None = no gate fired; otherwise the text the span should become
-        (possibly identical, for an exact match that consumes the span)."""
         for t, _aliases in prepared:
             if span == t.term:
                 return span
@@ -173,7 +162,7 @@ def correct(text: str, terms: list[Term],
 
     words = _words(text)
     out: list[str] = []
-    emitted = 0   # offset into text up to which output is already built
+    emitted = 0
     i = 0
     while i < len(words):
         for n in range(min(max_n, len(words) - i), 0, -1):

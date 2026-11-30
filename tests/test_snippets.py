@@ -11,8 +11,6 @@ def write(tmp_path, data):
     return path
 
 
-# ---- normalize -----------------------------------------------------------
-
 def test_normalize_lowercases_and_strips_punctuation():
     assert snippets.normalize("My Email Sig.") == "my email sig"
     assert snippets.normalize("  Hello,   world!  ") == "hello world"
@@ -22,8 +20,6 @@ def test_normalize_lowercases_and_strips_punctuation():
 def test_normalize_handles_unicode_punctuation():
     assert snippets.normalize("don’t — stop") == "dont stop"
 
-
-# ---- load ----------------------------------------------------------------
 
 def test_load_missing_file_is_empty_without_warning(tmp_path):
     loaded, warning = snippets.load(tmp_path / "snippets.json")
@@ -67,8 +63,6 @@ def test_load_non_string_replacement_skipped_with_warning(tmp_path):
     assert warning and "bad" in warning
 
 
-# ---- match ---------------------------------------------------------------
-
 def test_match_is_whole_utterance_and_punctuation_insensitive():
     table = {"my email sig": "Best,\nMike"}
     assert snippets.match(table, "My email sig.") == "Best,\nMike"
@@ -81,13 +75,11 @@ def test_match_rejects_partial_and_containing_utterances():
     assert snippets.match(table, "my email") is None
 
 
-# ---- first-run example ---------------------------------------------------
-
 def test_ensure_example_creates_valid_commented_file(tmp_path):
     path = tmp_path / "snippets.json"
     snippets.ensure_example(path)
     data = json.loads(path.read_text(encoding="utf-8"))
-    assert any(k.startswith("_") for k in data)          # explains itself
+    assert any(k.startswith("_") for k in data)
     loaded, warning = snippets.load(path)
     assert warning is None
 

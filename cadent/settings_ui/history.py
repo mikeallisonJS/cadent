@@ -35,8 +35,6 @@ class HistoryPane(QWidget):
                                   int(t["sp_6"]), int(t["sp_5"]))
         layout.setSpacing(int(t["sp_2"]))
 
-        # A dropdown of plausible choices rather than a spinbox: the spinbox's
-        # auto-repeat was the only continuous writer in the app (§7.3).
         self.retention = QComboBox()
         for days, caption in settings.RETENTION_CHOICES:
             self.retention.addItem(caption, days)
@@ -49,8 +47,6 @@ class HistoryPane(QWidget):
         self.retention.setCurrentIndex(current)
         self.retention.currentIndexChanged.connect(self._on_retention)
 
-        # A quiet line for anything config.json disagrees with us
-        # about in this pane's own fields (§7.4, §7.5).
         self.notice = Notice(t, "", [])
         self.notice.setVisible(False)
         layout.addWidget(self.notice)
@@ -61,8 +57,6 @@ class HistoryPane(QWidget):
                      "starts, and now"),
         ]))
 
-        # Putting the list next to the retention control keeps the setting and
-        # its subject in one place.
         layout.addSpacing(int(t["sp_3"]))
         layout.addWidget(caps("Recent dictations", t))
         self.table = QTableWidget(0, 3)
@@ -88,8 +82,6 @@ class HistoryPane(QWidget):
         self.reload()
 
     def _on_retention(self) -> None:
-        # The app prunes in response to the write (one owner, one prune);
-        # the pane just shows the result.
         self.ctx.set("history_retention_days", self.retention.currentData())
         self.reload()
 

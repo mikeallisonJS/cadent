@@ -25,8 +25,6 @@ from .downloads import Progress
 
 READY, PAUSED, ATTENTION = "ready", "paused", "attention"
 
-# Faults clear when they are fixed. Each maps to the words the status header
-# uses, because a colour-only signal must never be the only signal.
 FAULTS: dict[str, str] = {
     "setup-unfinished": "setup unfinished",
     "model-failed": "speech model failed",
@@ -37,9 +35,6 @@ FAULTS: dict[str, str] = {
     "hotkey-unavailable": "hotkey unavailable on this desktop",
 }
 
-# Offers clear when they are *seen*. Without that split an NVIDIA user who
-# never installs the pack would sit permanently amber, which trains them to
-# ignore the colour.
 OFFERS: dict[str, str] = {
     "gpu-pack": "GPU support pack available",
 }
@@ -58,12 +53,7 @@ class TrayLedger:
     def __init__(self) -> None:
         self._faults: set[str] = set()
         self._offers: set[str] = set()
-        # Work in progress, in the words the header uses. Deliberately outside
-        # both sets: an activity is neither unseen nor wrong, and a colour that
-        # fires on routine work is a colour people learn to ignore (§3.4).
         self._activity: str | None = None
-
-    # ---- raising and clearing ---------------------------------------------
 
     def set_fault(self, kind: str, active: bool = True) -> None:
         if kind not in FAULTS:
@@ -90,8 +80,6 @@ class TrayLedger:
         silence ends.
         """
         self._activity = activity
-
-    # ---- what it adds up to ------------------------------------------------
 
     def state(self, paused: bool) -> str:
         """Precedence: **paused > attention > ready**.
@@ -163,8 +151,6 @@ class Tray:
         self.menu.addAction(self.status_action)
         self.menu.addSeparator()
 
-        # Bold, and first, when setup was cancelled: the way back has to be
-        # more prominent than the thing that is currently disabled (§6.4).
         self.finish_setup_action = QAction("Finish setup…")
         font = QFont(self.finish_setup_action.font())
         font.setBold(True)
@@ -190,14 +176,6 @@ class Tray:
         self.history_action.triggered.connect(on_history)
         self.menu.addAction(self.history_action)
 
-        # Separator-grouped sections keep conditional items from shuffling the
-        # action list: the GPU item appearing must never move Settings and
-        # History under the cursor. Folding it in with them would be cheaper
-        # now that it is alone in here (#110) — and would give that guarantee
-        # up, so the section stays and the separator becomes as conditional as
-        # the item it groups. Where no pack exists at all (M5 §7: Metal ships
-        # in the build), the whole section stays out of the menu — the
-        # actions still exist so callers hold one shape everywhere.
         self._gpu_pack_available = \
             platform.current().capabilities.gpu_pack_available
         self._click_toggles_pause = \
@@ -206,9 +184,6 @@ class Tray:
             if self._gpu_pack_available else QAction()
         self.gpu_separator.setVisible(False)
         self.gpu_action = QAction("Download GPU support pack")
-        # The row where the engine's edition is withheld for want of a newer
-        # NVIDIA driver (Parakeet needs R580+): nothing to click, one thing
-        # to do, so it is a disabled line rather than an action.
         self.gpu_driver_action = QAction()
         self.gpu_driver_action.setEnabled(False)
         self.gpu_driver_action.setVisible(False)
@@ -225,13 +200,10 @@ class Tray:
 
         self.icon.setContextMenu(self.menu)
         self.menu.aboutToShow.connect(self._on_menu_about_to_show)
-        # `activated` was never connected: left-clicking the icon was inert.
         self.icon.activated.connect(self._on_activated)
         if on_message_clicked is not None:
             self.icon.messageClicked.connect(self._on_message_clicked_slot)
         self.refresh()
-
-    # ---- state -------------------------------------------------------------
 
     def set_cleanup(self, on: bool) -> None:
         self._cleanup = on
@@ -267,7 +239,7 @@ class Tray:
         """Offer the pack, disclosing the size of the edition this engine
         would fetch."""
         if not self._gpu_pack_available:
-            return      # nothing to download here; never amber for it either
+            return
         self.gpu_action.setText(
             f"Download GPU support pack ({size})" if size
             else "Download GPU support pack")
@@ -288,12 +260,6 @@ class Tray:
         self._show_gpu_offer(False)
 
     def _show_gpu_offer(self, shown: bool) -> None:
-        """The item and the separator grouping it move together.
-
-        Nothing else lives in that section since #110, so a visible separator
-        with a hidden item is a double rule above Quit. Callers get one lever
-        rather than two they have to remember to pull in step.
-        """
         self.gpu_separator.setVisible(shown)
         self.gpu_action.setVisible(shown)
         if shown:
@@ -308,8 +274,6 @@ class Tray:
 
         unfinished = self.ledger.setup_unfinished
         self.finish_setup_action.setVisible(unfinished)
-        # Dictation toggles are disabled while setup is unfinished: there is
-        # nothing for them to turn on yet.
         self.cleanup_action.setEnabled(not unfinished)
         self.pause_action.setEnabled(not unfinished)
 
@@ -322,36 +286,18 @@ class Tray:
         if state == ATTENTION:
             return (f"Cadent ({mode}) — "
                     + "; ".join(self.ledger.concerns()))
-        # Only ever displaces the ready tail: a fault and a pause are both more
-        # urgent than a download, and the header still names all of them.
         if self.ledger.activity:
             return f"Cadent ({mode}) — {self.ledger.activity}"
         return f"Cadent ({mode}) — hold the hotkey to dictate"
-
-    # ---- interaction -------------------------------------------------------
 
     def _on_menu_about_to_show(self) -> None:
         self.ledger.menu_opened()
         self.refresh()
 
     def _on_activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
-        """Left-click flips pause — the most reversible state change costs one
-        click. **Double-click is the same action, not two**, so only Trigger
-        is handled. Only where the fact table says the click is spare: on
-        darwin the OS spends it opening the menu (#160).
-
-        Confirmed by the icon and tooltip alone, no toast: a tray click happens
-        with your eye already on the icon, so the colour change lands exactly
-        where you are looking. The accidental-click failure — pausing without
-        noticing, then finding the hotkey does nothing — is caught downstream
-        by the Paused pill.
-        """
         if reason != QSystemTrayIcon.ActivationReason.Trigger:
             return
         if not self._click_toggles_pause:
-            # Where the OS opens the menu on this same click (darwin), Qt
-            # still emits Trigger — pausing here would flip state on every
-            # look at the menu (#160).
             return
         if self.ledger.setup_unfinished:
             return
@@ -360,8 +306,6 @@ class Tray:
     def _on_message_clicked_slot(self) -> None:
         if self._on_message_clicked is not None:
             self._on_message_clicked()
-
-    # ---- passthrough -------------------------------------------------------
 
     def show(self) -> None:
         self.icon.show()

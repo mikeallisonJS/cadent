@@ -33,7 +33,7 @@ log = logging.getLogger(__name__)
 SYNC_TIMEOUT = 2.0
 MAX_FDS = 8
 
-Handler = Callable[[int, bytes], None]      # (opcode, payload)
+Handler = Callable[[int, bytes], None]
 
 
 class Connection:
@@ -51,8 +51,6 @@ class Connection:
         self._registry = self.new_id()
         self.on(wayland.DISPLAY, self._display_event)
         self.on(self._registry, self._registry_event)
-
-    # ---- ids and requests -----------------------------------------------
 
     def new_id(self) -> int:
         with self._id_lock:
@@ -82,8 +80,6 @@ class Connection:
             return self._fds.popleft()
         except IndexError:
             return None
-
-    # ---- the registry ---------------------------------------------------
 
     def hello(self) -> None:
         self.send(wayland.DISPLAY, wayland.DISPLAY_GET_REGISTRY, self._registry)
@@ -120,8 +116,6 @@ class Connection:
         self._pending.pop(callback, None)
         self.forget(callback)
         return finished
-
-    # ---- the reader -----------------------------------------------------
 
     def start(self) -> None:
         threading.Thread(target=self._read_forever, name="cadent-wayland-io",

@@ -7,10 +7,6 @@ import sys
 
 
 def _enable_cuda_support_pack() -> None:
-    """GPU-when-present (M3 packaging research, #40): make every installed
-    support-pack edition findable before anything can touch CUDA — a PATH
-    prepend on Windows, an RTLD_LOCAL preload on Linux (ADR 0010). If a pack
-    is absent, the stt.py probe falls back to CPU as usual."""
     from . import gpu_pack
 
     gpu_pack.activate_installed()

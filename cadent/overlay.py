@@ -66,12 +66,6 @@ from .theme.tokens import tokens
 
 
 class _Glyph(QWidget):
-    """Mode and failure glyphs, drawn by the same hand as the mark (§2).
-
-    They only ever sit on `hud_surface`, which is dark in **both** themes, so
-    the both-taskbar-polarity constraint the tray lives under does not apply.
-    """
-
     def __init__(self, t: dict, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._t = t
@@ -91,10 +85,10 @@ class _Glyph(QWidget):
             self.kind = kind
             self.update()
 
-    def paintEvent(self, _event) -> None:  # noqa: N802 (Qt naming)
+    def paintEvent(self, _event) -> None:  # noqa: N802
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        unit = self.width() / 24          # the mark's 24-unit master grid
+        unit = self.width() / 24
         colour = QColor(self._t["hud_danger"] if self.kind == pill.WARNING
                         else self._t["hud_text"])
         if self.kind == pill.WARNING:
@@ -104,12 +98,6 @@ class _Glyph(QWidget):
         p.end()
 
     def _mic(self, p: QPainter, u: float, colour: QColor, cleanup: bool) -> None:
-        # The tray mark's cradle, at the same 0.84 of the master grid it uses
-        # there, on the box centre — in *both* variants. Cleanup used to shift
-        # the mic left to make room for the flow lines; now the lines have a
-        # zone of their own at 18.6-23.4 and the mic never moves or resizes.
-        # A glyph that changed size when cleanup toggled would read as a
-        # rendering fault, not as information.
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(colour)
         p.drawRoundedRect(QRectF(9.48 * u, 4.02 * u, 5.04 * u, 8.82 * u),
@@ -126,10 +114,6 @@ class _Glyph(QWidget):
         p.drawRoundedRect(QRectF(8.22 * u, 18.38 * u, 7.56 * u, 1.85 * u),
                           0.92 * u, 0.92 * u)
         if cleanup:
-            # Three lines flowing out of the mic — the same taper the tray's
-            # Ready mark carries. A subtle mark is no mark at 18px: the
-            # placeholder's diagonal cut through the capsule was invisible, so
-            # the cleanup variant differs in silhouette.
             for width, y in ((4.8, 7.5), (3.6, 12), (2.4, 16.5)):
                 p.drawRoundedRect(
                     QRectF(18.6 * u, y * u, width * u, 2 * u), u, u)
@@ -157,10 +141,6 @@ class Meter(QWidget):
     continuous act.
     """
 
-    # A fixed spectrum-ish profile, so the bars have shape instead of all
-    # moving as one block. We have overall RMS, not an FFT — the profile plus
-    # a slow phase rotation is what makes it read as a voice rather than a
-    # single bar wearing stripes.
     _PROFILE = (0.45, 0.62, 0.80, 0.95, 1.00, 0.92, 0.78, 0.70, 0.82, 0.95,
                 0.86, 0.68, 0.52, 0.40)
 
@@ -202,8 +182,6 @@ class Meter(QWidget):
         self._silent_since = None
         self._phase = 0.0
 
-    # ---- animation --------------------------------------------------------
-
     def tick(self) -> None:
         """One frame. Fast attack, slow decay: without decay the bars flicker
         at 30 fps; with it the meter looks alive between syllables."""
@@ -224,7 +202,6 @@ class Meter(QWidget):
         elif self.mode == pill.INDETERMINATE:
             n = len(self._bars)
             for i in range(n):
-                # A travelling bump across the same bars, same geometry.
                 offset = (i / n - self._phase) % 1.0
                 self._bars[i] = max(0.0, math.cos(offset * math.pi * 2)) ** 3
         self.update()
@@ -233,9 +210,6 @@ class Meter(QWidget):
         return [self._PROFILE[i % len(self._PROFILE)] for i in range(n)]
 
     def _track_silence(self, level: float, now: float) -> None:
-        """If the level holds at the floor while recording, the bars go muted —
-        free diagnosis for the most common real failure, a wrong input device,
-        which the old single-bar meter hid entirely."""
         if level > 0.02:
             self._silent_since = None
         elif self._silent_since is None:
@@ -247,8 +221,6 @@ class Meter(QWidget):
             return False
         held_ms = (time.monotonic() - self._silent_since) * 1000
         return held_ms >= float(self._t["meter_silence_ms"])
-
-    # ---- painting ---------------------------------------------------------
 
     def paintEvent(self, _event) -> None:  # noqa: N802
         t = self._t
@@ -268,8 +240,6 @@ class Meter(QWidget):
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(brush)
         for i, value in enumerate(self._bars):
-            # A visible floor: bars never fully collapse, because a meter at
-            # literal zero is indistinguishable from a frozen one.
             h = max(floor, value * span)
             p.drawRoundedRect(
                 QRectF(i * (bw + gap), centre_y - h / 2, bw, h), radius, radius)
@@ -277,15 +247,6 @@ class Meter(QWidget):
 
 
 class _PillFrame(QFrame):
-    """The pill's chrome.
-
-    The border and radius come from the shared stylesheet; the *surface* is
-    painted here because `hud_alpha` (248/250 of 255) has nowhere to live in
-    a QSS `background:` colour. Near-opaque, not today's 230: the pill sits
-    over white pages, video and code, and legibility beats translucency —
-    there is no subpixel crispness left to trade away.
-    """
-
     def __init__(self, parent: QWidget, alpha: int) -> None:
         super().__init__(parent)
         self.alpha = alpha
@@ -322,18 +283,9 @@ class Overlay(QWidget):
         self._t = theme_tokens or tokens("dark")
         self._config = config or Config()
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-        # PRD §5.7's click-through property, preserved at all times: there is
-        # never a dead zone that eats clicks or a stray drag that relocates the
-        # overlay. Moving it is a deliberate mode in Settings instead (§4.6).
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
-        # macOS hides Qt.Tool windows whenever the application is inactive —
-        # and this app is always inactive while dictating (the target app owns
-        # focus). Ignored on every other platform, so no gate (#158).
         self.setAttribute(Qt.WidgetAttribute.WA_MacAlwaysShowToolWindow)
-        # A tool window with no focus and no interaction: marked as such rather
-        # than announced (§8.4). Normal operation is covered by toasts, which
-        # Windows announces itself.
         self.setAccessibleName("")
 
         self.level_source: Callable[[], float] | None = None
@@ -354,8 +306,6 @@ class Overlay(QWidget):
         self._fade: QPropertyAnimation | None = None
         self._width_anim: QVariantAnimation | None = None
 
-    # ---- construction ------------------------------------------------------
-
     def _build(self) -> None:
         margin = int(self._t["pill_shadow_margin"])
         outer = QHBoxLayout(self)
@@ -363,9 +313,6 @@ class Overlay(QWidget):
 
         self.pill = _PillFrame(self, self._pill_alpha())
         self.pill.setObjectName("overlayPill")
-        # Applied here as well as app-wide, so the chrome survives the
-        # stylesheet being dropped under a Windows contrast theme — the pill
-        # opts out of High Contrast (§4.6).
         self.pill.setStyleSheet(qss.render_pill(self._t))
         outer.addWidget(self.pill)
 
@@ -393,8 +340,6 @@ class Overlay(QWidget):
 
     def _apply_shadow(self) -> None:
         t = self._t
-        # The token is CSS-shaped so the same string can serve QSS; QColor
-        # can't parse rgba() with a 0..1 alpha, so unpack it here.
         spec = str(t["hud_shadow"])
         r, g, b, a = (x.strip() for x in spec[5:-1].split(","))
         colour = QColor(int(r), int(g), int(b), round(float(a) * 255))
@@ -417,8 +362,6 @@ class Overlay(QWidget):
         self._meter.set_tokens(t)
         self._apply_shadow()
         self.update()
-
-    # ---- lifecycle ---------------------------------------------------------
 
     def realize(self) -> None:
         """Create and position the native window at startup, held hidden.
@@ -443,8 +386,6 @@ class Overlay(QWidget):
 
     def set_show_activity(self, show: bool) -> None:
         self._policy.show_activity = show
-
-    # ---- the seven states --------------------------------------------------
 
     def show_recording(self) -> None:
         self._go(pill.RECORDING)
@@ -471,7 +412,6 @@ class Overlay(QWidget):
         target, delay = self._policy.request(state, cleanup=self._cleanup,
                                             detail=detail)
         if delay:
-            # The floor defers the exit rather than cancelling it.
             QTimer.singleShot(delay, self.hide_overlay)
             return
         self._hide_timer.stop()
@@ -511,11 +451,6 @@ class Overlay(QWidget):
         self.pill.adjustSize()
 
     def _fitted(self, target: pill.PillFrame) -> str:
-        """Elide rather than grow past `pill_max_w`.
-
-        The cap is load-bearing, not cosmetic: if a failure label doesn't fit,
-        the copy is wrong, not the pill.
-        """
         if not target.label:
             return ""
         t = self._t
@@ -528,16 +463,7 @@ class Overlay(QWidget):
         return metrics.elidedText(target.label, Qt.TextElideMode.ElideRight,
                                   max(room, 40))
 
-    # ---- geometry ----------------------------------------------------------
-
     def _target_width(self) -> int:
-        """Fixed height, content-sized width, clamped to min/max.
-
-        `pill_max_w` is load-bearing: "Speech model still loading" — the
-        longest label anyone has proposed — measures ~215px with its glyph,
-        and 280 leaves headroom for one more word and nothing else. If a
-        failure label doesn't fit, the copy is wrong, not the pill.
-        """
         hint = self.pill.sizeHint().width()
         return int(max(int(self._t["pill_min_w"]),
                        min(int(self._t["pill_max_w"]), hint)))
@@ -557,31 +483,17 @@ class Overlay(QWidget):
             centre_y = (available.bottom() - int(self._t["pill_margin_bottom"])
                         - height / 2)
 
-        # Pin the frame's width rather than letting the layout negotiate it:
-        # a sizeHint the layout rounds up by 2px would push a right-anchored
-        # pill past the clamp and off the screen edge.
         self.pill.setFixedWidth(width)
 
-        # Grow symmetrically about the anchor, then clamp so a pill dragged
-        # near an edge can't grow off-screen.
         left = round(centre_x - width / 2)
         top = round(centre_y - height / 2)
         left = max(available.left(), min(left, available.right() - width + 1))
         top = max(available.top(), min(top, available.bottom() - height + 1))
 
-        # The translucent top-level exceeds the frame by the shadow margin on
-        # every side, so _place must offset by it — otherwise the pill floats
-        # 28px above its bottom margin.
         self.setGeometry(QRect(left - margin, top - margin,
                                width + 2 * margin, height + 2 * margin))
 
     def _target_screen(self):
-        """The screen holding the window being dictated into.
-
-        `self.screen()` on a never-shown widget is the *primary* screen, which
-        is the live multi-monitor bug. Falls back to the cursor's screen, then
-        primary.
-        """
         rect = self._foreground_window_rect()
         if rect is not None:
             found = QGuiApplication.screenAt(rect.center())
@@ -591,20 +503,13 @@ class Overlay(QWidget):
         return found or QGuiApplication.primaryScreen()
 
     def _foreground_window_rect(self) -> QRect | None:
-        """The focused window's rect, or None when nothing is focused (or the
-        platform has no probe yet)."""
         rect = self._platform.focused_app.window_rect()
         if rect is None:
             return None
         left, top, right, bottom = rect
         return QRect(QPoint(left, top), QPoint(right, bottom))
 
-    # ---- motion ------------------------------------------------------------
-
     def _animated(self) -> bool:
-        """When Windows animations are off, fades and tweens are skipped and
-        states snap — but the meter keeps animating: it is information, not
-        decoration, and stopping it removes the only proof the mic is live."""
         return self._platform.desktop.animations_enabled()
 
     def _animate_opacity(self, to: float, duration_ms: int) -> None:
@@ -618,7 +523,6 @@ class Overlay(QWidget):
         self._fade.start()
 
     def _tween_width(self, start: int, end: int) -> None:
-        """A failure label must not snap the pill wider under your eye."""
         if start == end or not self._animated():
             return
         if self._width_anim is not None:
@@ -641,8 +545,6 @@ class Overlay(QWidget):
         self._width_anim.start()
 
     def _fade_out(self) -> None:
-        """All exits fade, including the silent success exit — an instant
-        disappearance reads as a glitch, a fade reads as completion."""
         self._frame_timer.stop()
         self._meter.reset()
         if not self.isVisible():

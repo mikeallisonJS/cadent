@@ -57,8 +57,6 @@ def test_a_capture_hears_every_key_and_the_chord_stays_quiet(ptt, fake_platform)
     settle(ptt)
     assert heard == [(CTRL_L, True), (WIN_L, True), (WIN_L, False), (CTRL_L, False)]
     assert ptt.started == []
-    # The Win key went down while we listened: the Start menu is masked the
-    # way the chord masks it, or recording Ctrl+Win would open Start.
     assert fake_platform.keyboard.mask_keys == 1
 
 

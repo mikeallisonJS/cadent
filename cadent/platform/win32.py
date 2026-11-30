@@ -25,14 +25,12 @@ from .keycodes import WIN32_KEYCODES
 
 log = logging.getLogger(__name__)
 
-# ---- SendInput plumbing (formerly cadent/winput.py) ----------------------
-
 INPUT_KEYBOARD = 1
 KEYEVENTF_KEYUP = 0x0002
 KEYEVENTF_UNICODE = 0x0004
-VK_MASK = 0xFF  # unassigned VK: breaks the Win-down→Win-up sequence, nothing else
+VK_MASK = 0xFF
 
-MODIFIER_VKS = (0x10, 0x11, 0x12, 0x5B, 0x5C)  # shift, ctrl, alt, lwin, rwin
+MODIFIER_VKS = (0x10, 0x11, 0x12, 0x5B, 0x5C)
 
 _ULONG_PTR = ctypes.POINTER(ctypes.c_ulong)
 
@@ -55,8 +53,6 @@ class HARDWAREINPUT(ctypes.Structure):
 
 
 class INPUT(ctypes.Structure):
-    # The union MUST carry all three arms: SendInput validates cbSize against
-    # the full struct (40 bytes on x64) and rejects every call otherwise.
     class _U(ctypes.Union):
         _fields_ = [("ki", KEYBDINPUT), ("mi", MOUSEINPUT), ("hi", HARDWAREINPUT)]
     _anonymous_ = ("u",)
@@ -64,7 +60,6 @@ class INPUT(ctypes.Structure):
 
 
 def _send(events: list[tuple[int, int, int]]) -> int:
-    """events: (wVk, wScan, dwFlags) triples. Returns the number accepted."""
     inputs = []
     for wvk, wscan, flags in events:
         inp = INPUT(type=INPUT_KEYBOARD)
@@ -101,8 +96,6 @@ class Win32Keyboard:
                    for vk in MODIFIER_VKS)
 
 
-# ---- clipboard (formerly inject.py's privates) -------------------------------
-
 CF_UNICODETEXT = 13
 _EXCLUDE_FORMAT_NAME = "ExcludeClipboardContentFromMonitorProcessing"
 
@@ -120,8 +113,6 @@ def _open_clipboard_retrying(attempts: int = 10, delay_s: float = 0.05) -> None:
 class Win32Clipboard:
     def get_text(self) -> str | None:
         user32, kernel32 = ctypes.windll.user32, ctypes.windll.kernel32
-        # Without this, ctypes truncates the 64-bit HANDLE to c_int and GlobalLock
-        # dereferences garbage (access violation seen live on x64).
         user32.GetClipboardData.restype = ctypes.c_void_p
         _open_clipboard_retrying()
         try:
@@ -174,13 +165,11 @@ class Win32Clipboard:
         return ctypes.windll.user32.GetClipboardSequenceNumber()
 
 
-# ---- focused app (formerly inject.py + overlay.py probes) --------------------
-
 class Win32FocusedApp:
     def name(self) -> str:
         """Executable name of the foreground window's process."""
         try:
-            import psutil  # optional; degrade gracefully if absent
+            import psutil
 
             hwnd = ctypes.windll.user32.GetForegroundWindow()
             pid = wintypes.DWORD()
@@ -207,7 +196,7 @@ class Win32FocusedApp:
         success. Never block injection on a failed pre-flight."""
         try:
             if ctypes.windll.shell32.IsUserAnAdmin():
-                return None  # we're elevated too; UIPI won't block us
+                return None
 
             user32, kernel32, advapi32 = (ctypes.windll.user32, ctypes.windll.kernel32,
                                           ctypes.windll.advapi32)
@@ -227,7 +216,7 @@ class Win32FocusedApp:
                 TOKEN_QUERY = 0x0008
                 token = wintypes.HANDLE()
                 if not advapi32.OpenProcessToken(handle, TOKEN_QUERY, ctypes.byref(token)):
-                    return blocked  # can see the process but not its token: elevated
+                    return blocked
                 try:
                     TokenElevation = 20
                     elevation = wintypes.DWORD()
@@ -244,16 +233,14 @@ class Win32FocusedApp:
             return None
 
     def permission_granted(self) -> bool:
-        return True     # no permission on Windows
+        return True
 
     def running_apps(self) -> list[tuple[str, str]]:
-        return []       # `app_picker` is False: the pane lists process names
+        return []
 
     def display_name(self, identity: str) -> str | None:
-        return None     # executable names *are* the display names here
+        return None
 
-
-# ---- hotkey tap (formerly hotkey.py's pynput wiring) --------------------------
 
 _WM_KEYDOWN = 0x0100
 _WM_SYSKEYDOWN = 0x0104
@@ -275,7 +262,7 @@ class Win32HotkeyTap:
         def win32_event_filter(msg: int, data) -> bool:
             on_event(data.vkCode, msg in (_WM_KEYDOWN, _WM_SYSKEYDOWN),
                      bool(data.flags & _LLKHF_INJECTED))
-            return True  # pass every event through; never suppress
+            return True
 
         self._listener = keyboard.Listener(win32_event_filter=win32_event_filter)
         self._listener.start()
@@ -288,8 +275,6 @@ class Win32HotkeyTap:
     def bindings(self) -> dict[str, str]:
         return {}
 
-
-# ---- hardware probes (formerly hardware.py + gpu_pack.py) --------------------
 
 class Win32Hardware:
     def cuda_total_memory(self) -> float | None:
@@ -325,8 +310,7 @@ class Win32Hardware:
             create.restype = ctypes.c_long
             create.argtypes = (ctypes.c_void_p, ctypes.c_uint,
                                ctypes.c_void_p, ctypes.c_void_p)
-            # 0xb000 is D3D_FEATURE_LEVEL_11_0, the floor DirectML needs.
-            return create(None, 0xb000, None, None) in (0, 1)   # S_OK | S_FALSE
+            return create(None, 0xb000, None, None) in (0, 1)
         except Exception:
             log.debug("Direct3D 12 probe failed", exc_info=True)
             return False
@@ -355,8 +339,6 @@ class Win32Hardware:
     def metal_gpu_present(self) -> bool:
         return False
 
-
-# ---- autostart (formerly cadent/autostart.py) -----------------------------
 
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 VALUE_NAME = "Cadent"
@@ -402,8 +384,6 @@ class Win32Autostart:
             return False
 
 
-# ---- single instance (formerly app.py's named mutex) --------------------------
-
 _MUTEX_NAME = "Local\\Cadent-single-instance"
 
 
@@ -418,19 +398,6 @@ class Win32SingleInstance:
         pass
 
 
-# ---- desktop environment ------------------------------------------------------
-
-# The tray-ink watcher's Win32 surface, declared once at import.
-#
-# ctypes defaults every foreign return to `c_int`, and a `HANDLE` is
-# pointer-sized: taking `CreateEventW`'s result unprototyped truncates it on
-# 64-bit Windows. That is the same LP64-vs-LLP64 trap as #129, one layer down,
-# and it fails silently — handle values are usually small enough to survive the
-# cut, right up until one isn't.
-#
-# Loaded privately rather than through the cached `ctypes.windll`, so setting
-# these prototypes cannot reach any other user of kernel32 in the process
-# (`ctypes.WinDLL("d3d12.dll")` above does the same for the same reason).
 _kernel32 = ctypes.WinDLL("kernel32")
 _advapi32 = ctypes.WinDLL("advapi32")
 
@@ -457,9 +424,6 @@ class Win32Desktop:
     def register_identity(self) -> None:
         pass
 
-    # The taskbar's colour mode. `AppsUseLightTheme` sits beside it and is the
-    # one Qt reports through colorScheme(); the two disagree often enough that
-    # reading the wrong one puts a black icon on a black taskbar.
     _PERSONALIZE = (r"SOFTWARE\Microsoft\Windows\CurrentVersion\Themes"
                     r"\Personalize")
 
@@ -471,12 +435,12 @@ class Win32Desktop:
         try:
             import os
 
-            os.startfile(str(path))     # noqa: S606 - the user asked for it
+            os.startfile(str(path))
         except Exception:
             pass
 
     def request_permission(self) -> None:
-        pass    # no permission, nowhere to link
+        pass
 
     def text_scale_factor(self) -> float:
         """Windows' accessibility **Text size** setting (100-225%) as a
@@ -527,12 +491,8 @@ class Win32Desktop:
         """Black on a light taskbar, white on a dark one — and whatever the
         contrast theme draws text with when one is on."""
         if self.high_contrast():
-            # A contrast theme paints the taskbar from its own palette, so
-            # neither black nor white is safe. COLOR_WINDOWTEXT is what that
-            # theme writes text in, and the tray sits among text.
             try:
                 COLOR_WINDOWTEXT = 8
-                # COLORREF is 0x00BBGGRR — the red channel is the low byte.
                 bgr = int(ctypes.windll.user32.GetSysColor(COLOR_WINDOWTEXT))
                 r, g, b = bgr & 0xFF, (bgr >> 8) & 0xFF, (bgr >> 16) & 0xFF
                 return f"#{r:02x}{g:02x}{b:02x}"
@@ -544,8 +504,6 @@ class Win32Desktop:
                 light = int(winreg.QueryValueEx(
                     handle, "SystemUsesLightTheme")[0])
         except Exception:
-            # Absent on a fresh Windows 11, whose taskbar is dark. Guessing
-            # light here would paint black on black.
             light = 0
         return "#000000" if light else "#ffffff"
 
@@ -556,9 +514,6 @@ class Win32Desktop:
         message route needs a window and a Qt event loop, and this package
         stays Qt-free (ADR 0005). The callback lands on this thread, exactly
         as `HotkeyTap.start`'s does."""
-        # `is_alive`, not `is not None`: a worker that exited early — no
-        # Personalize key, a refused registration — must not wedge the door
-        # shut against every later attempt to start one.
         if self._ink_thread is not None and self._ink_thread.is_alive():
             return
         stop = _kernel32.CreateEventW(None, True, False, None)
@@ -567,9 +522,6 @@ class Win32Desktop:
                       "the taskbar", ctypes.windll.kernel32.GetLastError())
             return
         self._ink_stop = stop
-        # The handle is passed in as well as stored: `stop_watching_tray_ink`
-        # clears the attribute while the worker is still running, and the
-        # worker must not be reading it at that moment.
         self._ink_thread = threading.Thread(
             target=self._watch_ink, args=(on_change, stop), daemon=True,
             name="cadent-tray-ink")
@@ -591,16 +543,11 @@ class Win32Desktop:
                 log.debug("CreateEventW failed (%s)",
                           ctypes.windll.kernel32.GetLastError())
                 return
-            # Both handles are locals for the life of the wait. The stop event
-            # shares it so a quit never blocks on a theme change that may not
-            # come for hours.
             handles = (wintypes.HANDLE * 2)(wintypes.HANDLE(event),
                                             wintypes.HANDLE(stop))
             try:
                 while True:
                     _kernel32.ResetEvent(event)
-                    # Re-armed every pass: one registration yields one
-                    # notification and then forgets us.
                     status = _advapi32.RegNotifyChangeKeyValue(
                         wintypes.HKEY(int(key)), False,
                         REG_NOTIFY_CHANGE_LAST_SET, wintypes.HANDLE(event),
@@ -610,7 +557,7 @@ class Win32Desktop:
                         return
                     if _kernel32.WaitForMultipleObjects(
                             2, handles, False, INFINITE) != WAIT_OBJECT_0:
-                        return          # stop signalled, or the wait failed
+                        return
                     on_change()
             except Exception:
                 log.debug("tray ink watch ended", exc_info=True)
@@ -626,18 +573,11 @@ class Win32Desktop:
         if thread is not None:
             thread.join(timeout=1.0)
             if thread.is_alive():
-                # The worker still holds this handle in its wait array, and
-                # Windows recycles handle values — closing it now could leave
-                # that wait pointing at somebody else's object. One leaked
-                # event on a shutdown that already went wrong is the cheaper
-                # mistake.
                 log.debug("tray ink watcher did not stop; leaving its stop "
                           "event open")
                 return
         _kernel32.CloseHandle(stop)
 
-
-# ---- the assembled platform ---------------------------------------------------
 
 CAPABILITIES = Capabilities(
     keycode_table=WIN32_KEYCODES,
@@ -658,14 +598,9 @@ CAPABILITIES = Capabilities(
     app_picker=False,
     mic_permission_hint=None,
     tray_click_toggles_pause=True,
-    # "option" too: hand-edited configs cross OSes with their users, and a
-    # Mac-authored "<option>" must read as the key it lands on here.
     modifier_captions={"ctrl": "Ctrl", "shift": "Shift", "alt": "Alt",
                        "option": "Alt", "win": "Win", "cmd": "Win"},
     tray_icon_painted_by_os=False,
-    # Windows has two theme settings and Qt's colorScheme reports the *app*
-    # one, so a user running a dark taskbar with light apps who picks System
-    # correctly gets a light Cadent. Without this line that reads as a bug.
     theme_subtitle="Follows your Windows app colour mode",
     high_contrast_reason=("Windows is using a contrast theme, so Cadent is "
                           "following your system colours"),

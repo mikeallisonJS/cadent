@@ -12,7 +12,7 @@ from conftest import make_platform
 from cadent import gpu_pack, hardware, stt
 from cadent import platform as platform_pkg
 
-pytest.importorskip("jeepney")  # the linux package imports it; Linux-only dependency
+pytest.importorskip("jeepney")
 
 from cadent.platform import linux  # noqa: E402
 from cadent.platform.linux.hardware import ProcHardware  # noqa: E402
@@ -36,8 +36,6 @@ def linux_column(monkeypatch):
     monkeypatch.setattr(platform_pkg, "_current",
                         dataclasses.replace(plat, capabilities=caps))
 
-
-# ---- the two editions ------------------------------------------------------
 
 def test_each_engine_discloses_its_own_edition_and_size():
     assert gpu_pack.edition_for("faster-whisper") is WHISPER
@@ -85,8 +83,6 @@ def test_wizard_page_follows_the_suggested_engine_and_driver():
     assert not page(True, 8.0, False, "parakeet", cuda_driver=R570)
     assert page(True, 8.0, False, "faster-whisper", cuda_driver=R570)
 
-
-# ---- install and activation ------------------------------------------------
 
 def fake_fetch(project, version, tags, dest):
     with zipfile.ZipFile(dest, "w") as zf:
@@ -143,8 +139,6 @@ def test_failed_install_leaves_no_partial_pack(tmp_path):
     assert list(tmp_path.iterdir()) == []
 
 
-# ---- the rung -------------------------------------------------------------
-
 def test_auto_reaches_for_cuda_then_cpu_on_linux():
     runtimes = ("auto", "cuda", "cpu")
     assert stt._provider_ladder("auto", runtimes) == (
@@ -157,8 +151,6 @@ def test_windows_auto_still_leads_with_directml():
     assert stt._provider_ladder("auto", runtimes) == (
         "DmlExecutionProvider", "CPUExecutionProvider")
 
-
-# ---- the probe -------------------------------------------------------------
 
 def test_driver_version_reads_cu_driver_get_version(monkeypatch):
     class Lib:
@@ -188,13 +180,11 @@ def test_processor_name_comes_from_proc_cpuinfo(tmp_path):
 
 
 def test_linux_capabilities_offer_both_editions_and_no_gpu_only_engine():
-    assert linux.ProcHardware  # the adapter the platform assembles
+    assert linux.ProcHardware
     src = pathlib.Path(linux.__file__).read_text()
     assert "gpu_only_engines=frozenset()" in src
     assert '"parakeet": "cuda13-linux"' in src
 
-
-# ---- the Recommended chip --------------------------------------------------
 
 def suggest(vram=None, ram=16.0, cores=8, driver=None, cpu=True):
     return hardware.suggest_model(vram_gb=vram, ram_gb=ram, physical_cores=cores,

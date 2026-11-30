@@ -19,8 +19,6 @@ from string import Template
 
 from .pixmaps import PixmapSet
 
-# `${name}` everywhere rather than `$name`: `$r_field` immediately followed by
-# `px` would be read as one identifier.
 _APP = """
 /* ---- windows and text ------------------------------------------------- */
 QWidget#Root, QDialog#Root { background: ${bg}; }
@@ -239,12 +237,6 @@ QPushButton#Accent[kbdFocus="true"] {
 
 """
 
-# The pill's chrome, kept separate for one reason: it is applied **twice**.
-# Once as part of the app-wide sheet, so the HUD token is literally one rule
-# and the pill can never drift from the token set; and once as a widget-level
-# sheet on the pill itself, because §4.6 has the pill opt out of High Contrast
-# — and under a contrast theme there is no app-wide sheet left to render it.
-# A widget-level sheet survives that, and applying both is idempotent.
 PILL = """
 QFrame#overlayPill { background: ${hud_surface};
     border: 1px solid ${hud_border}; border-radius: ${pill_r}px; }

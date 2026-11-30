@@ -26,20 +26,13 @@ from .desktop_files import DesktopIndex
 
 log = logging.getLogger(__name__)
 
-# Keysyms a typed character or chord may need (keysymdef.h).
 KEYSYM_RETURN, KEYSYM_TAB, KEYSYM_SHIFT_L = 0xFF0D, 0xFF09, 0xFFE1
 UNICODE_KEYSYM_BASE = 0x01000000
 
-# Held-modifier bits in a pointer query's mask: Shift, Control, Alt (Mod1) and
-# Super (Mod4). Lock and NumLock are state, not a held key, and stay out.
 HELD_MODIFIER_MASK = (Xlib.X.ShiftMask | Xlib.X.ControlMask
                       | Xlib.X.Mod1Mask | Xlib.X.Mod4Mask)
 
-# How long a client gets to notice a remapped scratch keycode before the key is
-# pressed, and to read the keypress before the mapping is put back.
 REMAP_SETTLE_S = 0.03
-# XRecord delivers our own fake events a beat after the request returns; the
-# gate outlives the send by this much so they are still seen as ours.
 GATE_TAIL_S = 0.08
 
 
@@ -75,9 +68,6 @@ class InjectionGate:
 
 
 class _Connection:
-    """A lazily opened display that is dropped on error and reopened on the
-    next use, so a restarted X server heals instead of wedging the adapter."""
-
     def __init__(self) -> None:
         self.lock = threading.RLock()
         self._display: Xlib.display.Display | None = None
@@ -98,10 +88,6 @@ class _Connection:
 
 
 class _ErrorTrap:
-    """Collects the asynchronous X errors a batch of requests produced, so a
-    rejected XTEST request raises at the call site instead of vanishing into
-    python-xlib's default handler."""
-
     def __init__(self, display: Xlib.display.Display) -> None:
         self._display = display
         self.errors: list[Xlib.error.XError] = []
@@ -124,11 +110,8 @@ def keysym_for(char: str) -> int:
         return KEYSYM_TAB
     code = ord(char)
     if 0x20 <= code <= 0x7E or 0xA0 <= code <= 0xFF:
-        return code             # Latin-1 keysyms are their code points
+        return code
     return UNICODE_KEYSYM_BASE | code
-
-
-# ---- typing ------------------------------------------------------------------
 
 
 class X11Keyboard:
@@ -139,8 +122,6 @@ class X11Keyboard:
     def __init__(self, gate: InjectionGate | None = None) -> None:
         self._gate = gate or InjectionGate()
         self._conn = _Connection()
-
-    # -- seam --
 
     def send_text_units(self, units: list[int]) -> bool:
         raw = b"".join(u.to_bytes(2, "little") for u in units)
@@ -169,7 +150,7 @@ class X11Keyboard:
                 raise
 
     def send_mask_key(self) -> None:
-        pass    # whether bare Super pops a launcher mid-chord is a hardware item
+        pass
 
     def modifiers_down(self) -> bool:
         with self._conn.lock:
@@ -180,8 +161,6 @@ class X11Keyboard:
             except Exception:
                 self._conn.reset()
                 raise
-
-    # -- internals --
 
     @staticmethod
     def _require_xtest(display: Xlib.display.Display) -> None:
@@ -243,8 +222,6 @@ class X11Keyboard:
 
     @staticmethod
     def _scratch_keycode(display: Xlib.display.Display) -> int:
-        """A keycode no key uses: every level unmapped. The server keeps a few
-        spare, but not guaranteed — none free is a detectable failure."""
         first = display.display.info.min_keycode
         count = display.display.info.max_keycode - first + 1
         for offset, keysyms in enumerate(display.get_keyboard_mapping(first, count)):
@@ -252,8 +229,6 @@ class X11Keyboard:
                 return first + offset
         raise RuntimeError("no free keycode to type a character the layout lacks")
 
-
-# ---- clipboard ---------------------------------------------------------------
 
 TEXT_TARGETS = ("UTF8_STRING", "STRING", "TEXT", "text/plain;charset=utf-8",
                 "text/plain")
@@ -271,14 +246,12 @@ class X11Clipboard:
         self._start_lock = threading.Lock()
         self._thread: threading.Thread | None = None
         self._cond = threading.Condition()
-        self._text: str | None = None       # what we are serving, while we own it
-        self._notifies = 0                  # every owner change, ours included
-        self._own_notifies = 0              # ... the ones that made us owner
+        self._text: str | None = None
+        self._notifies = 0
+        self._own_notifies = 0
         self._replies: queue.Queue[str | None] = queue.Queue()
         self._window = None
         self._atoms: dict[str, int] = {}
-
-    # -- seam --
 
     def get_text(self) -> str | None:
         self._ensure_running()
@@ -300,8 +273,6 @@ class X11Clipboard:
                 with self._cond:
                     self._text = None
                 raise RuntimeError("could not take ownership of the X selection")
-        # Our own announcement lands asynchronously; wait for it so the caller's
-        # `sequence_number()` read already includes it.
         with self._cond:
             if not self._cond.wait_for(lambda: self._own_notifies > before,
                                        SELECTION_WAIT_S):
@@ -310,8 +281,6 @@ class X11Clipboard:
     def sequence_number(self) -> int:
         with self._cond:
             return self._notifies
-
-    # -- the service thread --
 
     def _atom(self, name: str) -> int:
         if name not in self._atoms:
@@ -359,7 +328,7 @@ class X11Clipboard:
                 if event.owner == self._window:
                     self._own_notifies += 1
                 elif self._text is not None:
-                    self._text = None       # someone took the selection from us
+                    self._text = None
                 self._cond.notify_all()
         elif event.type == Xlib.X.SelectionRequest:
             self._serve(event)
@@ -387,8 +356,6 @@ class X11Clipboard:
         requestor.send_event(notify)
         self._conn.display.flush()
 
-    # -- reading someone else's selection --
-
     def _fetch(self) -> str | None:
         with self._conn.lock:
             display = self._conn.display
@@ -415,9 +382,6 @@ class X11Clipboard:
                 text = (value if isinstance(value, bytes) else bytes(value)
                         ).decode("utf-8", errors="replace")
         self._replies.put(text)
-
-
-# ---- the focused app ----------------------------------------------------------
 
 
 class X11FocusedApp:
@@ -475,8 +439,6 @@ class X11FocusedApp:
     def display_name(self, identity: str) -> str | None:
         return self._index.display_name(identity)
 
-    # -- internals --
-
     def _active_window(self):
         display = self._conn.display
         root = display.screen().root
@@ -504,8 +466,6 @@ class X11FocusedApp:
         except Exception:
             return None
 
-
-# ---- the hotkey tap -----------------------------------------------------------
 
 _LOWER_OFFSET = ord("a") - ord("A")
 
@@ -536,9 +496,6 @@ class X11HotkeyTap:
     def start(self, on_event, chords: tuple[str, ...] = ()) -> None:
         if self._listener is not None:
             return
-        # pynput resolves its backend at import and opens its connections on
-        # its own thread; probing here is what makes a dead display or a
-        # missing XRecord raise at the caller rather than die silently.
         probe = open_display()
         try:
             if not probe.has_extension("RECORD"):

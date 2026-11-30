@@ -56,8 +56,6 @@ CHROME = Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe")
 DISCORD_UPDATE = Path.home() / "AppData/Local/Discord/Update.exe"
 
 
-# ---- window plumbing --------------------------------------------------------
-
 def foreground_process_name() -> str:
     import psutil
 
@@ -109,8 +107,6 @@ def focus_window(hwnd: int) -> bool:
         user32.ShowWindow(hwnd, SW_RESTORE)
     if user32.GetForegroundWindow() == hwnd:
         return True
-    # SetForegroundWindow from a background process needs the foreground
-    # thread's blessing; borrow it via AttachThreadInput.
     fg_thread = user32.GetWindowThreadProcessId(user32.GetForegroundWindow(), None)
     our_thread = kernel32.GetCurrentThreadId()
     attached = fg_thread and fg_thread != our_thread and user32.AttachThreadInput(
@@ -173,8 +169,6 @@ def wait_user_idle(idle_s: float = 8.0, timeout_s: float = 300.0) -> bool:
 
 
 def _foreground_is(process_names: set[str]) -> bool:
-    """Guard before every synthetic keystroke: the user may have clicked away
-    mid-test, and keys must never land in a window we didn't launch."""
     return foreground_process_name() in process_names
 
 
@@ -226,8 +220,6 @@ def make_injector(cfg: Config) -> Injector:
     return Injector(cfg.app_overrides, cfg.injection_method)
 
 
-# ---- app tests --------------------------------------------------------------
-
 def _inject_and_read(injector: Injector, expected_process: str,
                      text: str = TEST_TEXT) -> dict:
     app = injector.focused_app_name()
@@ -257,7 +249,7 @@ def test_notepad(cfg: Config) -> dict:
     edit = _find_notepad_edit(hwnd) if hwnd else None
     if not edit:
         return {"app": "notepad", "ok": False, "detail": "no edit child found"}
-    _clear_window_text(edit)  # session restore can resurrect old test text
+    _clear_window_text(edit)
     injector = make_injector(cfg)
     app = injector.focused_app_name()
     if app.lower() != "notepad.exe":
@@ -308,9 +300,9 @@ def test_discord(cfg: Config) -> dict:
         subprocess.Popen([str(DISCORD_UPDATE), "--processStart", "Discord.exe"])
     if not wait_foreground({"discord.exe"}, timeout_s=45):
         return {"app": "discord", "ok": False, "detail": "window never came foreground"}
-    time.sleep(2.0)  # let the renderer settle so the composer takes key focus
+    time.sleep(2.0)
     r = _inject_and_read(make_injector(cfg), "discord.exe")
-    clear_selection({"discord.exe"})  # remove the sentinel from the composer
+    clear_selection({"discord.exe"})
     return {"app": "discord", "strategy": "sendinput", **r}
 
 
@@ -319,8 +311,6 @@ def test_terminal(cfg: Config) -> dict:
     override (ctrl+shift+v). Proof of insertion = the pasted command runs."""
     marker = Path(tempfile.gettempdir()) / "lf_e2e_terminal.txt"
     marker.unlink(missing_ok=True)
-    # wt.exe is a Store-app alias that isn't always on the launching shell's
-    # PATH; resolve it explicitly before falling back to "not installed".
     import shutil
 
     wt = shutil.which("wt.exe") or str(
@@ -335,7 +325,7 @@ def test_terminal(cfg: Config) -> dict:
     hwnd = wait_foreground({"windowsterminal.exe"})
     if not hwnd:
         return {"app": "terminal", "ok": False, "detail": "window never came foreground"}
-    time.sleep(1.5)  # let the shell reach its prompt
+    time.sleep(1.5)
 
     injector = make_injector(cfg)
     app = injector.focused_app_name()
@@ -366,7 +356,6 @@ def test_terminal(cfg: Config) -> dict:
 
 
 def _notepad_edit_hwnd(top: int) -> int | None:
-    """Win11 Notepad hosts the document in a RichEditD2DPT child."""
     found: list[int] = []
 
     @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
@@ -382,8 +371,6 @@ def _notepad_edit_hwnd(top: int) -> int | None:
 
 
 def _find_notepad_edit(top: int, timeout_s: float = 6.0) -> int | None:
-    """The RichEdit child appears a beat after the top window; retry, then
-    fall back to any Notepad window that has one."""
     deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:
         edit = _notepad_edit_hwnd(top)
@@ -398,7 +385,6 @@ def _find_notepad_edit(top: int, timeout_s: float = 6.0) -> int | None:
 
 
 def _read_window_text(edit_hwnd: int) -> str:
-    """WM_GETTEXT readback — no synthetic keystrokes, no clipboard."""
     WM_GETTEXT, WM_GETTEXTLENGTH = 0x000D, 0x000E
     n = user32.SendMessageW(edit_hwnd, WM_GETTEXTLENGTH, 0, 0)
     buf = ctypes.create_unicode_buffer(n + 1)
@@ -423,7 +409,7 @@ def test_notepad_truth(cfg: Config) -> dict:
     edit = _find_notepad_edit(hwnd) if hwnd else None
     if not edit:
         return {"check": "notepad-truth", "ok": False, "detail": "no edit child found"}
-    _clear_window_text(edit)  # session restore can resurrect old test text
+    _clear_window_text(edit)
 
     variants = [
         ("batched", AppOverride(process="notepad.exe", strategy="sendinput")),
@@ -493,15 +479,13 @@ def test_notepad_pacing(cfg: Config) -> dict:
     return {"check": "notepad-pacing", "ok": bool(best), "trials": trials}
 
 
-# ---- clipboard checks -------------------------------------------------------
-
 def test_clipboard_restore(cfg: Config) -> dict:
     """Force the clipboard strategy in Notepad: text must land AND the
     pre-existing clipboard contents must survive."""
     if not wait_user_idle():
         return {"check": "clipboard-restore", "ok": False, "detail": "user never went idle"}
     _set_clipboard_text(CLIP_SENTINEL, exclude_from_history=False)
-    injector = make_injector(cfg)  # the shipped notepad override: clipboard, 500 ms settle
+    injector = make_injector(cfg)
     subprocess.Popen(["notepad.exe"])
     hwnd = wait_foreground({"notepad.exe"})
     edit = _find_notepad_edit(hwnd) if hwnd else None
@@ -509,14 +493,12 @@ def test_clipboard_restore(cfg: Config) -> dict:
         return {"check": "clipboard-restore", "ok": False,
                 "detail": "no edit child found"}
     _clear_window_text(edit)
-    # A cold Notepad's first synthetic paste is unreliable (seen live); real
-    # dictation lands in an already-warm app, so warm it up first.
     injector.insert("warm-up", app_name="notepad.exe")
     time.sleep(1.0)
     _clear_window_text(edit)
     _set_clipboard_text(CLIP_SENTINEL, exclude_from_history=False)
     result = injector.insert(TEST_TEXT, app_name="notepad.exe")
-    time.sleep(1.0)  # past the override's 500 ms settle, so the restore has run
+    time.sleep(1.0)
     landed = _read_window_text(edit) == TEST_TEXT
     restored = _get_clipboard_text() == CLIP_SENTINEL
     _clear_window_text(edit)
@@ -556,8 +538,6 @@ def test_winv_exclusion() -> dict:
             "last_resort_leaves_it_off": without_exclusion}
 
 
-# ---- latency ----------------------------------------------------------------
-
 def test_latency(cfg: Config) -> dict:
     """Release→inserted proxy for a ~10 s utterance: real model, real audio
     array, real injection into Notepad. Excludes only the microphone."""
@@ -572,7 +552,7 @@ def test_latency(cfg: Config) -> dict:
     audio, duration = bench_stt.load_wav(str(wav))
 
     engine = FasterWhisperEngine(cfg.stt_model, device="cpu")
-    engine.transcribe(audio, 16000)  # warm-up: first call pays kernel init
+    engine.transcribe(audio, 16000)
     t0 = time.perf_counter()
     text = engine.transcribe(audio, 16000)
     stt_s = time.perf_counter() - t0
@@ -596,8 +576,6 @@ def test_latency(cfg: Config) -> dict:
             "inject_s": round(inject_s, 2), "release_to_inserted_s": round(total, 2),
             "transcript": text}
 
-
-# ---- driver -----------------------------------------------------------------
 
 APP_TESTS = {"notepad": test_notepad, "chrome": test_chrome,
              "discord": test_discord, "terminal": test_terminal}

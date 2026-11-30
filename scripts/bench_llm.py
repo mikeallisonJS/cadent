@@ -28,8 +28,6 @@ MODELS = {
     "qwen3-1.7b": "Qwen3-1.7B-Q4_K_M.gguf",
 }
 
-# The older Qwen3-1.7B is a hybrid-thinking model; the soft switch keeps the
-# benchmark from paying for <think> tokens. The 2507 Instruct is non-thinking.
 NO_THINK = {"qwen3-1.7b"}
 
 SYSTEM_PROMPT = (

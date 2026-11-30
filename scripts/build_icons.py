@@ -44,36 +44,16 @@ ICONS = Path(__file__).resolve().parent.parent / "packaging" / "icons"
 STATES = ["ready", "paused", "attention"]
 SIZES = [16, 20, 24, 32, 48, 256]
 
-# Below this the hand-corrected 16-unit source wins; at and above it the
-# 24-unit master does.
 HINT_CEILING = 20
 
-# The nominal fill every mark SVG is authored with; the app icon knocks the
-# mark out of its tile by rendering it white. Keeping the sources black means
-# an untinted render is a legible silhouette rather than a stray brand colour.
 NOMINAL_INK = b"#000"
 KNOCKOUT_INK = b"#ffffff"
 
-# How much of the tile the mark fills. 640 on the 1024 master — enough to read
-# as the subject at 32px in a taskbar, short of crowding the corners at 512.
-# The mark is placed by its 24-unit grid box, not by its ink: the ink sits
-# right of centre (the flow lines run out of the mic), and centring *that*
-# pushes the mic off-centre, which is the thing the eye actually tracks.
 MARK_FILL = 0.625
 
-# Below 32px the proportional mark runs out of pixels — at a 16px tile it gets
-# ten, and the mic stops being a mic. The small entries trade tile margin for
-# glyph, which is what every platform's own icon set does at this size; the
-# discontinuity is invisible because nothing ever shows 24 and 32 together.
 SMALL_TILE = 24
 SMALL_MARK_FILL = 0.80
 
-# The .icns entries, as (OSType, pixel size) — the PNG-capable types `iconutil`
-# emits for a full .iconset (#171). macOS addresses an icon by point size *and*
-# retina scale, so 32, 256 and 512 each appear twice under different types: a
-# 32px raster is both "32pt @1x" (icp5) and "16pt @2x" (ic11). Same bytes, two
-# names; dropping either leaves the Dock or Finder picking a size it has to
-# scale.
 ICNS_TYPES = [
     (b"icp4", 16), (b"ic11", 32), (b"icp5", 32), (b"ic12", 64),
     (b"ic07", 128), (b"ic13", 256), (b"ic08", 256), (b"ic14", 512),
@@ -120,7 +100,6 @@ def app_icon(size: int) -> QImage:
     fill = SMALL_MARK_FILL if size <= SMALL_TILE else MARK_FILL
     mark_px = round(size * fill)
     if mark_px:
-        # Centred by the mark's grid box — see MARK_FILL.
         offset = (size - mark_px) // 2
         p.drawImage(offset, offset, render("ready", mark_px, KNOCKOUT_INK))
     p.end()
@@ -128,8 +107,6 @@ def app_icon(size: int) -> QImage:
 
 
 def png_bytes(img: QImage) -> bytes:
-    # The QByteArray must outlive the QBuffer: QBuffer holds a bare pointer to
-    # it, so passing a temporary crashes the interpreter at teardown.
     store = QByteArray()
     buf = QBuffer(store)
     buf.open(QBuffer.OpenModeFlag.WriteOnly)
@@ -151,7 +128,6 @@ def write_ico(images: list[QImage], dest: Path) -> None:
     header = struct.pack("<HHH", 0, 1, len(images))
     directory, body = b"", b""
     for img, data in zip(images, payloads, strict=True):
-        # 0 means 256 in the ICO directory's single-byte size fields.
         dim = 0 if img.width() >= 256 else img.width()
         directory += struct.pack("<BBBBHHII", dim, dim, 0, 0, 1, 32,
                                  len(data), offset)
@@ -181,27 +157,19 @@ def write_icns(images: dict[int, QImage], dest: Path) -> None:
 
 
 def main() -> None:
-    app = QApplication(sys.argv)  # noqa: F841 - QImage/QPainter need one
+    app = QApplication(sys.argv)  # noqa: F841
     out = ICONS / "png"
     out.mkdir(parents=True, exist_ok=True)
 
-    # The runtime module owns the raster naming convention; the builder only
-    # follows it, so the two can never drift apart.
     from cadent import icons
 
     for state in STATES:
         for size in SIZES:
             render(state, size).save(str(icons.png_path(state, size)), "PNG")
 
-    # The containers carry the tile, not the tray silhouette: an icon sitting
-    # among filled shapes in a Dock or a Start menu has a different job from
-    # one sitting among monochrome glyphs in a tray.
     ico = ICONS / "cadent.ico"
     write_ico([app_icon(size) for size in SIZES], ico)
 
-    # The .app icon (#171). Its own size ladder: the Dock and Finder ask up to
-    # 1024, four sizes past anything the tray or the .ico needs, and none of
-    # them belong in the runtime PNG set.
     icns = icons.icns_path()
     write_icns({size: app_icon(size) for size in ICNS_SIZES}, icns)
 

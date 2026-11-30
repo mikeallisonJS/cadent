@@ -29,11 +29,10 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(REPO / "scripts"))
 
-# The M1 test string carries ✓ and 𝄞; a cp1252 console must not kill the run.
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
-import verify_e2e as m1  # noqa: E402  (window plumbing + injector factory)
+import verify_e2e as m1  # noqa: E402
 
 from cadent import cleanup as cleanup_mod  # noqa: E402
 from cadent.cleanup import Cleaner  # noqa: E402
@@ -42,7 +41,6 @@ from cadent.config_store import ConfigStore  # noqa: E402
 from cadent.history import History  # noqa: E402
 from cadent.pipeline import Pipeline  # noqa: E402
 
-# Filler-laden dictations at the ticket's three lengths (SAPI ~150 wpm).
 UTTER_3S = "Um, can you send me the, uh, the latest draft?"
 UTTER_10S = (
     "Um, please schedule the quarterly review for Thursday afternoon, and, uh, "
@@ -69,8 +67,8 @@ def speak_to_wav(text: str, path: Path) -> float:
     import win32com.client
 
     stream = win32com.client.Dispatch("SAPI.SpFileStream")
-    stream.Format.Type = 18  # SAFT16kHz16BitMono
-    stream.Open(str(path), 3)  # SSFMCreateForWrite
+    stream.Format.Type = 18
+    stream.Open(str(path), 3)
     voice = win32com.client.Dispatch("SAPI.SpVoice")
     voice.AllowAudioOutputFormatChangesOnNextSet = False
     voice.AudioOutputStream = stream
@@ -93,11 +91,7 @@ def rss_mb() -> int:
     return round(psutil.Process().memory_info().rss / 1e6)
 
 
-# ---- real components, assembled the way app.py assembles them ---------------
-
 class _TimingEngine:
-    """Pass-through STT wrapper so the report can split release->inserted."""
-
     def __init__(self, engine) -> None:
         self._engine = engine
         self.last_s = 0.0
@@ -125,9 +119,6 @@ class _TimingCleaner:
 
 
 class _StubEngine:
-    """Fixed transcript for the fallback checks: STT accuracy is verified
-    elsewhere; these checks are about what happens after the transcript."""
-
     def __init__(self, text: str) -> None:
         self.text = text
 
@@ -136,8 +127,6 @@ class _StubEngine:
 
 
 class _CannedLLM:
-    """llama.cpp stand-in that returns a fixed completion instantly."""
-
     def __init__(self, content: str) -> None:
         self.content = content
 
@@ -183,10 +172,6 @@ def _last_row(history: History):
     return rows[0] if rows else None
 
 
-# Win11 Notepad restores its previous session, so a fresh window can carry
-# multiple tabs — each with its own RichEdit child. The paste lands in the
-# active tab, which is not always the first child enumerated; track them all.
-
 def _edit_children(top: int) -> list[int]:
     import ctypes
     from ctypes import wintypes
@@ -228,10 +213,6 @@ def _clear_notepad(edits: list[int]) -> None:
         m1._clear_window_text(e)
 
 
-# Text that can only be ours: session-restore resurrects unsaved tabs from
-# earlier (crashed/killed) harness runs, and those zombie windows steal the
-# paste from the window we launched. Anything else is a user's document and
-# must never be touched.
 _RESIDUE_MARKERS = (
     "quick brown fox", "Cadent e2e check", "lf-diag", "lf-e2e",
     "schedule the quarterly review", "onboarding flow", "latest draft",
@@ -239,8 +220,6 @@ _RESIDUE_MARKERS = (
 
 
 def _close_residue_notepads() -> list[int]:
-    """Close Notepad windows that are empty or contain only our test strings.
-    Returns hwnds of windows left alone (not provably ours)."""
     kept: list[int] = []
     for w in m1.windows_of({"notepad.exe"}):
         edits = _edit_children(w)
@@ -251,16 +230,12 @@ def _close_residue_notepads() -> list[int]:
             kept.append(w)
             continue
         for e in edits:
-            m1._clear_window_text(e)  # nothing unsaved -> no save prompt
+            m1._clear_window_text(e)
         m1.close_window(w, {"notepad.exe"})
     return kept
 
 
 def _open_notepad(check: str) -> tuple[int | None, list[int], dict | None]:
-    """Wait for user idle, close our zombie windows, launch a fresh Notepad and
-    track ITS hwnd — a pre-existing user Notepad (personal unsaved notes) may
-    stay open; we simply never inject unless our own window is foreground.
-    Returns (hwnd, edits, error_result)."""
     if not m1.wait_user_idle():
         return None, [], {"check": check, "ok": False, "detail": "user never went idle"}
     _close_residue_notepads()
@@ -285,19 +260,13 @@ def _open_notepad(check: str) -> tuple[int | None, list[int], dict | None]:
 
 
 def _our_window_foreground(hwnd: int) -> bool:
-    """Guard before every injection: the exact window we launched — process
-    name alone is not enough when the user has their own Notepad open."""
     return m1.user32.GetForegroundWindow() == hwnd
 
 
-# ---- fallback checks ---------------------------------------------------------
-
 def _dictate_and_read(pipeline: Pipeline, history: History, edits: list[int],
                       audio) -> tuple[dict, str]:
-    """Run one dictation through the real pipeline into Notepad; return the
-    report facts and the WM_GETTEXT readback."""
     report = pipeline.process(audio)
-    time.sleep(0.8)  # past the notepad override's 500 ms clipboard settle
+    time.sleep(0.8)
     got = _read_notepad(edits)
     _clear_notepad(edits)
     row = _last_row(history)
@@ -321,7 +290,7 @@ def test_fallbacks(cfg: Config) -> dict:
     print("loading LLM (real llama.cpp)...", flush=True)
     cleaner.load()
     engine = _StubEngine(FALLBACK_RAW)
-    audio = numpy.zeros(16000, dtype="float32")  # 1 s of silence
+    audio = numpy.zeros(16000, dtype="float32")
 
     hwnd, edits, err = _open_notepad("fallbacks")
     if err:
@@ -330,13 +299,9 @@ def test_fallbacks(cfg: Config) -> dict:
     with tempfile.TemporaryDirectory() as td:
         pipeline, history = make_pipeline(cfg, engine, cleaner, Path(td) / "h.db")
         scenarios = []
-        # Fault injection leans on Cleaner privates (_llm, _gen_lock) — those
-        # names are load-bearing here; update this harness if they move.
         real_llm = cleaner._llm
 
         def run(name: str, expect_raw: bool) -> dict:
-            # The pipeline pastes into whatever is foreground (like the real
-            # app) — never inject unless it is exactly the window we launched.
             if not _our_window_foreground(hwnd):
                 r = {"scenario": name, "ok": False,
                      "detail": "our notepad window lost focus; aborted before injecting"}
@@ -353,25 +318,18 @@ def test_fallbacks(cfg: Config) -> dict:
             print(json.dumps(r, ensure_ascii=False), flush=True)
             return r
 
-        # Positive control: real model, real cleanup -> cleaned text inserted,
-        # raw and cleaned both in history.
         scenarios.append(run("control-cleanup-works", expect_raw=False))
 
-        # 1. LLM dies mid-generation.
         cleaner._llm = _CrashingLLM()
         scenarios.append(run("llm-crash", expect_raw=True))
         cleaner._llm = real_llm
 
-        # 2. Hard timeout: the real generation outlives a 50 ms deadline. The
-        # worker thread is abandoned holding the single-flight lock, so an
-        # immediately following dictation must also come out raw.
         real_timeout = cleanup_mod.cleanup_timeout
         cleanup_mod.cleanup_timeout = lambda words: 0.05
         try:
             scenarios.append(run("timeout", expect_raw=True))
         finally:
             cleanup_mod.cleanup_timeout = real_timeout
-        # Let the abandoned generation drain so later checks start clean.
         deadline = time.monotonic() + 60
         while time.monotonic() < deadline:
             if cleaner._gen_lock.acquire(blocking=False):
@@ -379,10 +337,6 @@ def test_fallbacks(cfg: Config) -> dict:
                 break
             time.sleep(0.5)
 
-        # 2b. Dictation while a generation is in flight: hold the single-flight
-        # lock, exactly the state a timed-out worker leaves behind. (Timing the
-        # real abandoned generation is racy — a warm model can finish before
-        # the next dictation arrives.)
         cleaner._gen_lock.acquire()
         try:
             scenarios.append(run("dictation-during-in-flight-generation",
@@ -390,21 +344,18 @@ def test_fallbacks(cfg: Config) -> dict:
         finally:
             cleaner._gen_lock.release()
 
-        # 3. Diff-guard rejection: model "answers" with a different utterance.
         cleaner._llm = _CannedLLM(
             "The weather in Paris is lovely this time of year, with mild "
             "evenings along the river and quiet cafes on every corner.")
         scenarios.append(run("diff-guard-rejection", expect_raw=True))
         cleaner._llm = real_llm
-        history.conn.close()  # Windows: an open SQLite handle blocks temp cleanup
+        history.conn.close()
 
     m1.close_window(hwnd, {"notepad.exe"})
     cleaner.unload()
     return {"check": "fallbacks", "ok": all(s["ok"] for s in scenarios),
             "raw_transcript": FALLBACK_RAW, "scenarios": scenarios}
 
-
-# ---- flow latency ------------------------------------------------------------
 
 def test_flow_latency(cfg: Config) -> dict:
     """Release->inserted through the real flow pipeline (STT + cleanup +
@@ -431,7 +382,6 @@ def test_flow_latency(cfg: Config) -> dict:
     llm_load_s = round(time.perf_counter() - t0, 2)
     cleaner = _TimingCleaner(cleaner_inner)
 
-    # Warm both models: first calls pay one-time kernel/graph init.
     warm_audio, _ = load_wav(wavs[0][1])
     engine.transcribe(warm_audio, 16000)
     cleaner.clean("um so this is a, a warm up utterance for the model")
@@ -475,25 +425,16 @@ def test_flow_latency(cfg: Config) -> dict:
                 run["gate_3_5s"] = gate
             runs.append(run)
             print(json.dumps(run, ensure_ascii=False), flush=True)
-        history.conn.close()  # Windows: an open SQLite handle blocks temp cleanup
+        history.conn.close()
 
     m1.close_window(hwnd, {"notepad.exe"})
     cleaner_inner.unload()
     ok = (gate is True) and all(r["landed"] and r["outcome"] == "inserted" for r in runs)
     return {"check": "flow-latency", "ok": ok, "model": cfg.stt_model,
             "llm": Path(cfg.llm_model_path).name, "llm_load_s": llm_load_s,
-            # Where cleanup actually ran (#116) — "cpu" by construction, but
-            # recorded rather than assumed: a 3.5 s gate met on a GPU is not
-            # the gate the charter set, and the report is the only place a
-            # later reader can check which one this was. Not `llm_runtime`:
-            # that is the config field, whose values are `auto` and `cpu`,
-            # and a rung of `gpu` in a key named for it would read as a
-            # setting nobody can set (#155).
             "llm_landed_on": cleaner_inner.runtime,
             "flow_idle_rss_mb": flow_idle_rss, "runs": runs}
 
-
-# ---- raw-mode regression -----------------------------------------------------
 
 def test_raw_regression() -> dict:
     """M1 ticket-17 matrix + latency, unchanged harness: raw mode must still
@@ -505,21 +446,16 @@ def test_raw_regression() -> dict:
         [sys.executable, str(REPO / "scripts" / "verify_e2e.py"),
          "--matrix", "--latency", "--out", str(out)],
         text=True, capture_output=True,
-        env={**os.environ, "PYTHONUTF8": "1"})  # the ✓ in TEST_TEXT vs cp1252 pipes
+        env={**os.environ, "PYTHONUTF8": "1"})
     results = json.loads(out.read_text(encoding="utf-8")) if out.exists() else []
-    # The ticket's criterion is "latency unchanged", not the M1 harness's own
-    # <=2.0 s proxy gate (which the M1 evidence itself recorded as 2.46-2.94 s
-    # under load on the primary machine). Regression = worse than that band.
     M1_RECORDED_MAX_S = 2.94
     real_failures = []
     for r in results:
         if r.get("ok"):
             continue
         if "not installed" in r.get("detail", ""):
-            continue  # a missing app is a skip, not a regression (M1: "VS Code n/a")
+            continue
         if r.get("app") == "discord":
-            # M1 left Discord manual on purpose: the harness won't navigate a
-            # real account to focus a composer. Owner check, not a regression.
             r["manual"] = "no composer focused; owner check (as in M1 ticket 17)"
             continue
         if (r.get("check") == "latency"
@@ -530,8 +466,6 @@ def test_raw_regression() -> dict:
             "exit_code": proc.returncode, "results": results,
             "stderr_tail": proc.stderr[-500:] if proc.returncode else ""}
 
-
-# ---- driver -------------------------------------------------------------------
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)

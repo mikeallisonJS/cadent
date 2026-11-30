@@ -21,87 +21,47 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 IS_DARWIN = sys.platform == "darwin"
 
-# The .app is the artefact on macOS; the dist/Cadent/ onedir PyInstaller
-# assembles it from is scaffolding, and checking it instead would pass on a
-# build whose BUNDLE step never ran.
 DIST = REPO / "dist" / ("Cadent.app" if IS_DARWIN else "Cadent")
 
-# The files whose absence the research flagged as silent build breakage —
-# glob patterns against paths relative to DIST, because the versioned dylib
-# names and PyInstaller's Contents/Frameworks-vs-Resources split are its
-# implementation details, not facts worth pinning.
 LOAD_BEARING = {
     "win32": [
         "Cadent.exe",
-        "_internal/ctranslate2/ctranslate2.dll",       # custom hook: STT engine
-        "_internal/llama_cpp/lib/llama.dll",           # custom hook: ctypes-loaded
-        # The Vulkan backend of that same wheel (#116). Exactly the silent
-        # breakage this list is for: llama.cpp loads its ggml backends by scanning
-        # the lib/ directory, so a build that dropped this one starts perfectly
-        # and runs every cleanup pass on the processor, ~20x slower, saying nothing.
+        "_internal/ctranslate2/ctranslate2.dll",
+        "_internal/llama_cpp/lib/llama.dll",
         "_internal/llama_cpp/lib/ggml-vulkan.dll",
-        "_internal/faster_whisper/assets/silero_vad_v6.onnx",  # vad_filter=True
-        # The DirectML flavour of onnxruntime, not the CPU one (#72). Its absence
-        # is the silent breakage this list exists for: the CPU wheel provides the
-        # same onnxruntime.dll, so a build that picked it up looks complete and
-        # leaves the Parakeet engine with nowhere to run but the CPU.
+        "_internal/faster_whisper/assets/silero_vad_v6.onnx",
         "_internal/onnxruntime/capi/DirectML.dll",
-        # onnx_asr's mel front end: pure-Python package, so PyInstaller archives
-        # the code and drops the assets unless the custom hook collects them.
         "_internal/onnx_asr/preprocessors/data/nemo128.onnx",
-        "_internal/PySide6/plugins/platforms/qwindows.dll",    # Qt can't start without
+        "_internal/PySide6/plugins/platforms/qwindows.dll",
         "_internal/_sounddevice_data/portaudio-binaries/libportaudio64bit.dll",
     ],
     "darwin": [
         "Contents/MacOS/Cadent",
-        "*/libctranslate2*.dylib",                     # custom hook: STT engine
-        "*/llama_cpp/lib/libllama*.dylib",             # custom hook: ctypes-loaded
-        # The Metal backend, and the macOS twin of the ggml-vulkan check above:
-        # llama.cpp finds its backends by scanning lib/, so losing this one is
-        # silent — cleanup still answers, on the CPU, many times slower. It is
-        # the whole reason macOS builds llama-cpp-python from source
-        # (docs/research/macos-dev-environment.md §2b).
+        "*/libctranslate2*.dylib",
+        "*/llama_cpp/lib/libllama*.dylib",
         "*/llama_cpp/lib/libggml-metal*.dylib",
-        "*/faster_whisper/assets/silero_vad_v6.onnx",  # vad_filter=True
+        "*/faster_whisper/assets/silero_vad_v6.onnx",
         "*/onnx_asr/preprocessors/data/nemo128.onnx",
-        "*/platforms/libqcocoa.dylib",                 # Qt can't start without
+        "*/platforms/libqcocoa.dylib",
         "*/_sounddevice_data/portaudio-binaries/libportaudio*.dylib",
     ],
-    # Spec m6 §8.5. Globs against DIST-relative paths: PyInstaller's onedir
-    # puts everything under _internal/, and the versioned .so names are not
-    # facts worth pinning.
     "linux": [
         "Cadent",
-        "*/libctranslate2*.so*",                       # custom hook: STT engine
-        "*/llama_cpp/lib/libllama.so",                 # custom hook: ctypes-loaded
-        # The Vulkan backend: llama.cpp finds its backends by scanning lib/, so
-        # losing this one is silent — cleanup still answers, on the processor.
+        "*/libctranslate2*.so*",
+        "*/llama_cpp/lib/libllama.so",
         "*/llama_cpp/lib/libggml-vulkan.so",
-        "*/faster_whisper/assets/silero_vad_v6.onnx",  # vad_filter=True
+        "*/faster_whisper/assets/silero_vad_v6.onnx",
         "*/onnx_asr/preprocessors/data/nemo128.onnx",
-        # The GPU wheel, not the CPU one: both provide the same onnxruntime
-        # package, and only this provider gives Parakeet a CUDA rung.
         "*/onnxruntime/capi/libonnxruntime_providers_cuda.so",
-        # Either missing is a dead session type.
         "*/platforms/libqxcb.so",
         "*/platforms/libqwayland-generic.so",
-        # Without it Wayland starts but no window ever appears.
         "*/wayland-shell-integration/libxdg-shell.so",
-        # Staged by scripts/build_linux.py: no manylinux sounddevice wheel
-        # carries PortAudio, so the build brings the apt one along.
         "*/libportaudio.so*",
     ],
 }
 
-# Excluded on purpose, with the reason, so a refactor cannot quietly re-add
-# them. Checked the other way round: the build fails if one is present.
 EXCLUDED_ON_PURPOSE = {
     "linux": {
-        # alsa-lib dlopens host plugins (pcm_pipewire among them) against the
-        # host's config; a bundled copy breaks microphone routing silently.
-        # Host requirement: libasound2. libjack.so.0 rides along instead — it
-        # is inert without a JACK server, and leaving it out makes
-        # libportaudio fail to load.
         "*/libasound.so*": "alsa-lib must come from the host",
     },
 }
@@ -149,10 +109,6 @@ def main() -> int:
     args = parser.parse_args()
 
     if not args.skip_sync:
-        # all-extras: cleanup puts the llama-cpp-python build in the env (the
-        # Vulkan wheel on Windows, a from-source Metal build on macOS) so it
-        # gets collected, build brings PyInstaller — and syncing anything less
-        # would strip dev tools from a local environment.
         run(["uv", "sync", "--all-extras"])
     run(["uv", "run", "pyinstaller", "--noconfirm",
          str(REPO / "packaging" / "cadent.spec"),

@@ -66,7 +66,7 @@ class FakeSurface:
     def report_progress(self, reading) -> None:
         self.readings.append(reading)
 
-    def isVisible(self) -> bool:  # noqa: N802 (Qt naming)
+    def isVisible(self) -> bool:  # noqa: N802
         return True
 
 
@@ -80,8 +80,6 @@ class FakeSettingsWindow:
         return True
 
 
-# The wizard is one of the two surfaces, and every test that had one still
-# reads that way.
 FakeWizard = FakeSurface
 
 
@@ -139,9 +137,6 @@ def no_model_on_disk(*_args, **_kwargs):
     raise OSError("model is not cached locally")
 
 
-# ---- a cancel is not a failure (#114) ---------------------------------------
-
-
 def test_a_cancelled_speech_download_is_not_a_failure(app, monkeypatch):
     """No amber, no Critical toast, no "the speech model failed to load". The
     user asked for this. Routing a cancel through the failure path would put a
@@ -191,9 +186,6 @@ def test_a_prefetch_that_cannot_run_leaves_the_download_to_the_engine(app, monke
     assert attempts == [True, False]
 
 
-# ---- the wizard's Cancel reaches the right download -------------------------
-
-
 def test_the_download_stays_cancellable_right_through_the_load(app, monkeypatch):
     """The engine's own loader picks up anything the prefetch missed, and it
     hardcodes its progress bar off, so that stretch cannot be watched or
@@ -213,7 +205,6 @@ def test_the_download_stays_cancellable_right_through_the_load(app, monkeypatch)
 
     app._load_stt()
 
-    # [the local-only probe before any download, the load after the fetch]
     assert registered == [False, True]
 
 
@@ -224,7 +215,7 @@ def test_a_cancel_during_the_load_is_not_reported_as_a_cancellation(app, monkeyp
     def load_after_a_cancel(*_args, **kwargs):
         if kwargs.get("local_files_only"):
             raise OSError("model is not cached locally")
-        app._cancel_speech_download()      # lands while the engine is loading
+        app._cancel_speech_download()
         return types.SimpleNamespace(device="cpu")
 
     app.wizard = FakeWizard()
@@ -240,7 +231,6 @@ def test_the_wizards_cancel_stops_the_speech_download(app):
     with app._watching(app_mod.SPEECH_MODEL) as download:
         app._cancel_speech_download()
         assert download.cancelled is True
-    # It asks the fetch to stop; it does not tell the page it already has.
     assert app.wizard.cancelled == 0
 
 
@@ -262,9 +252,6 @@ def test_a_cancel_with_nothing_left_to_stop_still_answers_the_wizard(app):
     app._cancel_speech_download()
 
     assert app.wizard.cancelled == 1
-
-
-# ---- what the surfaces are told (#115) --------------------------------------
 
 
 def test_a_watched_download_reports_to_the_bridge_and_then_stops(app):
@@ -310,9 +297,6 @@ def test_a_cancelled_load_tells_the_wizard_so_rather_than_that_it_failed(app):
 
     assert app.wizard.cancelled == 1
     assert app.wizard.finished == []
-
-
-# ---- Settings watches the same download the wizard does ---------------------
 
 
 def test_settings_is_told_when_a_speech_download_begins(app):
@@ -379,9 +363,6 @@ def test_a_cancel_with_nothing_left_to_stop_answers_settings_too(app):
     assert app.settings_window.speech.cancelled == 1
 
 
-# ---- the register holds the whole request, not just the fetch ---------------
-
-
 def test_a_cancel_before_the_fetch_begins_still_stops_it(app, deferred, monkeypatch):
     """The window between the request and the first byte is a `make_engine`
     probe wide. A Cancel landing in it used to find an empty register, tell
@@ -390,17 +371,17 @@ def test_a_cancel_before_the_fetch_begins_still_stops_it(app, deferred, monkeypa
     fetched = []
 
     def prefetch(_model, download):
-        download.raise_if_cancelled()   # `downloads.fetch`'s own first act
+        download.raise_if_cancelled()
         fetched.append(download)
 
     monkeypatch.setattr(app_mod, "make_engine", no_model_on_disk)
     monkeypatch.setattr(stt, "prefetch", prefetch)
 
     app._download_speech_model()
-    app._cancel_speech_download()       # lands before the worker gets going
+    app._cancel_speech_download()
     deferred.run_all()
 
-    assert fetched == []                # not one byte was asked for
+    assert fetched == []
     assert [o for o, _detail in app.bridge.speech_load_done.emitted] \
         == [app_mod.CANCELLED]
 
@@ -436,14 +417,14 @@ def test_a_superseded_request_leaves_the_surfaces_to_the_one_that_took_over(
     anyone asked for nothing. "Download cancelled." on a pane that is about to
     say "Downloading…" reads as the new pick having failed."""
     def superseded_partway(_model, download):
-        app._download_speech_model()    # takes the key, cancels this one
+        app._download_speech_model()
         download.raise_if_cancelled()
 
     monkeypatch.setattr(app_mod, "make_engine", no_model_on_disk)
     monkeypatch.setattr(stt, "prefetch", superseded_partway)
 
     app._download_speech_model()
-    deferred.run_one()          # only the first worker; the second still waits
+    deferred.run_one()
 
     assert app.bridge.speech_load_done.emitted == []
 
@@ -459,7 +440,7 @@ def test_a_load_overtaken_by_a_new_pick_does_not_stand_in_for_it(
     it, and leave the second worker finding an engine there and calling that
     loaded — config.json naming one model while another one transcribed."""
     def make_engine(_engine, model, _device, local_files_only=False):
-        if model == "first":                # the user picks again mid-load
+        if model == "first":
             app.config.stt_model = "second"
             app._download_speech_model()
         return built_for(model)
@@ -500,7 +481,7 @@ def test_a_load_with_no_handle_leaves_the_download_to_a_request_that_has_one(
 
     def make_engine(_engine, model, _device, local_files_only=False):
         if local_files_only:
-            if model == "first":            # picked while the startup probe runs
+            if model == "first":
                 app.config.stt_model = "second"
                 app._download_speech_model()
             raise OSError("model is not cached locally")
@@ -511,7 +492,7 @@ def test_a_load_with_no_handle_leaves_the_download_to_a_request_that_has_one(
                         lambda model, download: fetched.append((model, download)))
     app.config.stt_model = "first"
 
-    assert app._load_stt() == app_mod.CANCELLED     # the startup preload
+    assert app._load_stt() == app_mod.CANCELLED
     handle = app._downloads[app_mod.SPEECH_MODEL]
     deferred.run_all()
 
@@ -527,7 +508,7 @@ def test_a_superseded_load_that_fails_is_not_reported(app, deferred, monkeypatch
         if model == "first":
             if local_files_only:
                 raise OSError("model is not cached locally")
-            app.config.stt_model = "second"         # picked mid-load
+            app.config.stt_model = "second"
             app._download_speech_model()
             raise RuntimeError("first could not load")
         return built_for(model)
@@ -609,9 +590,6 @@ def test_a_failure_with_an_overlay_stays_on_the_pill(app):
     assert app.tray.messages == []
 
 
-# ---- the permission poll lives in the app (ADR 0012) ------------------------
-
-
 def test_the_permission_fault_follows_the_grant_with_no_window_open(
         app, monkeypatch):
     """Granting Accessibility with no Settings window open must clear the
@@ -624,8 +602,6 @@ def test_the_permission_fault_follows_the_grant_with_no_window_open(
     ledger = TrayLedger()
     app.platform = plat
     app.tray = types.SimpleNamespace(set_fault=ledger.set_fault)
-    # The grant landing also rebuilds the hotkey listener (#60); that is
-    # test_app_permission's subject, so here it only has to exist.
     app.ptt = types.SimpleNamespace(stop=lambda: None, start=lambda: None)
     app._make_ptt = lambda: app.ptt
     app._poll_permission()

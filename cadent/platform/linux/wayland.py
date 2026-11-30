@@ -27,20 +27,17 @@ from collections.abc import Callable
 log = logging.getLogger(__name__)
 
 INTERFACE = "org_kde_plasma_window_management"
-BIND_VERSION_CAP = 10           # `window` + `get_window`, before the uuid-only API
-SYNC_TIMEOUT = 2.0              # seconds to wait for the registry round-trip
+BIND_VERSION_CAP = 10
+SYNC_TIMEOUT = 2.0
 
-# wl_display / wl_registry / wl_callback
 DISPLAY = 1
 DISPLAY_SYNC, DISPLAY_GET_REGISTRY = 0, 1
 REGISTRY_BIND = 0
 EV_DISPLAY_ERROR, EV_DISPLAY_DELETE_ID = 0, 1
 EV_REGISTRY_GLOBAL = 0
 EV_CALLBACK_DONE = 0
-# org_kde_plasma_window_management
 MGR_GET_WINDOW = 1
 EV_MGR_WINDOW = 1
-# org_kde_plasma_window
 EV_WIN_APP_ID_CHANGED, EV_WIN_STATE_CHANGED, EV_WIN_UNMAPPED = 1, 2, 5
 STATE_ACTIVE = 1
 

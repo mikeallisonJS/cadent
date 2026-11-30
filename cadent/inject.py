@@ -32,12 +32,9 @@ log = logging.getLogger(__name__)
 
 @dataclass
 class InjectionResult:
-    outcome: str              # "inserted" | "fallback" | "notify-only" | "failed"
+    outcome: str
     on_clipboard: bool = False
     detail: str = ""
-    # True only when a *detectable* typing failure (short send or exception)
-    # forced the fallback — the auto-learn signal (#45). The modifier-timeout
-    # path into fallback is the user's hand, not the app, and stays False.
     typing_failed: bool = False
 
 
@@ -61,11 +58,10 @@ def learn_override(app_name: str | None, overrides: list[AppOverride]) -> AppOve
     the process — hand-authored or learned — blocks learning, so hand-authored
     precedence is automatic. Returns the appended override, or None."""
     name = (app_name or "").lower()
-    if not name or name == "unknown":  # the platform couldn't identify the app
+    if not name or name == "unknown":
         return None
     if any(o.process.lower() == name for o in overrides):
         return None
-    # Defaults are byte-for-byte the fallback configuration that just succeeded.
     override = AppOverride(process=name, strategy="clipboard", learned=True)
     overrides.append(override)
     return override
@@ -82,8 +78,6 @@ class Injector:
         self.overrides = overrides
         self.default_strategy = default_strategy
         self._platform = platform
-
-    # ---- public API ------------------------------------------------------
 
     def focused_app_name(self) -> str:
         """The focused app's identity — executable name on Windows."""
@@ -106,11 +100,6 @@ class Injector:
         released = self._wait_modifiers_released()
 
         if strategy == "type":
-            # The fall-through chain is platform data (§1.2): on Windows a
-            # detectable typing failure degrades to the paste rung. A
-            # still-held modifier corrupts unicode typing while a synthetic
-            # paste survives it (extra Ctrl is harmless to Ctrl+V), so a
-            # modifier timeout degrades too — without the auto-learn flag.
             fall_through = "paste" in self._platform.capabilities.injection_rungs[1:]
             typing_failed = False
             if not released:
@@ -133,7 +122,6 @@ class Injector:
                 log.debug("inject: clipboard fallback raised", exc_info=True)
                 return self.last_resort(text)
 
-        # clipboard / clipboard-no-restore
         try:
             self._clipboard_paste(text, override)
             return InjectionResult("inserted")
@@ -151,11 +139,7 @@ class Injector:
             return InjectionResult("failed", on_clipboard=False,
                                    detail="insertion and clipboard both failed")
 
-    # ---- the rungs ---------------------------------------------------------
-
     def _wait_modifiers_released(self, timeout_s: float = 2.0) -> bool:
-        """A physically-held Ctrl corrupts unicode typing; wait for release.
-        Returns False when the modifiers are still down at timeout."""
         deadline = time.monotonic() + timeout_s
         while time.monotonic() < deadline:
             if not self._platform.keyboard.modifiers_down():
@@ -164,7 +148,6 @@ class Injector:
         return False
 
     def _type_text(self, text: str, override: AppOverride) -> bool:
-        """Batched unicode typing. Returns False on a detectable short send."""
         units = _utf16_units(text)
         chunk = override.chunk_size or len(units)
         for i in range(0, len(units), chunk):
@@ -192,11 +175,8 @@ class Injector:
 
         if (restore and saved is not None
                 and clipboard.sequence_number() == seq_after_set):
-            # Text formats only; restoring delayed-render formats is unsafe.
             clipboard.set_text(saved, exclude_from_history=False)
 
-
-# ---- module-level helpers --------------------------------------------------
 
 def _utf16_units(text: str) -> list[int]:
     raw = text.encode("utf-16-le")

@@ -31,10 +31,10 @@ def make_wav(path: str) -> None:
     import win32com.client
 
     stream = win32com.client.Dispatch("SAPI.SpFileStream")
-    stream.Format.Type = 18  # SAFT16kHz16BitMono
-    stream.Open(path, 3)  # SSFMCreateForWrite
+    stream.Format.Type = 18
+    stream.Open(path, 3)
     voice = win32com.client.Dispatch("SAPI.SpVoice")
-    voice.AllowAudioOutputFormatChangesOnNextSet = False  # keep 16 kHz, don't revert to voice default
+    voice.AllowAudioOutputFormatChangesOnNextSet = False
     voice.AudioOutputStream = stream
     voice.Speak(UTTERANCE)
     stream.Close()
@@ -45,7 +45,7 @@ def make_wav(path: str) -> None:
 
 
 def load_wav(path: str):
-    from faster_whisper.audio import decode_audio  # resamples to 16 kHz mono
+    from faster_whisper.audio import decode_audio
 
     audio = decode_audio(path, sampling_rate=16000)
     return audio, len(audio) / 16000.0

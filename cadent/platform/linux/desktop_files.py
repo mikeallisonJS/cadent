@@ -19,11 +19,11 @@ FLATPAK_EXPORTS = ("~/.local/share/flatpak/exports/share",
 
 @dataclass(frozen=True)
 class Entry:
-    id: str                 # "org.mozilla.firefox", "kde-org.kde.konsole"
-    stem: str              # the filename without ".desktop"
-    names: Mapping[str, str]  # "" → Name=, "de" → Name[de]=
-    wm_class: str          # StartupWMClass=, or ""
-    listed: bool           # Type=Application, neither NoDisplay nor Hidden
+    id: str
+    stem: str
+    names: Mapping[str, str]
+    wm_class: str
+    listed: bool
 
     def name(self, locales: tuple[str, ...]) -> str:
         for locale in locales:
