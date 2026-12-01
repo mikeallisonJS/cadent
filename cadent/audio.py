@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import logging
 import threading
+from collections.abc import Callable
 
 import numpy as np
 import sounddevice as sd
@@ -72,6 +73,10 @@ class Recorder:
         return [d for d in sd.query_devices() if d.get("max_input_channels", 0) > 0]
 
 
+def _default_spawn(fn: Callable[[], None]) -> None:
+    threading.Thread(target=fn, name="cadent-level-monitor", daemon=True).start()
+
+
 class LevelMonitor:
     """A live input level, buffering nothing.
 
@@ -84,14 +89,30 @@ class LevelMonitor:
     device held exclusively by something else, an unplugged headset still
     named in `config.json` — none of them is worth taking the wizard down
     for, and a flat meter is what the user would see in those cases anyway.
+
+    Opening the device happens off the caller's thread. The first open can
+    take CoreAudio a while, and on macOS it is what raises the microphone
+    permission prompt, so `start`, `stop` and `resume` only record what is
+    wanted and return; a reconcile pass opens or closes the stream until it
+    matches, and the meter reads flat until the device is live. `suspend` is
+    the one call that waits, because a dictation must not open the recorder
+    until the meter has let go of the device — including an open that was
+    still in flight when the hotkey went down.
     """
 
-    def __init__(self, sample_rate: int = 16_000) -> None:
+    def __init__(self, sample_rate: int = 16_000,
+                 spawn: Callable[[Callable[[], None]], None] = _default_spawn) -> None:
         self.sample_rate = sample_rate
+        self._spawn = spawn
         self._stream: sd.InputStream | None = None
         self._lock = threading.Lock()
+        self._io = threading.Lock()
+        self._state = threading.Condition()
         self._device: str | None = None
         self._wanted = False
+        self._suspended = False
+        self._requested = 0
+        self._applied = 0
         self.level: float = 0.0
 
     def _callback(self, indata: np.ndarray, frames: int, time_info, status) -> None:
@@ -100,10 +121,11 @@ class LevelMonitor:
 
     def start(self, device: str | None) -> None:
         """Listen to `device`, replacing whatever was open before."""
-        self._close()
-        self._device = device
-        self._wanted = True
-        self._listen()
+        with self._state:
+            self._device = device
+            self._wanted = True
+            self._requested += 1
+        self._spawn(self._reconcile)
 
     def suspend(self) -> None:
         """Yield the device, remembering that a meter still wants it.
@@ -112,19 +134,51 @@ class LevelMonitor:
         the hotkey worker thread and *before* anything is emitted — so the
         settings meter has to let go on the way in rather than in response to
         a signal that arrives after the recorder already opened the device.
+        Returns once the device is released; a meter started while suspended
+        waits for `resume`.
         """
-        self._close()
+        with self._state:
+            self._suspended = True
+            self._requested += 1
+            generation = self._requested
+        self._spawn(self._reconcile)
+        with self._state:
+            self._state.wait_for(lambda: self._applied >= generation)
 
     def resume(self) -> None:
         """Take it back, unless the meter has since been stopped outright."""
-        if self._wanted and self._stream is None:
-            self._listen()
+        with self._state:
+            if not self._suspended:
+                return
+            self._suspended = False
+            if not self._wanted:
+                return
+            self._requested += 1
+        self._spawn(self._reconcile)
 
-    def _listen(self) -> None:
+    def _reconcile(self) -> None:
+        with self._io:
+            while True:
+                with self._state:
+                    if self._applied == self._requested:
+                        return
+                    generation = self._requested
+                    device = self._device
+                    listen = self._wanted and not self._suspended
+                try:
+                    self._close()
+                    if listen:
+                        self._listen(device)
+                finally:
+                    with self._state:
+                        self._applied = generation
+                        self._state.notify_all()
+
+    def _listen(self, device: str | None) -> None:
         try:
-            self._stream = self._open(self._device)
+            self._stream = self._open(device)
         except Exception:
-            if self._device is None:
+            if device is None:
                 log.debug("no input device to monitor", exc_info=True)
                 return
             try:
@@ -145,8 +199,10 @@ class LevelMonitor:
 
     def stop(self) -> None:
         """Done with the microphone — the pane closed, the page moved on."""
-        self._wanted = False
-        self._close()
+        with self._state:
+            self._wanted = False
+            self._requested += 1
+        self._spawn(self._reconcile)
 
     def _close(self) -> None:
         if self._stream is not None:
