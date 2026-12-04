@@ -103,6 +103,7 @@ class Download:
     def __init__(self, on_progress: Callable[[Progress], None] | None = None) -> None:
         self._on_progress = on_progress
         self._stop = threading.Event()
+        self._superseded = False
         self._expected = 0
         self._banked = 0
         self._in_flight = 0
@@ -123,6 +124,14 @@ class Download:
 
     def cancel(self) -> None:
         self._stop.set()
+
+    def supersede(self) -> None:
+        self._superseded = True
+        self._stop.set()
+
+    @property
+    def superseded(self) -> bool:
+        return self._superseded
 
     @property
     def cancelled(self) -> bool:
