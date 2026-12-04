@@ -167,3 +167,28 @@ def test_a_named_device_that_is_gone_falls_back_to_the_default(monkeypatch):
     monitor.start("Unplugged Headset")
     assert made and made[0].kwargs["device"] is None
     assert made[0].started
+
+
+def test_the_recorder_falls_back_to_the_default_device(monkeypatch):
+    opened = []
+
+    def input_stream(**kwargs):
+        opened.append(kwargs["device"])
+        if kwargs["device"] is not None:
+            raise OSError("gone")
+        return FakeStream(**kwargs)
+
+    monkeypatch.setattr(audio.sd, "InputStream", input_stream)
+    recorder = audio.Recorder(device="Unplugged")
+    recorder.start()
+    assert opened == ["Unplugged", None]
+    recorder.stop()
+
+
+def test_the_recorder_raises_when_the_default_device_fails(monkeypatch):
+    def boom(**kwargs):
+        raise OSError("no mic")
+
+    monkeypatch.setattr(audio.sd, "InputStream", boom)
+    with pytest.raises(OSError):
+        audio.Recorder().start()

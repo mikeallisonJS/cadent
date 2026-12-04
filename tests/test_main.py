@@ -27,3 +27,28 @@ def test_path_untouched_when_no_support_pack(tmp_path, monkeypatch, pinned_win32
     entry._enable_cuda_support_pack()
 
     assert os.environ["PATH"] == "C:\\existing"
+
+
+def test_main_activates_the_support_pack_before_importing_the_app(monkeypatch):
+    import sys
+    import types
+    from types import SimpleNamespace
+
+    from cadent import platform
+
+    order = []
+
+    class RecordingAppModule(types.ModuleType):
+        def __getattr__(self, name):
+            if name != "CadentApp":
+                raise AttributeError(name)
+            order.append("app imported")
+            return object
+
+    monkeypatch.setitem(sys.modules, "cadent.app", RecordingAppModule("cadent.app"))
+    monkeypatch.setattr(entry, "_enable_cuda_support_pack", lambda: order.append("pack"))
+    already_running = SimpleNamespace(single_instance=SimpleNamespace(acquire=lambda: False))
+    monkeypatch.setattr(platform, "current", lambda: already_running)
+
+    assert entry.main() == 1
+    assert order == ["pack", "app imported"]

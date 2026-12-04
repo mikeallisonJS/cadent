@@ -150,5 +150,5 @@ def announce(widget: QWidget, message: str | None = None) -> None:
     try:
         QAccessible.updateAccessibility(
             QAccessibleEvent(widget, QAccessible.Event.Alert))
-    except Exception:  # pragma: no cover
+    except RuntimeError:
         log.debug("accessibility alert failed", exc_info=True)
