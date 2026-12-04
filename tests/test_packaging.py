@@ -83,8 +83,8 @@ def test_microphone_usage_description_is_present_and_says_something():
 
 
 def test_version_keys_are_grafted_on_not_baked_in():
-    """The tag supplies the version (no package metadata survives the freeze),
-    so the literal must not carry a stale one — only the env-fed lines below
+    """The tag supplies the version (CFBundleVersion is not read from package
+    metadata), so the literal must not carry a stale one — only the env-fed lines below
     it may set these."""
     static = literal(SPEC, "INFO_PLIST")
     assert "CFBundleShortVersionString" not in static

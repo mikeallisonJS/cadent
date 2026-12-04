@@ -13,6 +13,8 @@
 import os
 import sys
 
+from PyInstaller.utils.hooks import copy_metadata
+
 IS_DARWIN = sys.platform == "darwin"
 IS_LINUX = sys.platform.startswith("linux")
 
@@ -24,8 +26,7 @@ IS_LINUX = sys.platform.startswith("linux")
 BUNDLE_ID = "com.mikeallisonjs.cadent"
 
 # CFBundleVersion is what macOS compares across updates, and pyproject's
-# version never reaches a frozen build (no package metadata is collected — see
-# cadent/__init__.py), so the tag supplies it. Digits and dots only, which is
+# version is whatever was installed when the build ran, so the tag supplies it. Digits and dots only, which is
 # why this default is a bare 0.0.0 where the Windows leg's dev marker is
 # "0.0.0-dev" — macOS rejects the suffix rather than ignoring it.
 VERSION = os.environ.get("CADENT_VERSION", "0.0.0")
@@ -105,7 +106,7 @@ a = Analysis(
     binaries=portaudio_binaries(),
     # The mark (#73): rasterised PNGs loaded by QIcon.addFile at runtime, so
     # Qt's SVG image-format plugin never has to survive the freeze.
-    datas=[(os.path.join(SPECPATH, "icons"), "icons")],
+    datas=[(os.path.join(SPECPATH, "icons"), "icons")] + copy_metadata("cadent"),
     hiddenimports=[],
     hookspath=[os.path.join(SPECPATH, "hooks")],
     hooksconfig={},

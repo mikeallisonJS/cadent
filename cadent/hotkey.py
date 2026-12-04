@@ -97,10 +97,13 @@ class PushToTalk:
             action = self._queue.get()
             if action is None:
                 return
-            try:
-                self._handlers[action]()
-            except Exception:
-                log.exception("hotkey action %s failed", action)
+            self._invoke_safely(action)
+
+    def _invoke_safely(self, action: Action) -> None:
+        try:
+            self._handlers[action]()
+        except Exception:
+            log.exception("hotkey action %s failed", action)
 
     def start(self) -> None:
         if self._running:
