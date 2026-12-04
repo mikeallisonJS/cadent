@@ -122,6 +122,7 @@ class CadentApp:
         self.settings_window: SettingsWindow | None = None
         self.wizard = None
         self._toast_target: tuple[str, str] | None = None
+        self._toast_lock = threading.Lock()
         self._permission_granted: bool | None = None
         self._dropped_hotwords: list[str] = []
         self._downloads: dict[str, downloads.Download] = {}
@@ -610,11 +611,13 @@ class CadentApp:
 
     def _toast(self, title: str, body: str, icon: QSystemTrayIcon.MessageIcon,
                ms: int, target: tuple[str, str] | None = None) -> None:
-        self._toast_target = target
-        self.tray.message(title, body, icon, ms)
+        with self._toast_lock:
+            self._toast_target = target
+            self.tray.message(title, body, icon, ms)
 
     def _on_toast_clicked(self) -> None:
-        target, self._toast_target = self._toast_target, None
+        with self._toast_lock:
+            target, self._toast_target = self._toast_target, None
         if target is None:
             return
         pane, process = target
