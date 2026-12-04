@@ -149,7 +149,7 @@ class Injector:
 
     def _type_text(self, text: str, override: AppOverride) -> bool:
         units = _utf16_units(text)
-        chunk = override.chunk_size or len(units)
+        chunk = override.effective_chunk_size(len(units))
         for i in range(0, len(units), chunk):
             if not self._platform.keyboard.send_text_units(units[i:i + chunk]):
                 return False
@@ -159,21 +159,19 @@ class Injector:
 
     def _clipboard_paste(self, text: str, override: AppOverride) -> None:
         clipboard = self._platform.clipboard
-        restore = (override.restore_clipboard
-                   and canonical_strategy(override.strategy) != "clipboard-no-restore")
-        saved = clipboard.get_text() if restore else None
+        saved = clipboard.get_text() if override.effective_restore_clipboard else None
 
         clipboard.set_text(text, exclude_from_history=True)
         seq_after_set = clipboard.sequence_number()
 
         table = self._platform.capabilities.keycode_table
-        chord = override.paste_chord or self._platform.capabilities.paste_chord
+        chord = override.effective_paste_chord(self._platform.capabilities.paste_chord)
         keys = (parse_paste_chord(chord, table)
                 or parse_paste_chord(self._platform.capabilities.paste_chord, table))
         self._platform.keyboard.send_chord(keys)
         time.sleep(max(override.settle_delay_ms, 0) / 1000)
 
-        if (restore and saved is not None
+        if (saved is not None
                 and clipboard.sequence_number() == seq_after_set):
             clipboard.set_text(saved, exclude_from_history=False)
 
