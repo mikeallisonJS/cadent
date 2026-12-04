@@ -20,8 +20,6 @@ drag handle is offered — reordering would be theater.**
 
 from __future__ import annotations
 
-from dataclasses import replace
-
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QBrush, QColor
 from PySide6.QtWidgets import (
@@ -40,7 +38,7 @@ from PySide6.QtWidgets import (
 )
 
 from .. import a11y, platform, settings
-from ..config import AppOverride
+from ..config import AppOverride, fresh_default_overrides
 from ..inject import parse_paste_chord
 from .context import PaneContext
 from .widgets import (
@@ -66,6 +64,22 @@ NOTEPAD_SETTLE_NOTE = ("A cold Notepad can take over 150 ms to process a "
 
 
 SESSION_NOTE = "Overrides and auto-learn don't apply in this session."
+
+FLASH_MS = 700
+
+ROW_PADDING = 6
+
+
+def _fit_row_to_cell_widget(table: QTableWidget, row: int,
+                            widget: QWidget) -> None:
+    table.setRowHeight(row, widget.sizeHint().height() + ROW_PADDING)
+
+
+def _strategy_changed(override: AppOverride, chosen: str) -> bool:
+    if chosen == override.strategy:
+        return False
+    return not (chosen == "clipboard"
+                and override.strategy == "clipboard-no-restore")
 
 
 class OverridesPane(QWidget):
@@ -119,8 +133,7 @@ class OverridesPane(QWidget):
             self.strategy.addItem(caption, value)
         self.strategy.activated.connect(lambda _i: self._commit_strategy())
 
-        self.table.setColumnWidth(
-            1, self.strategy.minimumSizeHint().width() + int(t["sp_3"]) * 2)
+        self._size_strategy_column()
 
         self.chunk_size = QSpinBox()
         self.chunk_size.setRange(0, 4096)
@@ -204,12 +217,20 @@ class OverridesPane(QWidget):
         self.restore_clipboard.toggled.connect(lambda _on: self._commit_knobs())
 
         bind_table_keys(self, self.table, self._remove, self.undo)
-        self._populate_add_suggestions()
+        if platform.current().capabilities.app_picker:
+            self._relist_running_apps()
+        else:
+            self._seed_process_suggestions()
         self.reload()
+
+    def _size_strategy_column(self) -> None:
+        padding = int(self.ctx.tokens["sp_3"]) * 2
+        self.table.setColumnWidth(
+            1, self.strategy.minimumSizeHint().width() + padding)
 
     def showEvent(self, event) -> None:  # noqa: N802
         if platform.current().capabilities.app_picker:
-            self._populate_add_suggestions()
+            self._relist_running_apps()
         super().showEvent(event)
 
     @property
@@ -240,7 +261,7 @@ class OverridesPane(QWidget):
             strategy.activated.connect(
                 lambda _i, o=override, c=strategy: self._set_strategy(o, c))
             self.table.setCellWidget(i, 1, strategy)
-            self.table.setRowHeight(i, strategy.sizeHint().height() + 6)
+            _fit_row_to_cell_widget(self.table, i, strategy)
             chip = QTableWidgetItem("learned" if override.learned else "")
             if override.learned:
                 chip.setToolTip(LEARNED_TOOLTIP)
@@ -272,7 +293,7 @@ class OverridesPane(QWidget):
             return
         item.setBackground(QColor(self.ctx.tokens["accent_soft_bg"]))
         a11y.announce(self.table, f"{item.text()} already has an override.")
-        QTimer.singleShot(700, self, lambda: self._unflash(row))
+        QTimer.singleShot(FLASH_MS, self, lambda: self._unflash(row))
 
     def _unflash(self, row: int) -> None:
         item = self.table.item(row, 0)
@@ -334,9 +355,7 @@ class OverridesPane(QWidget):
 
     def _set_strategy(self, override: AppOverride, combo: QComboBox) -> None:
         chosen = combo.currentData()
-        if chosen == override.strategy or (
-                chosen == "clipboard"
-                and override.strategy == "clipboard-no-restore"):
+        if not _strategy_changed(override, chosen):
             return
         override.strategy = chosen
         self._write()
@@ -348,9 +367,7 @@ class OverridesPane(QWidget):
         if override is None:
             return
         chosen = self.strategy.currentData()
-        if chosen == override.strategy or (
-                chosen == "clipboard"
-                and override.strategy == "clipboard-no-restore"):
+        if not _strategy_changed(override, chosen):
             return
         override.strategy = chosen
         self._write()
@@ -372,14 +389,14 @@ class OverridesPane(QWidget):
     def _write(self) -> None:
         self.ctx.set("app_overrides")
 
-    def _populate_add_suggestions(self) -> None:
-        if platform.current().capabilities.app_picker:
-            typed = self.add_combo.currentText()
-            self.add_combo.clear()
-            for display, identity in platform.current().focused_app.running_apps():
-                self.add_combo.addItem(f"{display} — {identity}", identity)
-            self.add_combo.setCurrentText(typed)
-            return
+    def _relist_running_apps(self) -> None:
+        typed = self.add_combo.currentText()
+        self.add_combo.clear()
+        for display, identity in platform.current().focused_app.running_apps():
+            self.add_combo.addItem(f"{display} — {identity}", identity)
+        self.add_combo.setCurrentText(typed)
+
+    def _seed_process_suggestions(self) -> None:
         suggestions: list[str] = []
         history = self.ctx.history
         if history is not None:
@@ -452,8 +469,7 @@ class OverridesPane(QWidget):
 
     def _restore_defaults(self) -> None:
         present = {o.process.lower() for o in self.overrides}
-        added = [replace(d)
-                 for d in platform.current().capabilities.default_overrides
+        added = [d for d in fresh_default_overrides()
                  if d.process.lower() not in present]
         if not added:
             return

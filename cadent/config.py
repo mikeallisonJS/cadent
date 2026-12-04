@@ -69,7 +69,7 @@ def _capabilities():
     return platform.current().capabilities
 
 
-def _seed_overrides() -> list[AppOverride]:
+def fresh_default_overrides() -> list[AppOverride]:
     return [replace(o) for o in _capabilities().default_overrides]
 
 
@@ -133,7 +133,7 @@ class Config:
     injection_method: str = field(default_factory=lambda: _capabilities()
                                   .default_injection_strategy)
     app_overrides: list[AppOverride] = field(
-        default_factory=lambda: _seed_overrides())
+        default_factory=lambda: fresh_default_overrides())
 
     history_enabled: bool = True
     history_retention_days: int = 0
@@ -231,7 +231,7 @@ def _sanitize(cfg: Config, supplied: dict) -> tuple[Config, list[SanitizeIssue]]
 
 def _parse_overrides(raw: object) -> list[AppOverride]:
     if not isinstance(raw, list):
-        return _seed_overrides()
+        return fresh_default_overrides()
     known = {f.name for f in fields(AppOverride)}
     result: list[AppOverride] = []
     for entry in raw:

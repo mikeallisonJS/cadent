@@ -2040,3 +2040,17 @@ def test_tray_less_settings_shows_footer_and_row_and_follows_the_host(qt_app, pa
     hosted[0] = True
     win.refresh_tray()
     assert not win.footer.isVisible() and not win.general.tray_row.isVisible()
+
+
+def test_reloading_inside_the_flash_window_does_not_crash(window, qt_app):
+    from PySide6.QtTest import QTest
+
+    from cadent.settings_ui import overrides as pane
+
+    window.overrides.add_combo.setCurrentText("notepad.exe")
+    window.overrides._add()
+    window.overrides.reload()
+    window.overrides.table.setRowCount(0)
+    QTest.qWait(pane.FLASH_MS + 100)
+    window.overrides.reload()
+    assert window.overrides.table.rowCount() > 0
