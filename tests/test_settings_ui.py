@@ -70,6 +70,9 @@ def window(qt_app, paths):
                          devices=["Rode NT-USB Mini", "Realtek HD Audio"],
                          capture_keys=capture)
     win.capture = capture
+    watcher = win.vocabulary.watcher
+    if watcher.files():
+        watcher.removePaths(watcher.files())
     win.vocabulary.reload()
     yield win
     win.close()
