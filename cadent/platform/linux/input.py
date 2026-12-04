@@ -33,9 +33,10 @@ from .portal import Portal, PortalError
 log = logging.getLogger(__name__)
 
 SESSION_IFACE = "org.freedesktop.portal.Session"
-DICTATE, CLEANUP = "dictate", "cleanup"
+DICTATE, CLEANUP, PAUSE = "dictate", "cleanup", "pause"
 DESCRIPTIONS = {DICTATE: "Dictate with Cadent",
-                CLEANUP: "Turn Cadent's cleanup on or off"}
+                CLEANUP: "Turn Cadent's cleanup on or off",
+                PAUSE: "Pause or resume Cadent's dictation"}
 HEALTH_TTL = 2.0
 
 TOKEN_KEY = "remote_desktop"

@@ -326,6 +326,41 @@ def test_keys_that_are_not_a_hotkey_are_explained_and_nothing_is_written(window)
     assert not shown(window.hotkeys.error)
 
 
+def test_the_pause_hotkey_is_recorded_and_backspace_leaves_it_unset(window):
+    """No pause chord by default (#65); one can be recorded, and Backspace
+    while recording takes it away again — Escape still keeps what was there."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    button = window.hotkeys.pause_hotkey
+    assert button.text() == "None"
+    button.click()
+    window.capture.tap(F9)
+    assert written(window)["pause_hotkey"] == "f9"
+    assert button.text() == "F9"
+    button.click()
+    QTest.keyClick(button, Qt.Key.Key_Escape)
+    assert window.store.config.pause_hotkey == "f9"
+    button.click()
+    QTest.keyClick(button, Qt.Key.Key_Backspace)
+    assert not button.recording and window.capture.releases == 3
+    assert written(window)["pause_hotkey"] == ""
+    assert button.text() == "None"
+
+
+def test_backspace_does_not_unset_the_dictation_or_cleanup_hotkey(window):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    for button in (window.hotkeys.hotkey, window.hotkeys.cleanup_hotkey):
+        button.click()
+        QTest.keyClick(button, Qt.Key.Key_Backspace)
+        assert button.recording
+        button.cancel()
+    assert window.store.config.hotkey == Config().hotkey
+    assert window.store.config.cleanup_hotkey == Config().cleanup_hotkey
+
+
 def test_the_side_switch_records_the_modifier_that_was_pressed(window):
     window.hotkeys.sided.setChecked(True)
     window.hotkeys.hotkey.click()
@@ -1955,7 +1990,7 @@ def test_reduced_pane_shows_the_note_and_stays_editable(qt_app, paths, monkeypat
 
 
 def portal_window(paths, monkeypatch, *, hotkey_available=True, bindings=None,
-                  hotkey="<ctrl>+<cmd>"):
+                  hotkey="<ctrl>+<cmd>", pause_hotkey=""):
     import dataclasses
 
     from conftest import FakeHotkeyTap, make_platform
@@ -1974,6 +2009,7 @@ def portal_window(paths, monkeypatch, *, hotkey_available=True, bindings=None,
                         dataclasses.replace(plat, capabilities=caps))
     store = ConfigStore(paths / "config.json")
     store.set("hotkey", hotkey)
+    store.set("pause_hotkey", pause_hotkey)
     return SettingsWindow(store, tokens=tokens("dark"), devices=[])
 
 
@@ -1986,6 +2022,28 @@ def test_the_hotkeys_pane_shows_what_the_desktop_reports(
     assert "owns this shortcut" in pane.hotkey_note
     assert pane.hotkey.text() == "Ctrl+Meta+Space"
     assert pane.cleanup_hotkey.text() == "Ctrl+Super+C"
+    assert pane.pause_hotkey.text() == "Off"
+    win.close()
+
+
+def test_a_desktop_bound_pause_hotkey_shows_the_desktops_words(
+        qt_app, paths, monkeypatch):
+    pytest.importorskip("jeepney")
+    win = portal_window(paths, monkeypatch, hotkey="<ctrl>+<cmd>+space",
+                        pause_hotkey="<ctrl>+<cmd>+p",
+                        bindings={"pause": "Ctrl+Meta+P"})
+    assert win.hotkeys.pause_hotkey.text() == "Ctrl+Meta+P"
+    win.close()
+
+
+def test_a_modifier_only_pause_hotkey_is_off_under_a_desktop_shortcut(
+        qt_app, paths, monkeypatch):
+    pytest.importorskip("jeepney")
+    win = portal_window(paths, monkeypatch, hotkey="<ctrl>+<cmd>+space",
+                        pause_hotkey="<ctrl>+<alt>")
+    assert win.hotkeys.pause_hotkey.text() == "Off"
+    assert "left as it is" in win.hotkeys.config_note.text()
+    assert win.store.config.pause_hotkey == "<ctrl>+<alt>"
     win.close()
 
 
