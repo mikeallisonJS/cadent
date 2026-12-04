@@ -55,6 +55,7 @@ class _Bridge(QObject):
     paused_press = Signal()
     max_utterance = Signal()
     cleanup_hotkey = Signal()
+    pause_hotkey = Signal()
     llm_ready = Signal()
     llm_failed = Signal(str)
     gpu_offer = Signal()
@@ -139,6 +140,7 @@ class CadentApp:
         self.bridge.stt_failed.connect(self._handle_stt_failure)
         self.bridge.stt_loaded.connect(self._handle_stt_loaded)
         self.bridge.cleanup_hotkey.connect(self._on_cleanup_hotkey)
+        self.bridge.pause_hotkey.connect(self._on_pause_hotkey)
         self.bridge.llm_ready.connect(self._handle_llm_ready)
         self.bridge.llm_failed.connect(self._handle_llm_failure)
         self.bridge.gpu_offer.connect(self._on_gpu_offer)
@@ -400,7 +402,15 @@ class CadentApp:
                               self.config.cleanup_hotkey,
                               caps.default_cleanup_combo, caps),
                           on_cleanup_toggle=self.bridge.cleanup_hotkey.emit,
-                          platform=self.platform)
+                          platform=self.platform,
+                          pause_combo=self._pause_combo(),
+                          on_pause_toggle=self.bridge.pause_hotkey.emit)
+
+    def _pause_combo(self) -> str | None:
+        if self.config.pause_hotkey == cfg.NO_CHORD:
+            return None
+        caps = self.platform.capabilities
+        return runnable_combo(self.config.pause_hotkey, cfg.NO_CHORD, caps) or None
 
     def _restart_ptt(self) -> None:
         self.ptt.stop()
@@ -440,6 +450,14 @@ class CadentApp:
                               "Cleanup on — transcripts are polished." if on
                               else "Cleanup off — raw transcripts.",
                               QSystemTrayIcon.MessageIcon.Information, 3_000)
+
+    def _on_pause_hotkey(self) -> None:
+        paused = not self.config.paused
+        self._toggle_pause(paused)
+        self.tray.message("Cadent",
+                          "Dictation paused — press the pause hotkey to resume."
+                          if paused else "Dictation resumed.",
+                          QSystemTrayIcon.MessageIcon.Information, 3_000)
 
     def _handle_llm_ready(self) -> None:
         self.tray.set_fault("cleanup-failed", False)

@@ -42,6 +42,8 @@ STT_RUNTIMES: dict[str, tuple[str, ...]] = {
 
 LLM_RUNTIMES = ("auto", "cpu")
 
+NO_CHORD = ""
+
 
 @dataclass
 class AppOverride:
@@ -112,6 +114,7 @@ class Config:
     hotkey_mode: str = "tap_or_hold"
     min_hold_ms: int = 200
     paused: bool = False
+    pause_hotkey: str = NO_CHORD
 
     input_device: str | None = None
     sample_rate: int = 16_000
@@ -212,9 +215,12 @@ def _sanitize(cfg: Config, supplied: dict) -> tuple[Config, list[SanitizeIssue]]
     if cfg.hotkey_mode not in ("hold", "toggle", "tap_or_hold"):
         reset("hotkey_mode", defaults.hotkey_mode)
     table = _capabilities().keycode_table
-    for name in ("hotkey", "cleanup_hotkey"):
+    for name in ("hotkey", "cleanup_hotkey", "pause_hotkey"):
+        combo = getattr(cfg, name)
+        if combo == NO_CHORD == getattr(defaults, name):
+            continue
         try:
-            parse_combo(getattr(cfg, name), table)
+            parse_combo(combo, table)
         except ValueError:
             reset(name, getattr(defaults, name))
     if cfg.theme not in ("system", "light", "dark"):

@@ -50,7 +50,7 @@ FIELD_PANES: dict[str, str] = {
     "overlay_position_custom": "general", "overlay_anchor_x": "general",
     "overlay_anchor_y": "general", "setup_complete": "general",
     "hotkey": "hotkeys", "hotkey_mode": "hotkeys", "cleanup_hotkey": "hotkeys",
-    "min_hold_ms": "hotkeys",
+    "pause_hotkey": "hotkeys", "min_hold_ms": "hotkeys",
     "stt_engine": "speech", "stt_model": "speech", "stt_device": "speech",
     "cleanup_mode": "speech", "llm_model_path": "speech", "llm_max_tokens": "speech",
     "llm_runtime": "speech",

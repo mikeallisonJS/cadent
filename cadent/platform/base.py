@@ -203,14 +203,16 @@ class HotkeyTap(Protocol):
               chords: tuple[str, ...] = ()) -> None:
         """Begin listening; on_event(keycode, is_down, injected) is called on
         the hook's own thread and must stay fast. `chords` are the combos a
-        shortcut-binding platform must register; a global hook ignores them."""
+        shortcut-binding platform must register, in `bindings()` id order
+        (dictate, cleanup, pause); an empty one is not bound. A global hook
+        ignores them."""
         ...
 
     def stop(self) -> None: ...
 
     def bindings(self) -> dict[str, str]:
         """Where the desktop owns the shortcut: shortcut id ("dictate",
-        "cleanup") → the binding it reports, in its own words. Empty where
+        "cleanup", "pause") → the binding it reports, in its own words. Empty where
         Cadent's hook is authoritative."""
         ...
 

@@ -75,3 +75,46 @@ def test_releasing_the_capture_gives_the_chord_back(ptt, fake_platform):
     tap.press(WIN_L)
     settle(ptt)
     assert len(ptt.started) == 1
+
+
+F8, F9 = 0x77, 0x78
+
+
+def toggles_ptt(fake_platform, **chords):
+    fired = []
+    p = PushToTalk("<ctrl>+<cmd>", "hold", lambda: None, lambda: None, lambda: None,
+                   min_hold_s=0.0, platform=fake_platform,
+                   on_cleanup_toggle=lambda: fired.append("cleanup"),
+                   on_pause_toggle=lambda: fired.append("pause"), **chords)
+    p.start()
+    p.fired = fired
+    return p
+
+
+def tap_key(tap, keycode):
+    tap.press(keycode)
+    tap.release(keycode)
+
+
+def test_the_pause_chord_toggles_pause_and_leaves_cleanup_alone(fake_platform):
+    ptt = toggles_ptt(fake_platform, cleanup_combo="f9", pause_combo="f8")
+    tap_key(fake_platform.hotkey_tap, F8)
+    tap_key(fake_platform.hotkey_tap, F9)
+    tap_key(fake_platform.hotkey_tap, F8)
+    settle(ptt)
+    ptt.stop()
+    assert ptt.fired == ["pause", "cleanup", "pause"]
+
+
+def test_no_pause_chord_means_no_pause_toggle(fake_platform):
+    ptt = toggles_ptt(fake_platform, cleanup_combo="f9", pause_combo=None)
+    tap_key(fake_platform.hotkey_tap, F8)
+    settle(ptt)
+    ptt.stop()
+    assert ptt.fired == []
+
+
+def test_the_tap_is_handed_every_chord_in_shortcut_order(fake_platform):
+    ptt = toggles_ptt(fake_platform, pause_combo="f8")
+    ptt.stop()
+    assert fake_platform.hotkey_tap.chords == ("<ctrl>+<cmd>", "", "f8")
