@@ -38,6 +38,7 @@ def app():
     instance.tray = types.SimpleNamespace(set_fault=lambda *_: None)
     instance.settings_window = None
     instance.wizard = None
+    instance._permission_granted = None
     return instance
 
 

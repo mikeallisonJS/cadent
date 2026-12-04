@@ -69,8 +69,6 @@ class _Bridge(QObject):
 
 
 class CadentApp:
-    _permission_granted: bool | None = None
-
     def __init__(self, platform: platform_pkg.Platform | None = None) -> None:
         self.platform = platform or platform_pkg.current()
         self.store = ConfigStore()
@@ -124,6 +122,8 @@ class CadentApp:
         self.settings_window: SettingsWindow | None = None
         self.wizard = None
         self._toast_target: tuple[str, str] | None = None
+        self._toast_lock = threading.Lock()
+        self._permission_granted: bool | None = None
         self._dropped_hotwords: list[str] = []
         self._downloads: dict[str, downloads.Download] = {}
 
@@ -171,8 +171,11 @@ class CadentApp:
 
         threading.Thread(target=self._load_stt, daemon=True).start()
         threading.Thread(target=hardware.detect_safely, daemon=True).start()
-        if self.config.cleanup_mode and not self.config.paused:
+        if self._llm_wanted():
             self.llm_lifecycle.set_wanted(True)
+
+    def _llm_wanted(self) -> bool:
+        return self.config.cleanup_mode and not self.config.paused
 
     def _get_stt(self):
         return self._stt
@@ -236,7 +239,7 @@ class CadentApp:
     def _fetch_and_load(self, request: tuple[str, str, str],
                         download: downloads.Download) -> str:
         model = request[1]
-        self.tray.message(
+        self._toast(
             "Cadent — one-time model download",
             f"Downloading speech model '{model}' from Hugging Face. "
             "This is the only network activity Cadent performs. "
@@ -261,7 +264,7 @@ class CadentApp:
                 return FAILED
             if not self._adopt_stt(engine, request):
                 return CANCELLED
-        self.tray.message("Cadent", "Speech model ready — dictate away.",
+        self._toast("Cadent", "Speech model ready — dictate away.",
                           QSystemTrayIcon.MessageIcon.Information, 4_000)
         return LOADED
 
@@ -333,12 +336,12 @@ class CadentApp:
                 return
             if not self._adopt_stt(engine, request):
                 return
-        self.tray.message("Cadent", "Speech engine restarted on CPU — dictate away.",
+        self._toast("Cadent", "Speech engine restarted on CPU — dictate away.",
                               QSystemTrayIcon.MessageIcon.Information, 4_000)
 
     def _on_gpu_offer(self) -> None:
         self.tray.offer_gpu_pack(self._pack_size())
-        self.tray.message(
+        self._toast(
             "Cadent — GPU detected",
             "Dictation is running on CPU, but this PC has an NVIDIA GPU. "
             f"Pick 'Download GPU support pack' ({self._pack_size()}, one-time) "
@@ -351,12 +354,12 @@ class CadentApp:
     def _pack_size(self) -> str:
         return gpu_pack.download_size(self.config.stt_engine)
 
-    def _on_gpu_download_clicked(self, engine: str | None = None) -> None:
-        edition = gpu_pack.edition_for(engine or self.config.stt_engine)
+    def _on_gpu_download_clicked(self, recommended_engine: str | None = None) -> None:
+        edition = gpu_pack.edition_for(recommended_engine or self.config.stt_engine)
         if edition is None:
             return
         self.tray.gpu_action.setEnabled(False)
-        self.tray.message(
+        self._toast(
             "Cadent — one-time GPU support pack download",
             f"Downloading {edition.what} ({edition.size}) from PyPI. "
             "This is the only network activity Cadent performs. "
@@ -377,14 +380,14 @@ class CadentApp:
     def _on_gpu_installed(self, detail: str) -> None:
         if detail:
             self.tray.gpu_action.setEnabled(True)
-            self.tray.message(
+            self._toast(
                 "Cadent — GPU support pack failed",
                 f"Download failed: {detail[:160]} "
                 "Pick it from the tray menu to retry.",
                 QSystemTrayIcon.MessageIcon.Warning, 8_000)
             return
         self.tray.withdraw_gpu_offer()
-        self.tray.message(
+        self._toast(
             "Cadent", "GPU support pack ready — restarting the speech engine on GPU.",
             QSystemTrayIcon.MessageIcon.Information, 4_000)
         self._stt = None
@@ -417,7 +420,7 @@ class CadentApp:
                 f"'{path.name}' isn't a model Cadent can download, and "
                 f"there's no file at {path}. Pick a cleanup model in "
                 "Settings, or choose your own file.")
-        self.tray.message(
+        self._toast(
             "Cadent — one-time model download",
             f"Downloading cleanup model '{path.name}' from Hugging Face. "
             "This is the only network activity Cadent performs. "
@@ -431,31 +434,31 @@ class CadentApp:
         if self.overlay is not None:
             self.overlay.set_cleanup(on)
         self.tray.set_cleanup(on)
-        self.llm_lifecycle.set_wanted(on and not self.config.paused)
+        self.llm_lifecycle.set_wanted(self._llm_wanted())
 
     def _on_cleanup_hotkey(self) -> None:
         on = not self.config.cleanup_mode
         self._apply_cleanup(on)
-        self.tray.message("Cadent",
+        self._toast("Cadent",
                               "Cleanup on — transcripts are polished." if on
                               else "Cleanup off — raw transcripts.",
                               QSystemTrayIcon.MessageIcon.Information, 3_000)
 
     def _handle_llm_ready(self) -> None:
         self.tray.set_fault("cleanup-failed", False)
-        self.tray.message("Cadent", "Cleanup ready — it's running now.",
+        self._toast("Cadent", "Cleanup ready — it's running now.",
                               QSystemTrayIcon.MessageIcon.Information, 3_000)
 
     def _handle_llm_failure(self, detail: str) -> None:
         self.tray.set_fault("cleanup-failed")
-        self.tray.message("Cadent — cleanup unavailable",
+        self._toast("Cadent — cleanup unavailable",
                               f"Cleanup model failed to load: {detail[:160]} "
                               "Dictation continues raw; toggle cleanup to retry.",
                               QSystemTrayIcon.MessageIcon.Warning, 8_000)
 
     def _on_start(self) -> None:
         if self.tray.ledger.setup_unfinished and not self._wizard_wants_hotkey():
-            self.tray.message(
+            self._toast(
                 "Cadent — setup isn't finished",
                 "Pick 'Finish setup…' from the tray menu to choose a speech "
                 "model. Dictation is off until then.",
@@ -527,20 +530,19 @@ class CadentApp:
             self.settings_window.ctx.dropped_hotwords = self._dropped_hotwords
             self.settings_window.vocabulary.refresh_budget_note()
         for notice in report.notices:
-            self._toast_target = ("vocabulary", "")
-            self.tray.message("Cadent", notice,
-                                  QSystemTrayIcon.MessageIcon.Warning, 6_000)
+            self._toast("Cadent", notice, QSystemTrayIcon.MessageIcon.Warning,
+                        6_000, target=("vocabulary", ""))
         if (report.outcome == "fallback" and report.typing_failed
                 and self.platform.capabilities.auto_learn_overrides):
             learned = learn_override(report.app_name, self.config.app_overrides)
             if learned is not None:
                 self.store.set("app_overrides")
-                self._toast_target = ("overrides", learned.process)
-                self.tray.message(
+                self._toast(
                     "Cadent — learned",
                     f"Pasting into {learned.process} from now on "
                     "(typing failed there).",
-                    QSystemTrayIcon.MessageIcon.Information, 6_000)
+                    QSystemTrayIcon.MessageIcon.Information, 6_000,
+                    target=("overrides", learned.process))
         if report.outcome in ("empty", "inserted", "fallback"):
             if self.overlay is not None:
                 self.overlay.hide_overlay()
@@ -550,15 +552,14 @@ class CadentApp:
             return
         if report.outcome == "not-ready":
             self._show_failure("Model loading")
-            self.tray.message(
+            self._toast(
                 "Cadent — not ready yet",
                 "The speech model is still loading — try again in a moment.",
                 QSystemTrayIcon.MessageIcon.Information, 5_000)
             return
         if report.outcome == "notify-only":
             self._show_failure("Not inserted")
-            self._toast_target = None
-            self.tray.message(
+            self._toast(
                 "Cadent — nothing inserted",
                 (report.detail or "This app can't receive synthetic input.")
                 + " The transcript is in History.",
@@ -568,7 +569,7 @@ class CadentApp:
             self._stt = None
             self.tray.set_fault("engine-on-cpu")
             self._show_failure("Dictation failed")
-            self.tray.message(
+            self._toast(
                 "Cadent — speech engine crashed",
                 "Nothing was transcribed. Restarting the speech engine on CPU…",
                 QSystemTrayIcon.MessageIcon.Warning, 8_000)
@@ -576,13 +577,13 @@ class CadentApp:
             return
         if not report.text:
             self._show_failure("Dictation failed")
-            self.tray.message("Cadent — dictation failed",
+            self._toast("Cadent — dictation failed",
                                   (report.detail or "unexpected error")[:200],
                                   QSystemTrayIcon.MessageIcon.Warning, 6_000)
             return
         self._show_failure("Insertion failed")
         where = "on your clipboard and in History" if report.on_clipboard else "in History"
-        self.tray.message("Cadent — insertion failed",
+        self._toast("Cadent — insertion failed",
                               f"The transcript is {where}.",
                               QSystemTrayIcon.MessageIcon.Warning, 6_000)
 
@@ -590,7 +591,7 @@ class CadentApp:
         if self.overlay is not None:
             self.overlay.show_failure(label)
         else:
-            self.tray.message("Cadent", label,
+            self._toast("Cadent", label,
                               QSystemTrayIcon.MessageIcon.Warning, 6_000)
 
     def _on_paused_press(self) -> None:
@@ -598,7 +599,7 @@ class CadentApp:
             self.overlay.show_paused()
 
     def _on_max_utterance_toast(self) -> None:
-        self.tray.message(
+        self._toast(
             "Cadent", f"Stopped at {self.config.max_utterance_seconds} s — "
             "transcribing what was captured.",
             QSystemTrayIcon.MessageIcon.Information, 5_000)
@@ -608,8 +609,15 @@ class CadentApp:
             return False
         return not hardware.any_speech_model_downloaded(cfg.MODELS_DIR)
 
+    def _toast(self, title: str, body: str, icon: QSystemTrayIcon.MessageIcon,
+               ms: int, target: tuple[str, str] | None = None) -> None:
+        with self._toast_lock:
+            self._toast_target = target
+            self.tray.message(title, body, icon, ms)
+
     def _on_toast_clicked(self) -> None:
-        target, self._toast_target = self._toast_target, None
+        with self._toast_lock:
+            target, self._toast_target = self._toast_target, None
         if target is None:
             return
         pane, process = target
@@ -619,7 +627,7 @@ class CadentApp:
 
     def _handle_stt_failure(self, detail: str) -> None:
         self.tray.set_fault("model-failed")
-        self.tray.message("Cadent — speech model failed to load",
+        self._toast("Cadent — speech model failed to load",
                               detail[:200], QSystemTrayIcon.MessageIcon.Critical, 10_000)
 
     def _handle_stt_loaded(self) -> None:
@@ -657,7 +665,7 @@ class CadentApp:
             self._end_recording()
             if self.overlay is not None:
                 self.overlay.hide_overlay()
-        self.llm_lifecycle.set_wanted(self.config.cleanup_mode and not checked)
+        self.llm_lifecycle.set_wanted(self._llm_wanted())
         self.tray.set_paused(checked)
 
     def _run_wizard(self) -> None:
@@ -757,7 +765,7 @@ class CadentApp:
         self.store.set("setup_complete", True)
         if self._stt is None:
             threading.Thread(target=self._load_stt, daemon=True).start()
-        if self.config.cleanup_mode and not self.config.paused:
+        if self._llm_wanted():
             self.llm_lifecycle.set_wanted(True)
 
     def _input_devices(self) -> list[str]:
@@ -823,8 +831,7 @@ class CadentApp:
             self.cleaner.model_path = self.config.llm_model_path
             self.cleaner.max_tokens = self.config.llm_max_tokens
             self.cleaner.wanted_runtime = self.config.llm_runtime
-            self.llm_lifecycle.set_wanted(self.config.cleanup_mode
-                                          and not self.config.paused)
+            self.llm_lifecycle.set_wanted(self._llm_wanted())
         self.tray.refresh()
 
     def _on_theme_preference(self, preference: str) -> None:
