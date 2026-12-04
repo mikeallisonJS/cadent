@@ -192,23 +192,118 @@ class TapChord:
         return fired
 
 
+class _HoldMode:
+    def __init__(self, min_hold_s: float) -> None:
+        self._min_hold_s = min_hold_s
+        self._active = False
+        self._start_t = 0.0
+
+    def other_key_down(self) -> list[Action]:
+        if self._active:
+            self._active = False
+            return [Action.DISCARD]
+        return []
+
+    def chord_down(self, now: float) -> list[Action]:
+        if self._active:
+            return []
+        self._active = True
+        self._start_t = now
+        return [Action.MASK_MENU, Action.START]
+
+    def key_up(self, chord_broken: bool, chord_released: bool, now: float) -> list[Action]:
+        if not (self._active and chord_broken):
+            return []
+        self._active = False
+        held = now - self._start_t
+        return [Action.DISCARD if held < self._min_hold_s else Action.STOP]
+
+
+class _ToggleMode:
+    def __init__(self) -> None:
+        self._on = False
+        self._armed = True
+
+    def other_key_down(self) -> list[Action]:
+        return []
+
+    def chord_down(self, now: float) -> list[Action]:
+        if not self._armed:
+            return []
+        self._armed = False
+        self._on = not self._on
+        return [Action.MASK_MENU, Action.START if self._on else Action.STOP]
+
+    def key_up(self, chord_broken: bool, chord_released: bool, now: float) -> list[Action]:
+        if chord_released:
+            self._armed = True
+        return []
+
+
+class _TapOrHoldMode:
+    def __init__(self, min_hold_s: float) -> None:
+        self._min_hold_s = min_hold_s
+        self._pressing = False
+        self._latched = False
+        self._press_started_recording = False
+        self._armed = True
+        self._start_t = 0.0
+
+    def other_key_down(self) -> list[Action]:
+        if self._pressing and self._press_started_recording:
+            self._pressing = False
+            self._latched = False
+            return [Action.DISCARD]
+        return []
+
+    def chord_down(self, now: float) -> list[Action]:
+        if not self._armed:
+            return []
+        self._armed = False
+        self._pressing = True
+        self._start_t = now
+        self._press_started_recording = not self._latched
+        if self._latched:
+            return [Action.MASK_MENU]
+        self._latched = True
+        return [Action.MASK_MENU, Action.START]
+
+    def key_up(self, chord_broken: bool, chord_released: bool, now: float) -> list[Action]:
+        actions: list[Action] = []
+        if self._pressing and chord_broken:
+            self._pressing = False
+            held = now - self._start_t
+            if not self._press_started_recording or held >= self._min_hold_s:
+                self._latched = False
+                actions.append(Action.STOP)
+        if chord_released:
+            self._armed = True
+        return actions
+
+
 MODES = ("hold", "toggle", "tap_or_hold")
+
+_ChordMode = _HoldMode | _ToggleMode | _TapOrHoldMode
+
+
+def _make_mode(mode: str, min_hold_s: float) -> _ChordMode:
+    if mode == "hold":
+        return _HoldMode(min_hold_s)
+    if mode == "toggle":
+        return _ToggleMode()
+    if mode == "tap_or_hold":
+        return _TapOrHoldMode(min_hold_s)
+    raise ValueError(f"Unknown hotkey mode: {mode!r}")
 
 
 class ChordStateMachine:
     def __init__(self, combo: str, mode: str = "hold", min_hold_s: float = 0.2) -> None:
-        if mode not in MODES:
-            raise ValueError(f"Unknown hotkey mode: {mode!r}")
+        self._state = _make_mode(mode, min_hold_s)
         self.mode = mode
         self.min_hold_s = min_hold_s
         self._groups = parse_combo(combo)
         self._chord_vks = frozenset().union(*self._groups)
         self._down: set[int] = set()
-        self._active = False
-        self._toggled = False
-        self._armed = True
-        self._press_started = False
-        self._start_t = 0.0
 
     def _satisfied(self) -> bool:
         return all(group & self._down for group in self._groups)
@@ -223,65 +318,14 @@ class ChordStateMachine:
         if vk in self._down:
             return []
         self._down.add(vk)
-
         if vk not in self._chord_vks:
-            if self.mode == "hold" and self._active:
-                self._active = False
-                return [Action.DISCARD]
-            if self.mode == "tap_or_hold" and self._active and self._press_started:
-                self._active = False
-                self._toggled = False
-                return [Action.DISCARD]
-            return []
-
+            return self._state.other_key_down()
         if not self._satisfied():
             return []
-
-        if self.mode == "hold":
-            if not self._active:
-                self._active = True
-                self._start_t = now
-                return [Action.MASK_MENU, Action.START]
-            return []
-
-        if not self._armed:
-            return []
-        self._armed = False
-
-        if self.mode == "tap_or_hold":
-            self._active = True
-            self._start_t = now
-            self._press_started = not self._toggled
-            if self._toggled:
-                return [Action.MASK_MENU]
-            self._toggled = True
-            return [Action.MASK_MENU, Action.START]
-
-        if self._toggled:
-            self._toggled = False
-            return [Action.MASK_MENU, Action.STOP]
-        self._toggled = True
-        return [Action.MASK_MENU, Action.START]
+        return self._state.chord_down(now)
 
     def _on_up(self, vk: int, now: float) -> list[Action]:
         self._down.discard(vk)
-        actions: list[Action] = []
-
-        if self.mode == "hold":
-            if self._active and vk in self._chord_vks and not self._satisfied():
-                self._active = False
-                held = now - self._start_t
-                actions.append(Action.DISCARD if held < self.min_hold_s else Action.STOP)
-        elif self.mode == "tap_or_hold":
-            if self._active and vk in self._chord_vks and not self._satisfied():
-                self._active = False
-                held = now - self._start_t
-                if not self._press_started or held >= self.min_hold_s:
-                    self._toggled = False
-                    actions.append(Action.STOP)
-            if not (self._chord_vks & self._down):
-                self._armed = True
-        elif not (self._chord_vks & self._down):
-            self._armed = True
-
-        return actions
+        chord_broken = vk in self._chord_vks and not self._satisfied()
+        chord_released = not (self._chord_vks & self._down)
+        return self._state.key_up(chord_broken, chord_released, now)
