@@ -43,18 +43,40 @@ STT_RUNTIMES: dict[str, tuple[str, ...]] = {
 LLM_RUNTIMES = ("auto", "cpu")
 
 
+PLATFORM_PASTE_CHORD = ""
+WHOLE_UTTERANCE = 0
+COLD_NOTEPAD_SETTLE_MS = 500
+
+
 @dataclass
 class AppOverride:
     """Per-app injection override (see docs/agents + M1 spec)."""
 
     process: str
     strategy: str = "clipboard"
-    paste_chord: str = ""
-    chunk_size: int = 0
+    paste_chord: str = PLATFORM_PASTE_CHORD
+    chunk_size: int = WHOLE_UTTERANCE
     chunk_delay_ms: int = 0
     settle_delay_ms: int = 150
     restore_clipboard: bool = True
     learned: bool = False
+
+    @property
+    def base_strategy(self) -> str:
+        """The strategy as the UI offers it: `clipboard-no-restore` is
+        `clipboard` with restoring switched off."""
+        return "clipboard" if self.strategy == "clipboard-no-restore" else self.strategy
+
+    @property
+    def effective_restore_clipboard(self) -> bool:
+        return (self.restore_clipboard
+                and self.strategy != "clipboard-no-restore")
+
+    def effective_paste_chord(self, platform_chord: str) -> str:
+        return self.paste_chord or platform_chord
+
+    def effective_chunk_size(self, utterance_length: int) -> int:
+        return self.chunk_size or utterance_length
 
 
 _TERMINALS = (
@@ -80,7 +102,7 @@ def _default_overrides() -> list[AppOverride]:
     ]
     overrides.append(AppOverride(process="mstsc.exe", strategy="clipboard"))
     overrides.append(AppOverride(process="notepad.exe", strategy="clipboard",
-                                 settle_delay_ms=500))
+                                 settle_delay_ms=COLD_NOTEPAD_SETTLE_MS))
     return overrides
 
 
