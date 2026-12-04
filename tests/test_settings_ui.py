@@ -70,9 +70,6 @@ def window(qt_app, paths):
                          devices=["Rode NT-USB Mini", "Realtek HD Audio"],
                          capture_keys=capture)
     win.capture = capture
-    win.ctx.vocab_path = paths / "vocabulary.json"
-    win.ctx.snippets_path = paths / "snippets.json"
-    win.ctx.config_path = paths / "config.json"
     win.vocabulary.reload()
     yield win
     win.close()
@@ -293,6 +290,20 @@ def test_a_hotkey_is_recorded_not_typed(window):
     assert written(window)["hotkey"] == "<ctrl>+<alt>"
     assert button.text() == "Ctrl+Alt" and not button.recording
     assert window.capture.releases == 1
+
+
+def test_space_and_enter_neither_click_nor_cancel_a_recording(window):
+    from PySide6.QtTest import QTest
+
+    button = window.hotkeys.hotkey
+    clicks = []
+    button.clicked.connect(lambda: clicks.append(1))
+    button.click()
+    clicks.clear()
+    for key in (Qt.Key.Key_Space, Qt.Key.Key_Return, Qt.Key.Key_Enter):
+        QTest.keyClick(button, key)
+    assert button.recording and not clicks
+    assert window.capture.releases == 0
 
 
 def test_escape_or_a_second_click_cancels_a_recording(window):
@@ -2054,3 +2065,12 @@ def test_reloading_inside_the_flash_window_does_not_crash(window, qt_app):
     QTest.qWait(pane.FLASH_MS + 100)
     window.overrides.reload()
     assert window.overrides.table.rowCount() > 0
+
+
+def test_a_model_change_across_engines_writes_engine_device_and_model_together(
+        speech_pane, gpu_box):
+    win = speech_pane(stt_device="cuda")
+    pick(win.speech.stt, "parakeet-tdt-0.6b-v2")
+    config = win.store.config
+    assert (config.stt_engine, config.stt_model) == ("parakeet", "parakeet-tdt-0.6b-v2")
+    assert config.stt_device in ("auto", "cuda")

@@ -132,7 +132,10 @@ class SettingsWindow(QDialog):
         self._t = tokens
 
         self.ctx = PaneContext(
-            store=store, tokens=tokens, devices=devices or [], history=history,
+            store=store,
+            vocab_path=store.path.with_name("vocabulary.json"),
+            snippets_path=store.path.with_name("snippets.json"),
+            config_path=store.path, tokens=tokens, devices=devices or [], history=history,
             mic_monitor=mic_monitor,
             applied=self._on_applied,
             request_theme=self.theme_requested.emit,

@@ -24,7 +24,7 @@ LISTENING = "Press your keys…"
 
 
 class ChordRecorderButton(QPushButton):
-    _key_event = Signal(int, bool)
+    _key_from_hook_thread = Signal(int, bool)
 
     def __init__(self, chord: str, *,
                  capture_keys: Callable[[Callable[[int, bool], None]], Callable[[], None]],
@@ -44,7 +44,7 @@ class ChordRecorderButton(QPushButton):
         self._release: Callable[[], None] | None = None
         self._show_chord()
         self.clicked.connect(self._toggle)
-        self._key_event.connect(self._on_key)
+        self._key_from_hook_thread.connect(self._on_key)
 
     @property
     def recording(self) -> bool:
@@ -66,7 +66,7 @@ class ChordRecorderButton(QPushButton):
         if self.recording:
             return
         self._recorder = ChordRecorder(self._table, self._sided())
-        self._release = self._capture_keys(self._key_event.emit)
+        self._release = self._capture_keys(self._key_from_hook_thread.emit)
         self.setText(LISTENING)
         self.setToolTip("Release to set, Escape to cancel")
         self._mark(True)

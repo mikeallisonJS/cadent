@@ -309,6 +309,23 @@ def test_recorder_spells_what_was_held_in_canonical_order():
         parse_combo(chord)
 
 
+def test_every_key_the_recorder_can_spell_parses_back():
+    from cadent.platform.keycodes import WIN32_KEYCODES
+
+    table = WIN32_KEYCODES
+    keys = [*table.chars.values(), *table.function_keys.values()]
+    for sided in (False, True):
+        for key in keys:
+            chord = record(*tap(CTRL_L, key), sided=sided).chord
+            assert chord is not None
+            parse_combo(chord, table)
+        for left, right in table.sides.values():
+            for code in (left, right):
+                chord = record(*tap(code, KEY_A), sided=sided).chord
+                assert chord is not None
+                parse_combo(chord, table)
+
+
 def test_recorder_waits_for_the_release_that_leaves_nothing_held():
     from cadent.chord import ChordRecorder
     from cadent.platform.keycodes import WIN32_KEYCODES
