@@ -332,17 +332,16 @@ def test_fallbacks(cfg: Config) -> dict:
             cleanup_mod.cleanup_timeout = real_timeout
         deadline = time.monotonic() + 60
         while time.monotonic() < deadline:
-            if cleaner._gen_lock.acquire(blocking=False):
-                cleaner._gen_lock.release()
+            if not cleaner._slot.occupied:
                 break
             time.sleep(0.5)
 
-        cleaner._gen_lock.acquire()
+        cleaner._slot.claim()
         try:
             scenarios.append(run("dictation-during-in-flight-generation",
                                  expect_raw=True))
         finally:
-            cleaner._gen_lock.release()
+            cleaner._slot.vacate()
 
         cleaner._llm = _CannedLLM(
             "The weather in Paris is lovely this time of year, with mild "
@@ -432,7 +431,7 @@ def test_flow_latency(cfg: Config) -> dict:
     ok = (gate is True) and all(r["landed"] and r["outcome"] == "inserted" for r in runs)
     return {"check": "flow-latency", "ok": ok, "model": cfg.stt_model,
             "llm": Path(cfg.llm_model_path).name, "llm_load_s": llm_load_s,
-            "llm_landed_on": cleaner_inner.runtime,
+            "llm_landed_on": cleaner_inner.landed_on,
             "flow_idle_rss_mb": flow_idle_rss, "runs": runs}
 
 
