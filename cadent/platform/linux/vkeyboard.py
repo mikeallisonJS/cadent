@@ -14,6 +14,7 @@ import logging
 import os
 import threading
 import time
+from typing import NamedTuple
 
 from . import wlclient
 from .input import KEYSYM_RETURN, KEYSYM_TAB, KEYSYM_UNICODE_BASE, codepoints, keysym_for
@@ -29,13 +30,19 @@ KEYMAP_FORMAT_XKB_V1 = 1
 KEY_RELEASED, KEY_PRESSED = 0, 1
 
 KEYCODE_BASE = 9
-MAX_KEYS = 200
+MAX_KEYSYMS_PER_KEYMAP = 200
+
+class Modifier(NamedTuple):
+    xkb_name: str
+    real_modifier: str
+    mask: int
+
 
 MODIFIERS = {
-    0xFFE1: ("Shift_L", "Shift", 0x01), 0xFFE2: ("Shift_R", "Shift", 0x01),
-    0xFFE3: ("Control_L", "Control", 0x04), 0xFFE4: ("Control_R", "Control", 0x04),
-    0xFFE9: ("Alt_L", "Mod1", 0x08), 0xFFEA: ("Alt_R", "Mod1", 0x08),
-    0xFFEB: ("Super_L", "Mod4", 0x40), 0xFFEC: ("Super_R", "Mod4", 0x40),
+    0xFFE1: Modifier("Shift_L", "Shift", 0x01), 0xFFE2: Modifier("Shift_R", "Shift", 0x01),
+    0xFFE3: Modifier("Control_L", "Control", 0x04), 0xFFE4: Modifier("Control_R", "Control", 0x04),
+    0xFFE9: Modifier("Alt_L", "Mod1", 0x08), 0xFFEA: Modifier("Alt_R", "Mod1", 0x08),
+    0xFFEB: Modifier("Super_L", "Mod4", 0x40), 0xFFEC: Modifier("Super_R", "Mod4", 0x40),
 }
 NAMED = {
     KEYSYM_RETURN: "Return", KEYSYM_TAB: "Tab", 0xFF08: "BackSpace",
@@ -43,7 +50,7 @@ NAMED = {
     0xFF52: "Up", 0xFF53: "Right", 0xFF54: "Down", 0xFF55: "Prior",
     0xFF56: "Next", 0xFF57: "End", 0xFF63: "Insert",
     **{0xFFBE + n: f"F{n + 1}" for n in range(12)},
-    **{keysym: name for keysym, (name, _, _) in MODIFIERS.items()},
+    **{keysym: mod.xkb_name for keysym, mod in MODIFIERS.items()},
 }
 
 
@@ -65,7 +72,7 @@ def build_keymap(keysyms: list[int]) -> str:
     codes = [f"<K{i}> = {KEYCODE_BASE + i};" for i in range(len(keysyms))]
     keys = [f"key <K{i}> {{ [ {name} ] }};"
             for i, name in enumerate(names) if name]
-    mods = [f"modifier_map {MODIFIERS[k][1]} {{ <K{i}> }};"
+    mods = [f"modifier_map {MODIFIERS[k].real_modifier} {{ <K{i}> }};"
             for i, k in enumerate(keysyms) if k in MODIFIERS]
     return "\n".join([
         "xkb_keymap {",
@@ -101,8 +108,8 @@ class VirtualKeyboard:
         keysyms = [keysym_for(p) for p in codepoints(units)]
         try:
             with self._lock:
-                for start in range(0, len(keysyms), MAX_KEYS):
-                    self._type(keysyms[start:start + MAX_KEYS])
+                for start in range(0, len(keysyms), MAX_KEYSYMS_PER_KEYMAP):
+                    self._type(keysyms[start:start + MAX_KEYSYMS_PER_KEYMAP])
         except OSError as exc:
             log.warning("typing through the virtual keyboard failed: %s", exc)
             return False
@@ -129,13 +136,13 @@ class VirtualKeyboard:
         mask = 0
         for keysym in keys:
             if keysym in MODIFIERS:
-                mask |= MODIFIERS[keysym][2]
+                mask |= MODIFIERS[keysym].mask
                 self._conn.send(self._keyboard, KB_MODIFIERS, mask, 0, 0, 0)
             self._key(evdev_code(distinct.index(keysym)), KEY_PRESSED)
         for keysym in reversed(keys):
             self._key(evdev_code(distinct.index(keysym)), KEY_RELEASED)
             if keysym in MODIFIERS:
-                mask &= ~MODIFIERS[keysym][2]
+                mask &= ~MODIFIERS[keysym].mask
                 self._conn.send(self._keyboard, KB_MODIFIERS, mask, 0, 0, 0)
 
     def _key(self, code: int, state: int) -> None:

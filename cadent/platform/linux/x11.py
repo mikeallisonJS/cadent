@@ -28,6 +28,7 @@ log = logging.getLogger(__name__)
 
 KEYSYM_RETURN, KEYSYM_TAB, KEYSYM_SHIFT_L = 0xFF0D, 0xFF09, 0xFFE1
 UNICODE_KEYSYM_BASE = 0x01000000
+LISTENER_JOIN_TIMEOUT_S = 2.0
 
 HELD_MODIFIER_MASK = (Xlib.X.ShiftMask | Xlib.X.ControlMask
                       | Xlib.X.Mod1Mask | Xlib.X.Mod4Mask)
@@ -67,7 +68,7 @@ class InjectionGate:
             return self._depth > 0 or time.monotonic() < self._until
 
 
-class _Connection:
+class _ReconnectingDisplay:
     def __init__(self) -> None:
         self.lock = threading.RLock()
         self._display: Xlib.display.Display | None = None
@@ -121,7 +122,7 @@ class X11Keyboard:
 
     def __init__(self, gate: InjectionGate | None = None) -> None:
         self._gate = gate or InjectionGate()
-        self._conn = _Connection()
+        self._conn = _ReconnectingDisplay()
 
     def send_text_units(self, units: list[int]) -> bool:
         raw = b"".join(u.to_bytes(2, "little") for u in units)
@@ -242,13 +243,13 @@ class X11Clipboard:
     moves it, so restoring is skipped when someone else copied meanwhile."""
 
     def __init__(self) -> None:
-        self._conn = _Connection()
+        self._conn = _ReconnectingDisplay()
         self._start_lock = threading.Lock()
         self._thread: threading.Thread | None = None
         self._cond = threading.Condition()
-        self._text: str | None = None
-        self._notifies = 0
-        self._own_notifies = 0
+        self._served_text: str | None = None
+        self._owner_changes = 0
+        self._owner_changes_to_us = 0
         self._replies: queue.Queue[str | None] = queue.Queue()
         self._window = None
         self._atoms: dict[str, int] = {}
@@ -256,31 +257,31 @@ class X11Clipboard:
     def get_text(self) -> str | None:
         self._ensure_running()
         with self._cond:
-            if self._text is not None:
-                return self._text
+            if self._served_text is not None:
+                return self._served_text
         return self._fetch()
 
     def set_text(self, text: str, exclude_from_history: bool) -> None:
         self._ensure_running()
         with self._conn.lock:
             display = self._conn.display
-            before = self._own_notifies
+            before = self._owner_changes_to_us
             with self._cond:
-                self._text = text
+                self._served_text = text
             self._window.set_selection_owner(self._atom("CLIPBOARD"), Xlib.X.CurrentTime)
             display.flush()
             if display.get_selection_owner(self._atom("CLIPBOARD")) != self._window:
                 with self._cond:
-                    self._text = None
+                    self._served_text = None
                 raise RuntimeError("could not take ownership of the X selection")
         with self._cond:
-            if not self._cond.wait_for(lambda: self._own_notifies > before,
+            if not self._cond.wait_for(lambda: self._owner_changes_to_us > before,
                                        SELECTION_WAIT_S):
                 log.debug("no XFixes notification for our own selection")
 
     def sequence_number(self) -> int:
         with self._cond:
-            return self._notifies
+            return self._owner_changes
 
     def _atom(self, name: str) -> int:
         if name not in self._atoms:
@@ -324,11 +325,11 @@ class X11Clipboard:
     def _dispatch(self, event) -> None:
         if isinstance(event, Xlib.ext.xfixes.SelectionNotify):
             with self._cond:
-                self._notifies += 1
+                self._owner_changes += 1
                 if event.owner == self._window:
-                    self._own_notifies += 1
-                elif self._text is not None:
-                    self._text = None
+                    self._owner_changes_to_us += 1
+                elif self._served_text is not None:
+                    self._served_text = None
                 self._cond.notify_all()
         elif event.type == Xlib.X.SelectionRequest:
             self._serve(event)
@@ -337,7 +338,7 @@ class X11Clipboard:
 
     def _serve(self, event) -> None:
         with self._cond:
-            text = self._text
+            text = self._served_text
         target = event.target
         prop = event.property or event.target
         ok = text is not None and event.selection == self._atom("CLIPBOARD")
@@ -392,7 +393,7 @@ class X11FocusedApp:
     UNKNOWN = "unknown"
 
     def __init__(self, index: DesktopIndex | None = None) -> None:
-        self._conn = _Connection()
+        self._conn = _ReconnectingDisplay()
         self._index = index or DesktopIndex()
 
     def name(self) -> str:
@@ -515,10 +516,23 @@ class X11HotkeyTap:
                                            on_release=forward(False))
         self._listener.start()
 
+    @staticmethod
+    def _wake(listener) -> None:
+        display = open_display()
+        try:
+            keycode = display.keysym_to_keycode(KEYSYM_SHIFT_L)
+            display.xtest_fake_input(Xlib.X.KeyPress, keycode)
+            display.xtest_fake_input(Xlib.X.KeyRelease, keycode)
+            display.sync()
+        finally:
+            display.close()
+        listener.join(timeout=LISTENER_JOIN_TIMEOUT_S)
+
     def stop(self) -> None:
         if self._listener is not None:
-            self._listener.stop()
-            self._listener = None
+            listener, self._listener = self._listener, None
+            listener.stop()
+            self._wake(listener)
 
     def bindings(self) -> dict[str, str]:
         return {}
