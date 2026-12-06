@@ -287,3 +287,39 @@ def test_a_moved_overlay_round_trips_as_a_fraction_not_pixels():
     reloaded = loaded(cfg.to_raw())
     assert reloaded.overlay_position_custom is True
     assert (reloaded.overlay_anchor_x, reloaded.overlay_anchor_y) == (0.18, 0.42)
+
+
+def test_mutating_one_configs_overrides_does_not_leak_into_the_next():
+    first = Config()
+    first.app_overrides[0].settle_delay_ms = 9999
+    first.app_overrides.pop()
+    second = Config()
+    assert second.app_overrides[0].settle_delay_ms != 9999
+    assert len(second.app_overrides) == len(first.app_overrides) + 1
+
+
+def test_mutating_the_defaults_does_not_leak_into_restore_defaults():
+    from cadent.config import fresh_default_overrides
+
+    fresh_default_overrides()[0].strategy = "type"
+    assert fresh_default_overrides()[0].strategy == "clipboard"
+
+
+def test_notepad_settles_for_the_named_cold_start_delay():
+    from cadent.config import COLD_NOTEPAD_SETTLE_MS, _default_overrides
+
+    notepad = next(o for o in _default_overrides() if o.process == "notepad.exe")
+    assert notepad.settle_delay_ms == COLD_NOTEPAD_SETTLE_MS
+
+
+def test_the_normalized_accessors_hide_the_sentinels_and_no_restore():
+    plain = AppOverride(process="a.exe")
+    assert plain.effective_chunk_size(40) == 40
+    assert plain.effective_paste_chord("ctrl+v") == "ctrl+v"
+    chunked = AppOverride(process="a.exe", chunk_size=8, paste_chord="ctrl+shift+v")
+    assert chunked.effective_chunk_size(40) == 8
+    assert chunked.effective_paste_chord("ctrl+v") == "ctrl+shift+v"
+    no_restore = AppOverride(process="a.exe", strategy="clipboard-no-restore")
+    assert no_restore.base_strategy == "clipboard"
+    assert no_restore.effective_restore_clipboard is False
+    assert AppOverride(process="a.exe").effective_restore_clipboard is True
