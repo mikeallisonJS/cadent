@@ -434,3 +434,21 @@ def test_a_model_the_registry_does_not_know_is_left_to_the_engine(fetched):
     over a progress bar."""
     assert stt.prefetch("some-fork-of-whisper", downloads.Download()) is False
     assert fetched == []
+
+
+def test_landed_runtime_finds_the_session_inside_the_real_onnx_asr_adapter(caplog):
+    """`_landed_runtime` walks the adapter duck-typed. Built from onnx_asr's own
+    classes, the walk must reach the encoder session and never fall to the
+    unverified-provider warning."""
+    from onnx_asr.adapters import TextResultsAsrAdapter
+    from onnx_asr.models.nemo import NemoConformerTdt
+
+    from cadent import stt
+
+    asr = object.__new__(NemoConformerTdt)
+    asr._encoder = FakeOrtSession(["DmlExecutionProvider", "CPUExecutionProvider"])
+    adapter = TextResultsAsrAdapter(asr, None)
+    with caplog.at_level("WARNING", logger="cadent.stt"):
+        landed = stt._landed_runtime(adapter, "CUDAExecutionProvider")
+    assert landed == "directml"
+    assert caplog.records == []
