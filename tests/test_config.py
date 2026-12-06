@@ -132,6 +132,21 @@ def test_a_parseable_hotkey_is_kept_and_not_reported():
     assert reported == []
 
 
+def test_the_pause_hotkey_is_unset_by_default_and_may_stay_unset():
+    cfg, reported = parse({"pause_hotkey": ""})
+    assert Config().pause_hotkey == "" == cfg.pause_hotkey
+    assert reported == []
+
+
+def test_an_unparseable_pause_hotkey_falls_back_to_unset():
+    cfg, reported = parse({"pause_hotkey": "<nope>+p"})
+    assert cfg.pause_hotkey == ""
+    assert {i.field: (i.file_value, i.used) for i in reported} == {
+        "pause_hotkey": ("<nope>+p", ""),
+    }
+    assert parse({"pause_hotkey": "<ctrl>+<alt>+p"})[0].pause_hotkey == "<ctrl>+<alt>+p"
+
+
 def test_an_int_where_a_float_belongs_is_not_a_typo():
     cfg, reported = parse({"vocab_fuzzy_threshold": 1})
     assert cfg.vocab_fuzzy_threshold == 1.0

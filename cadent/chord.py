@@ -31,6 +31,7 @@ class Action(Enum):
     DISCARD = auto()
     MASK_MENU = auto()
     CLEANUP_TOGGLE = auto()
+    PAUSE_TOGGLE = auto()
 
 
 def parse_combo(combo: str, table: KeycodeTable | None = None) -> list[frozenset[int]]:
@@ -153,7 +154,7 @@ class ChordRecorder:
 
 
 class TapChord:
-    """Fire-once tap chord (the cleanup toggle): fires on release of a clean tap.
+    """Fire-once tap chord (the cleanup and pause toggles): fires on release of a clean tap.
 
     "Clean" means every chord group went down with nothing else pressed and no
     other key arrived while held — Ctrl+Shift+Alt+K stays some app's shortcut

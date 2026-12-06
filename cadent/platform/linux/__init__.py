@@ -26,6 +26,7 @@ from .hardware import ProcHardware
 from .input import (
     CLEANUP,
     DICTATE,
+    PAUSE,
     PortalInput,
     TokenStore,
     codepoints,
@@ -296,11 +297,11 @@ class LinuxFocusedApp(_PortalAdapter, fallback.NullFocusedApp):
 
 
 class LinuxHotkeyTap(_PortalAdapter, fallback.NullHotkeyTap):
-    """GlobalShortcuts: both chords bound in one call, and the keysym events
+    """GlobalShortcuts: every chord bound in one call, and the keysym events
     each stands for synthesized from `Activated` / `Deactivated`, so the chord
     state machine runs unchanged (spec §4)."""
 
-    IDS = (DICTATE, CLEANUP)
+    IDS = (DICTATE, CLEANUP, PAUSE)
 
     def __init__(self, portal: Portal, grants: PortalInput | None = None) -> None:
         super().__init__(portal)
@@ -309,7 +310,8 @@ class LinuxHotkeyTap(_PortalAdapter, fallback.NullHotkeyTap):
     def start(self, on_event, chords: tuple[str, ...] = ()) -> None:
         if self._grants is None:
             return
-        by_id = dict(zip(self.IDS, chords, strict=False))
+        by_id = {sid: combo for sid, combo in zip(self.IDS, chords, strict=False)
+                 if combo}
         keys = {sid: keys_for(combo) for sid, combo in by_id.items()}
 
         def shortcut(sid: str, down: bool) -> None:

@@ -42,26 +42,32 @@ class PushToTalk:
                  min_hold_s: float = 0.2,
                  cleanup_combo: str | None = None,
                  on_cleanup_toggle: Callable[[], None] | None = None,
-                 platform: Platform | None = None) -> None:
+                 platform: Platform | None = None,
+                 pause_combo: str | None = None,
+                 on_pause_toggle: Callable[[], None] | None = None) -> None:
         if platform is None:
             from . import platform as platform_pkg
 
             platform = platform_pkg.current()
         self._tap = platform.hotkey_tap
-        self._chords = (combo, cleanup_combo) if cleanup_combo and on_cleanup_toggle \
-            else (combo,)
+        cleanup_combo = cleanup_combo if on_cleanup_toggle else None
+        pause_combo = pause_combo if on_pause_toggle else None
+        self._chords = (combo, cleanup_combo or "", pause_combo or "")
         self._keyboard = platform.keyboard
         self._cmd_keys = platform.capabilities.keycode_table.group_for("<cmd>") or frozenset()
         self._capture: Callable[[int, bool], None] | None = None
         self._sm = ChordStateMachine(combo, mode, min_hold_s)
-        self._cleanup_tap = (TapChord(cleanup_combo)
-                             if cleanup_combo and on_cleanup_toggle else None)
+        self._taps = [(TapChord(tap_combo), action)
+                      for tap_combo, action in ((cleanup_combo, Action.CLEANUP_TOGGLE),
+                                                (pause_combo, Action.PAUSE_TOGGLE))
+                      if tap_combo]
         self._handlers = {
             Action.START: on_start,
             Action.STOP: on_stop,
             Action.DISCARD: on_discard,
             Action.MASK_MENU: self._keyboard.send_mask_key,
             Action.CLEANUP_TOGGLE: on_cleanup_toggle or (lambda: None),
+            Action.PAUSE_TOGGLE: on_pause_toggle or (lambda: None),
         }
         self._queue: queue.Queue[Action | None] = queue.Queue()
         self._worker: threading.Thread | None = None
@@ -88,9 +94,9 @@ class PushToTalk:
             return
         for action in self._sm.on_event(keycode, is_down, injected, time.monotonic()):
             self._queue.put(action)
-        if self._cleanup_tap is not None and self._cleanup_tap.on_event(
-                keycode, is_down, injected):
-            self._queue.put(Action.CLEANUP_TOGGLE)
+        for tap, action in self._taps:
+            if tap.on_event(keycode, is_down, injected):
+                self._queue.put(action)
 
     def _run_worker(self) -> None:
         while True:

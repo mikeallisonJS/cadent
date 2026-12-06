@@ -21,6 +21,8 @@ from .. import a11y
 from ..chord import ChordRecorder, describe_combo
 
 LISTENING = "Press your keys…"
+NO_CHORD_TEXT = "None"
+CLEAR_KEYS = (Qt.Key.Key_Backspace, Qt.Key.Key_Delete)
 
 
 class ChordRecorderButton(QPushButton):
@@ -31,7 +33,8 @@ class ChordRecorderButton(QPushButton):
                  table,
                  on_recorded: Callable[[str], None],
                  on_problem: Callable[[str], None],
-                 sided: Callable[[], bool] = lambda: False) -> None:
+                 sided: Callable[[], bool] = lambda: False,
+                 on_cleared: Callable[[], None] | None = None) -> None:
         super().__init__()
         self.setObjectName("ChordRecorder")
         self._chord = chord
@@ -40,6 +43,7 @@ class ChordRecorderButton(QPushButton):
         self._on_recorded = on_recorded
         self._on_problem = on_problem
         self._sided = sided
+        self._on_cleared = on_cleared
         self._recorder: ChordRecorder | None = None
         self._release: Callable[[], None] | None = None
         self._show_chord()
@@ -68,7 +72,9 @@ class ChordRecorderButton(QPushButton):
         self._recorder = ChordRecorder(self._table, self._sided())
         self._release = self._capture_keys(self._key_event.emit)
         self.setText(LISTENING)
-        self.setToolTip("Release to set, Escape to cancel")
+        self.setToolTip("Release to set, Escape to cancel, Backspace to clear"
+                        if self._on_cleared is not None
+                        else "Release to set, Escape to cancel")
         self._mark(True)
 
     def cancel(self) -> None:
@@ -99,7 +105,7 @@ class ChordRecorderButton(QPushButton):
             self._on_problem(result.problem)
 
     def _show_chord(self) -> None:
-        self.setText(describe_combo(self._chord))
+        self.setText(describe_combo(self._chord) if self._chord else NO_CHORD_TEXT)
 
     def _mark(self, recording: bool) -> None:
         self.setProperty("recording", recording)
@@ -110,6 +116,9 @@ class ChordRecorderButton(QPushButton):
             return super().keyPressEvent(event)
         if event.key() == Qt.Key.Key_Escape:
             self.cancel()
+        elif event.key() in CLEAR_KEYS and self._on_cleared is not None:
+            self._stop()
+            self._on_cleared()
         event.accept()
 
     def keyReleaseEvent(self, event: QKeyEvent) -> None:  # noqa: N802

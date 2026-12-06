@@ -140,6 +140,26 @@ def test_both_chords_are_bound_in_one_call_when_a_grant_exists(grants, tmp_path)
     assert grants._portal.restore_seen == ("s", "held")
 
 
+@pytest.mark.parametrize(("pause", "bound"), [
+    ("", ["dictate", "cleanup"]),
+    ("<ctrl>+<cmd>+p", ["dictate", "cleanup", "pause"]),
+])
+def test_the_pause_shortcut_is_bound_only_when_it_has_a_chord(grants, pause, bound):
+    grants._tokens.put(input_mod.TOKEN_KEY, "held")
+    start_tap(grants, chords=("<ctrl>+<cmd>+space", "<ctrl>+<cmd>+c", pause))
+    bind = [m for m, _ in grants._portal.consents
+            if m.header.fields[3] == "BindShortcuts"]
+    assert [s[0] for s in bind[0].body[1]] == bound
+
+
+def test_the_pause_shortcut_is_its_own_chord(grants):
+    _tap, events = start_tap(
+        grants, chords=("<ctrl>+<cmd>+space", "<ctrl>+<cmd>+c", "<ctrl>+<cmd>+p"))
+    grants._portal.signals["Activated"](
+        type("M", (), {"body": ("/s", "pause", 0, {})}))
+    assert events[-1] == (ord("p"), True, False)
+
+
 def test_no_dialog_is_raised_at_start_without_a_prior_grant(grants):
     start_tap(grants)
     assert grants._portal.consents == []

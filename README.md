@@ -114,6 +114,8 @@ First run downloads the faster-whisper model (default `small.en`) and creates co
   `directml` (`parakeet` only); macOS has the two portable rungs only, and a
   GPU value carried over from a Windows config sanitizes back to `auto`
 - `cleanup_mode`: is cleanup on? `cleanup_hotkey` taps it on and off
+- `pause_hotkey`: a chord that pauses or resumes dictation, like the tray's
+  Pause item. Empty (the default) means no chord
 - `llm_model_path`: path to a `.gguf` file — one of the four Cadent can
   download, or your own
 - `vocabulary.json`: `[{"term": "minibeast", "sounds_like": ["mini beast"]}]`

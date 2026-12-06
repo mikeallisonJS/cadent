@@ -26,6 +26,7 @@ FIELD_ENGINES: dict[str, str] = {
     "hotkey": "hotkeys",
     "hotkey_mode": "hotkeys",
     "cleanup_hotkey": "hotkeys",
+    "pause_hotkey": "hotkeys",
     "min_hold_ms": "hotkeys",
     "llm_model_path": "llm",
     "llm_max_tokens": "llm",
