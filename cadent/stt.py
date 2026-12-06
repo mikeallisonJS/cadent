@@ -21,10 +21,13 @@ from typing import Protocol
 
 import numpy as np
 
-from . import downloads, models
+from . import downloads, models, platform
 from .config import MODELS_DIR
 
 log = logging.getLogger(__name__)
+
+_PROBE_SAMPLE_RATE = 16_000
+_PROBE_AUDIO = np.zeros(_PROBE_SAMPLE_RATE // 10, dtype=np.float32)
 
 
 class SttEngine(Protocol):
@@ -32,6 +35,12 @@ class SttEngine(Protocol):
 
     def transcribe(self, audio: np.ndarray, sample_rate: int,
                    hotwords: str | None = None) -> str: ...
+
+
+def _prove_cuda(model) -> None:
+    segments, _ = model.transcribe(_PROBE_AUDIO, language="en", beam_size=1)
+    for _ in segments:
+        pass
 
 
 class FasterWhisperEngine:
@@ -50,10 +59,7 @@ class FasterWhisperEngine:
         if device == "auto" and "cuda" in _allowed_runtimes("faster-whisper"):
             try:
                 model = load("cuda", "float16")
-                probe = np.zeros(1600, dtype=np.float32)
-                segments, _ = model.transcribe(probe, language="en", beam_size=1)
-                for _ in segments:
-                    pass
+                _prove_cuda(model)
                 self.model = model
                 self.device = "cuda"
                 return
@@ -100,8 +106,6 @@ _RUNTIME_NAMES = {
 
 
 def _allowed_runtimes(engine: str) -> tuple[str, ...]:
-    from . import platform
-
     runtimes = platform.current().capabilities.stt_runtimes
     return runtimes.get(engine, ("auto", "cpu"))
 
@@ -141,14 +145,17 @@ class ParakeetEngine:
             return onnx_asr.load_model(f"nemo-{model_name}", path=str(weights),
                                        quantization="int8", providers=[provider])
 
+        def proven_session(provider: str):
+            probe = session(provider)
+            probe.recognize(_PROBE_AUDIO, sample_rate=_PROBE_SAMPLE_RATE)
+            del probe
+            return session(provider)
+
         ladder = _provider_ladder(device, _allowed_runtimes("parakeet"))
         last: Exception | None = None
         for provider in ladder:
             try:
-                probe = session(provider)
-                probe.recognize(np.zeros(1600, dtype=np.float32), sample_rate=16_000)
-                del probe
-                model = session(provider)
+                model = proven_session(provider)
             except Exception as exc:
                 last = exc
                 log.warning("Parakeet unusable on %s; trying the next provider",
