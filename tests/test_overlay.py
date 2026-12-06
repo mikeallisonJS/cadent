@@ -291,3 +291,64 @@ def test_a_long_failure_label_is_elided_rather_than_growing_the_pill(overlay):
     margin = 2 * int(tokens("dark")["pill_shadow_margin"])
     assert overlay.width() - margin <= int(tokens("dark")["pill_max_w"])
     assert overlay._label.text().endswith("…")
+
+
+def test_css_rgba_becomes_a_qcolor():
+    from cadent.overlay import qcolor_from_css_rgba
+
+    colour = qcolor_from_css_rgba("rgba(10, 20, 30, 0.5)")
+    assert (colour.red(), colour.green(), colour.blue()) == (10, 20, 30)
+    assert colour.alpha() == 128
+
+
+def test_the_pill_keeps_its_qss_after_the_app_sheet_drops(overlay, qt_app):
+    qt_app.setStyleSheet("")
+    assert overlay.pill.styleSheet()
+    assert "overlayPill" in overlay.pill.styleSheet()
+
+
+def test_pill_geometry_offsets_by_the_shadow_margin():
+    from PySide6.QtCore import QRect
+
+    from cadent.overlay import pill_geometry
+
+    available = QRect(0, 0, 1000, 800)
+    rect = pill_geometry(available, (500, 700), 200, 40, 10)
+    assert (rect.width(), rect.height()) == (220, 60)
+    assert (rect.left(), rect.top()) == (400 - 10, 680 - 10)
+
+
+def test_pill_geometry_clamps_to_the_available_area():
+    from PySide6.QtCore import QRect
+
+    from cadent.overlay import pill_geometry
+
+    available = QRect(0, 0, 1000, 800)
+    rect = pill_geometry(available, (-500, 5000), 200, 40, 0)
+    assert rect.left() == 0
+    assert rect.bottom() == available.bottom()
+    far = pill_geometry(available, (5000, -500), 200, 40, 0)
+    assert far.right() == available.right()
+    assert far.top() == 0
+
+
+def test_the_mic_is_painted_identically_in_both_variants(qt_app):
+    from PySide6.QtCore import QRect
+    from PySide6.QtGui import QImage
+
+    from cadent import pill
+    from cadent.overlay import _CAPSULE, _GRID, _Glyph
+
+    def render(kind):
+        glyph = _Glyph(tokens("dark"))
+        glyph.set_kind(kind)
+        image = QImage(glyph.size(), QImage.Format.Format_ARGB32)
+        image.fill(0)
+        glyph.render(image)
+        return image, glyph.width() / _GRID
+
+    mic, u = render(pill.MIC)
+    cleanup, _ = render(pill.CLEANUP)
+    x, y, w, h = _CAPSULE
+    box = QRect(round(x * u), round(y * u), round(w * u), round(h * u))
+    assert mic.copy(box) == cleanup.copy(box)
