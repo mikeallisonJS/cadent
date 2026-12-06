@@ -5,7 +5,6 @@ the LLM is not loaded, clean() silently returns the raw transcript.
 """
 
 import sys
-import time
 
 import pytest
 
@@ -29,7 +28,7 @@ def on_gpu(kwargs):
 
 def offloads(fake_llama):
     """`n_gpu_layers` for every rung the ladder tried, in order."""
-    return [inst.kwargs["n_gpu_layers"] for inst in fake_llama.instances]
+    return [inst.kwargs["n_gpu_layers"] for inst in fake_llama.attempts]
 
 
 def test_not_ready_until_loaded(fake_llama, model_file):
@@ -350,7 +349,7 @@ def test_timeout_returns_raw_and_busy_generation_stays_raw(fake_llama, model_fil
     assert c.clean(RAW) == RAW
     assert c.clean(RAW) == RAW
     assert len(llm.calls) == 1
-    time.sleep(0.6)
+    assert llm.generation_done.wait(timeout=5)
 
 
 def test_cleanup_timeout_scales_with_length():

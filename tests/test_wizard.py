@@ -8,7 +8,7 @@ without a screen.
 import threading
 
 import pytest
-from conftest import pin_darwin_ui_platform
+from conftest import close_without_cancel, pin_darwin_ui_platform
 from PySide6.QtCore import Qt
 
 from cadent import a11y, hardware, models
@@ -122,8 +122,7 @@ def wizard(qt_app, tmp_path, monkeypatch, pinned_win32_facts, machine):
     store = ConfigStore(tmp_path / "config.json")
     win = SetupWizard(store, devices=["Rode NT-USB Mini"])
     yield win
-    win._completed = True
-    win.close()
+    close_without_cancel(win)
     win.deleteLater()
 
 
@@ -136,8 +135,7 @@ def gpu_wizard(qt_app, tmp_path, monkeypatch, pinned_win32_facts, machine):
     store = ConfigStore(tmp_path / "config.json")
     win = SetupWizard(store, devices=["Rode NT-USB Mini"])
     yield win
-    win._completed = True
-    win.close()
+    close_without_cancel(win)
     win.deleteLater()
 
 
@@ -314,8 +312,7 @@ def darwin_wizard(qt_app, tmp_path, monkeypatch, machine):
     win = SetupWizard(ConfigStore(tmp_path / "config.json"),
                       devices=["MacBook Pro Microphone"])
     yield win, plat
-    win._completed = True
-    win.close()
+    close_without_cancel(win)
     win.deleteLater()
 
 
@@ -344,8 +341,7 @@ def test_a_granted_machine_sees_no_permission_step(qt_app, tmp_path,
     try:
         assert PERMISSION not in win.state.pages()
     finally:
-        win._completed = True
-        win.close()
+        close_without_cancel(win)
         win.deleteLater()
 
 
@@ -493,8 +489,7 @@ def test_the_microphone_page_carries_a_live_meter(qt_app, tmp_path, monkeypatch,
     assert win._meter_timer.isActive()
     win.meter.tick()
     assert any(bar > 0 for bar in win.meter._bars)
-    win._completed = True
-    win.close()
+    close_without_cancel(win)
 
 
 def test_the_page_opens_the_microphone_it_is_asking_about(
@@ -514,8 +509,7 @@ def test_the_page_opens_the_microphone_it_is_asking_about(
     assert win.page == BASICS
     assert mic.opened == [None]
     assert win.meter.level_source() > 0
-    win._completed = True
-    win.close()
+    close_without_cancel(win)
 
 
 def test_switching_device_moves_the_meter_to_it(qt_app, tmp_path, monkeypatch, mic):
@@ -527,8 +521,7 @@ def test_switching_device_moves_the_meter_to_it(qt_app, tmp_path, monkeypatch, m
     win.advance()
     win.device.setCurrentIndex(win.device.findData("Rode NT-USB Mini"))
     assert mic.opened == [None, "Rode NT-USB Mini"]
-    win._completed = True
-    win.close()
+    close_without_cancel(win)
 
 
 def test_the_meter_only_ticks_on_its_own_page(qt_app, tmp_path, monkeypatch, mic):
@@ -539,8 +532,7 @@ def test_the_meter_only_ticks_on_its_own_page(qt_app, tmp_path, monkeypatch, mic
     assert win._meter_timer.isActive()
     win.advance()
     assert win._meter_timer.isActive() is False
-    win._completed = True
-    win.close()
+    close_without_cancel(win)
 
 
 def test_leaving_the_page_closes_the_microphone(qt_app, tmp_path, monkeypatch, mic):
@@ -553,8 +545,7 @@ def test_leaving_the_page_closes_the_microphone(qt_app, tmp_path, monkeypatch, m
     win.advance()
     assert mic.stops >= 1
     assert mic.level == 0.0
-    win._completed = True
-    win.close()
+    close_without_cancel(win)
 
 
 def test_closing_the_wizard_on_the_page_closes_the_microphone(
@@ -564,8 +555,7 @@ def test_closing_the_wizard_on_the_page_closes_the_microphone(
     monkeypatch.setattr(hardware, "any_speech_model_downloaded", lambda _d: False)
     win = SetupWizard(ConfigStore(tmp_path / "config.json"), mic_monitor=mic)
     win.advance()
-    win._completed = True
-    win.close()
+    close_without_cancel(win)
     assert mic.stops >= 1
 
 
@@ -576,8 +566,7 @@ def test_the_page_opens_without_a_monitor_at_all(qt_app, tmp_path, monkeypatch):
     win.advance()
     assert win.page == BASICS
     assert win._meter_timer.isActive() is False
-    win._completed = True
-    win.close()
+    close_without_cancel(win)
 
 
 def test_accepting_the_gpu_pack_actually_installs_it(qt_app, tmp_path, monkeypatch):
@@ -593,8 +582,7 @@ def test_accepting_the_gpu_pack_actually_installs_it(qt_app, tmp_path, monkeypat
     win.gpu_yes.setChecked(True)
     win.advance()
     assert installs == [1]
-    win._completed = True
-    win.close()
+    close_without_cancel(win)
 
 
 def test_declining_the_gpu_pack_installs_nothing(qt_app, tmp_path, monkeypatch):
@@ -607,8 +595,7 @@ def test_declining_the_gpu_pack_installs_nothing(qt_app, tmp_path, monkeypatch):
     win._render()
     win.advance()
     assert installs == []
-    win._completed = True
-    win.close()
+    close_without_cancel(win)
 
 
 def test_change_hotkey_leads_somewhere(wizard):
@@ -678,8 +665,7 @@ def test_destroying_the_wizard_mid_probe_is_safe(qt_app, tmp_path, monkeypatch):
     win = SetupWizard(ConfigStore(tmp_path / "config.json"),
                       devices=["Rode NT-USB Mini"])
     probe = win._probe_thread
-    win._completed = True
-    win.close()
+    close_without_cancel(win)
     win.deleteLater()
     qt_app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
     release.set()
@@ -719,8 +705,7 @@ def test_the_probe_does_not_start_until_the_wizard_has_built_its_widgets(
         assert rendered_with[0] is None, (
             "the wizard built its first page with a probe thread already running")
     finally:
-        win._completed = True
-        win.close()
+        close_without_cancel(win)
         win.deleteLater()
 
 
@@ -918,5 +903,4 @@ def test_the_hotkey_copy_says_cmd_on_darwin(qt_app, tmp_path, monkeypatch):
     texts = " ".join(lbl.text() for lbl in win.findChildren(QLabel))
     assert "Ctrl+Cmd" in texts
     assert "Win" not in texts
-    win._completed = True
-    win.close()
+    close_without_cancel(win)
