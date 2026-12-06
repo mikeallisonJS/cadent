@@ -41,3 +41,16 @@ def test_the_windows_a_test_inherited_are_left_alone(qt_app, tmp_path):
     assert isValid(inherited)
     inherited.close()
     inherited.deleteLater()
+
+
+def test_the_setup_drain_destroys_widgets_a_previous_test_left_pending(qt_app):
+    """The autouse drain runs before the test body, so a widget queued for
+    deletion by an earlier test is already gone when this one starts."""
+    from conftest import _destroy_pending_widgets
+    from PySide6.QtWidgets import QWidget
+
+    leftover = QWidget()
+    leftover.deleteLater()
+    assert isValid(leftover)
+    _destroy_pending_widgets()
+    assert not isValid(leftover)
