@@ -11,6 +11,7 @@ paths (ADR 0005).
 from __future__ import annotations
 
 import ctypes
+import dataclasses
 import logging
 import sys
 import threading
@@ -19,9 +20,9 @@ from collections.abc import Callable
 from ctypes import wintypes
 from pathlib import Path
 
-from .. import config
-from .base import Capabilities, Platform
-from .keycodes import WIN32_KEYCODES
+from .base import Platform
+from .keycodes import VK_ALT, VK_CONTROL, VK_LWIN, VK_RWIN, VK_SHIFT
+from .portable import PORTABLE_CAPABILITIES
 
 log = logging.getLogger(__name__)
 
@@ -30,7 +31,7 @@ KEYEVENTF_KEYUP = 0x0002
 KEYEVENTF_UNICODE = 0x0004
 VK_MASK = 0xFF
 
-MODIFIER_VKS = (0x10, 0x11, 0x12, 0x5B, 0x5C)
+MODIFIER_VKS = (VK_SHIFT, VK_CONTROL, VK_ALT, VK_LWIN, VK_RWIN)
 
 _ULONG_PTR = ctypes.POINTER(ctypes.c_ulong)
 
@@ -579,37 +580,11 @@ class Win32Desktop:
         _kernel32.CloseHandle(stop)
 
 
-CAPABILITIES = Capabilities(
-    keycode_table=WIN32_KEYCODES,
-    default_injection_strategy="type",
-    injection_rungs=("type", "paste"),
-    paste_chord="ctrl+v",
-    default_overrides=tuple(config._default_overrides()),
-    default_override_reasons=config.DEFAULT_OVERRIDE_REASONS,
-    auto_learn_overrides=True,
-    stt_runtimes=config.STT_RUNTIMES,
-    gpu_only_engines=frozenset({"parakeet"}),
-    show_runtime_combo=True,
-    gpu_pack_available=True,
-    gpu_pack_editions={"faster-whisper": "cublas-win"},
-    permission=None,
-    autostart_label="Start with Windows",
-    app_identity_placeholder="app.exe",
-    app_picker=False,
-    mic_permission_hint=None,
-    tray_click_toggles_pause=True,
-    modifier_captions={"ctrl": "Ctrl", "shift": "Shift", "alt": "Alt",
-                       "option": "Alt", "win": "Win", "cmd": "Win"},
-    tray_icon_painted_by_os=False,
+CAPABILITIES = dataclasses.replace(
+    PORTABLE_CAPABILITIES,
     theme_subtitle="Follows your Windows app colour mode",
     high_contrast_reason=("Windows is using a contrast theme, so Cadent is "
                           "following your system colours"),
-    overlay="windowed",
-    per_app_overrides=True,
-    support_tier=None,
-    support_tier_summary=None,
-    default_combo="<ctrl>+<cmd>",
-    default_cleanup_combo="<ctrl>+<shift>+<alt>",
 )
 
 

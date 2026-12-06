@@ -207,7 +207,7 @@ def test_darwin_ships_a_mask_everywhere_else_paints_it(qt_app, monkeypatch):
         assert not icon.isNull()
         assert icon.isMask() is True
 
-    monkeypatch.setattr(platform_pkg, "_current", make_platform())
+    platform_pkg.pin(make_platform())
     assert icons.state_icon("ready").isMask() is False
 
 
@@ -220,7 +220,7 @@ def test_the_tray_mark_is_painted_in_the_desktops_ink(qt_app, monkeypatch):
     from cadent import platform as platform_pkg
 
     plat = make_platform()
-    monkeypatch.setattr(platform_pkg, "_current", plat)
+    platform_pkg.pin(plat)
     for ink in ("#ff0000", "#00ff00"):
         plat.desktop.ink = ink
         img = icons.state_icon("ready").pixmap(QSize(24, 24), 1.0).toImage()

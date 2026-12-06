@@ -33,8 +33,7 @@ def linux_column(monkeypatch):
         gpu_pack_editions={"faster-whisper": "cublas-linux",
                            "parakeet": "cuda13-linux"},
         recommend_parakeet_on_cpu=True)
-    monkeypatch.setattr(platform_pkg, "_current",
-                        dataclasses.replace(plat, capabilities=caps))
+    platform_pkg.pin(dataclasses.replace(plat, capabilities=caps))
 
 
 def test_each_engine_discloses_its_own_edition_and_size():

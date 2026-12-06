@@ -129,7 +129,7 @@ def test_current_returns_the_linux_platform_on_linux(monkeypatch):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv("XDG_SESSION_TYPE", "wayland")
     monkeypatch.setenv("XDG_CURRENT_DESKTOP", "GNOME")
-    monkeypatch.setattr(platform_pkg, "_current", None)
+    platform_pkg.pin(None)
     assert platform_pkg.current().capabilities.support_tier == "reduced"
 
 

@@ -379,7 +379,7 @@ def test_the_app_repaints_the_tray_when_the_taskbar_ink_moves(qt_app, monkeypatc
     from cadent.config import Config
 
     plat = make_platform()
-    monkeypatch.setattr(platform_pkg, "_current", plat)
+    platform_pkg.pin(plat)
 
     class FakeTheme(QObject):
         changed = Signal()

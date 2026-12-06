@@ -16,7 +16,7 @@ from typing import Literal
 
 from ... import config
 from .. import fallback
-from ..base import Capabilities, PermissionPreflight, Platform
+from ..base import Capabilities, PermissionPreflight, Platform, Tier
 from ..keycodes import LINUX_KEYCODES
 from . import datacontrol, identity, vkeyboard, wayland, wlclient
 from .autostart import XdgAutostart
@@ -38,7 +38,6 @@ from .portalclip import PortalClipboard
 
 TOKENS_FILENAME = "portal-tokens.json"
 
-Tier = Literal["whole", "portal", "reduced"]
 
 DESKTOP_NAMES = {
     "kde": "KDE Plasma", "gnome": "GNOME", "sway": "Sway",

@@ -114,6 +114,14 @@ def _panes_never_see_the_real_data_dir(monkeypatch, _absent_data_dir):
 
 
 @pytest.fixture(autouse=True)
+def _unpin_platform():
+    from cadent import platform as platform_pkg
+
+    yield
+    platform_pkg.pin(None)
+
+
+@pytest.fixture(autouse=True)
 def _reset_hardware_cache():
     from cadent import hardware
 
@@ -445,8 +453,7 @@ def pin_one_rung_platform(monkeypatch):
         plat.capabilities,
         stt_runtimes={"faster-whisper": ("auto", "cpu"),
                       "parakeet": ("auto", "cpu")})
-    monkeypatch.setattr(platform_pkg, "_current",
-                        dataclasses.replace(plat, capabilities=caps))
+    platform_pkg.pin(dataclasses.replace(plat, capabilities=caps))
 
 
 def pin_darwin_ui_platform(monkeypatch, *, granted=True, running=None,
@@ -502,7 +509,7 @@ def pin_darwin_ui_platform(monkeypatch, *, granted=True, running=None,
         high_contrast_reason=("macOS is set to increase contrast, so "
                               "Cadent is following your system colours"))
     plat = dataclasses.replace(plat, capabilities=caps)
-    monkeypatch.setattr(platform_pkg, "_current", plat)
+    platform_pkg.pin(plat)
     return plat
 
 
@@ -526,7 +533,7 @@ def pinned_win32_facts(monkeypatch):
         high_contrast_reason=("Windows is using a contrast theme, so Cadent "
                               "is following your system colours")))
 
-    monkeypatch.setattr(platform_pkg, "_current", plat)
+    platform_pkg.pin(plat)
     return plat
 
 
@@ -546,7 +553,7 @@ def machine(monkeypatch):
         probe = FakeHardwareProbe(vram=vram, dx12=dx12, cpu=cpu, driver=driver,
                                   metal=metal, cuda_driver=cuda_driver)
         plat = dataclasses.replace(platform_pkg.current(), hardware=probe)
-        monkeypatch.setattr(platform_pkg, "_current", plat)
+        platform_pkg.pin(plat)
         return probe
 
     return set_machine

@@ -27,7 +27,7 @@ from .base import (
 __all__ = [
     "Autostart", "Capabilities", "Clipboard", "DesktopEnv", "FocusedApp",
     "HardwareProbe", "HotkeyTap", "KeyboardOutput", "KeycodeTable", "Platform",
-    "SingleInstance", "current",
+    "SingleInstance", "current", "pin",
 ]
 
 _current: Platform | None = None
@@ -47,3 +47,10 @@ def current() -> Platform:
             from . import fallback as impl
         _current = impl.create()
     return _current
+
+
+def pin(plat: Platform | None) -> None:
+    """Make `current()` return `plat`; None clears the memo so the next
+    `current()` rebuilds from `sys.platform`."""
+    global _current
+    _current = plat

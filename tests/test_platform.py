@@ -154,8 +154,7 @@ def test_darwin_chord_machine_runs_on_carbon_events(monkeypatch):
 
     plat = make_platform()
     caps = dataclasses.replace(plat.capabilities, keycode_table=DARWIN_KEYCODES)
-    monkeypatch.setattr(platform_pkg, "_current",
-                        dataclasses.replace(plat, capabilities=caps))
+    platform_pkg.pin(dataclasses.replace(plat, capabilities=caps))
     sm = ChordStateMachine("<ctrl>+<cmd>", "hold", min_hold_s=0.2)
     acts = sm.on_event(59, True, False, 0.0)
     acts += sm.on_event(54, True, False, 0.0)
@@ -358,3 +357,25 @@ def test_a_hotkey_tap_accepts_the_chords_to_bind():
     tap = fallback.create().hotkey_tap
     tap.start(lambda *a: None, chords=("<ctrl>+<cmd>",))
     tap.stop()
+
+
+def test_pin_makes_current_return_the_pinned_platform_until_cleared():
+    from cadent import platform as platform_pkg
+    from cadent.platform import fallback
+
+    pinned = fallback.create()
+    platform_pkg.pin(pinned)
+    assert platform_pkg.current() is pinned
+    platform_pkg.pin(None)
+    assert platform_pkg.current() is not pinned
+
+
+def test_win32_function_keys_stop_at_f24():
+    import pytest
+
+    from cadent import chord
+    from cadent.platform.keycodes import WIN32_KEYCODES
+
+    assert chord.parse_combo("f24", WIN32_KEYCODES)
+    with pytest.raises(ValueError):
+        chord.parse_combo("f25", WIN32_KEYCODES)

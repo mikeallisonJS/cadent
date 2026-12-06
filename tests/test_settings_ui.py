@@ -1888,8 +1888,7 @@ def test_the_overlay_rows_exist_only_where_an_overlay_does(
     def general(overlay):
         plat = platform_pkg.current()
         caps = dataclasses.replace(plat.capabilities, overlay=overlay)
-        monkeypatch.setattr(platform_pkg, "_current",
-                            dataclasses.replace(plat, capabilities=caps))
+        platform_pkg.pin(dataclasses.replace(plat, capabilities=caps))
         win = SettingsWindow(ConfigStore(paths / "config.json"),
                              tokens=tokens("dark"), devices=[])
         return win, win.general
@@ -1914,8 +1913,7 @@ def test_the_general_pane_shows_the_support_tier_line_only_where_there_is_one(
     def general_text(summary):
         plat = platform_pkg.current()
         caps = dataclasses.replace(plat.capabilities, support_tier_summary=summary)
-        monkeypatch.setattr(platform_pkg, "_current",
-                            dataclasses.replace(plat, capabilities=caps))
+        platform_pkg.pin(dataclasses.replace(plat, capabilities=caps))
         win = SettingsWindow(ConfigStore(paths / "config.json"),
                              tokens=tokens("dark"), devices=[])
         texts = [w.text() for w in win.general.findChildren(QLabel)]
@@ -1970,8 +1968,7 @@ def portal_window(paths, monkeypatch, *, hotkey_available=True, bindings=None,
         detect_session({"XDG_SESSION_TYPE": "wayland",
                         "XDG_CURRENT_DESKTOP": "KDE"}),
         hotkey_available=hotkey_available)
-    monkeypatch.setattr(platform_pkg, "_current",
-                        dataclasses.replace(plat, capabilities=caps))
+    platform_pkg.pin(dataclasses.replace(plat, capabilities=caps))
     store = ConfigStore(paths / "config.json")
     store.set("hotkey", hotkey)
     return SettingsWindow(store, tokens=tokens("dark"), devices=[])
