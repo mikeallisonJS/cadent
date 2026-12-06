@@ -50,7 +50,7 @@ def test_the_sendinput_alias_still_resolves():
 def test_learn_appends_clipboard_override_for_unseen_app():
     overrides = []
     learned = learn_override("slack.exe", overrides)
-    assert learned is not None and learned in overrides
+    assert learned is not None and overrides == []
     assert learned.process == "slack.exe"
     assert learned.strategy == "clipboard"
     assert learned.learned is True
@@ -60,8 +60,7 @@ def test_learn_appends_clipboard_override_for_unseen_app():
 
 
 def test_learned_override_wins_next_resolution():
-    overrides = []
-    learn_override("slack.exe", overrides)
+    overrides = [learn_override("slack.exe", [])]
     assert resolve_override("Slack.exe", overrides).strategy == "clipboard"
 
 
@@ -77,7 +76,7 @@ def test_any_existing_entry_blocks_learning():
 
 def test_learning_is_idempotent():
     overrides = []
-    assert learn_override("slack.exe", overrides) is not None
+    overrides.append(learn_override("slack.exe", overrides))
     assert learn_override("slack.exe", overrides) is None
     assert len(overrides) == 1
 

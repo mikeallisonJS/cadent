@@ -534,6 +534,7 @@ class CadentApp:
                 and self.platform.capabilities.auto_learn_overrides):
             learned = learn_override(report.app_name, self.config.app_overrides)
             if learned is not None:
+                self.config.app_overrides.append(learned)
                 self.store.set("app_overrides")
                 self._toast_target = ("overrides", learned.process)
                 self.tray.message(

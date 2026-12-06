@@ -11,6 +11,8 @@ from cadent.pipeline import Pipeline
 
 
 class FakeEngine:
+    supports_hotwords = True
+
     def __init__(self, text):
         self.text = text
         self.hotwords = []
@@ -18,6 +20,9 @@ class FakeEngine:
     def transcribe(self, audio, sample_rate, hotwords=None):
         self.hotwords.append(hotwords)
         return self.text
+
+    def count_tokens(self, text):
+        return len(text) // 4 + 1
 
 
 class FakeInjector:

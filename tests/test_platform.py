@@ -115,9 +115,9 @@ def test_win32_table_keeps_the_ord_fallback():
 
 
 def test_paste_chord_parses_against_the_table():
-    assert parse_paste_chord("ctrl+v", WIN32_KEYCODES) == [0x11, ord("V")]
-    assert parse_paste_chord("ctrl+shift+v", WIN32_KEYCODES) == [0x11, 0x10, ord("V")]
-    assert parse_paste_chord("bogus+nothing", WIN32_KEYCODES) == []
+    assert parse_paste_chord("ctrl+v", WIN32_KEYCODES).keys == [0x11, ord("V")]
+    assert parse_paste_chord("ctrl+shift+v", WIN32_KEYCODES).keys == [0x11, 0x10, ord("V")]
+    assert parse_paste_chord("bogus+nothing", WIN32_KEYCODES).keys == []
 
 
 def test_darwin_table_parses_the_default_combos():
@@ -226,16 +226,16 @@ def test_the_permission_probes_answer_on_every_platform():
 def test_darwin_table_parses_the_paste_chords():
     """Carbon codes for the paste chords #144 needs (cmd=55, v=9); the full
     combo-group table is #145's. VK ints never appear in this table."""
-    assert parse_paste_chord("cmd+v", DARWIN_KEYCODES) == [55, 9]
-    assert parse_paste_chord("cmd+shift+v", DARWIN_KEYCODES) == [55, 56, 9]
-    assert parse_paste_chord("ctrl+shift+v", DARWIN_KEYCODES) == [59, 56, 9]
+    assert parse_paste_chord("cmd+v", DARWIN_KEYCODES).keys == [55, 9]
+    assert parse_paste_chord("cmd+shift+v", DARWIN_KEYCODES).keys == [55, 56, 9]
+    assert parse_paste_chord("ctrl+shift+v", DARWIN_KEYCODES).keys == [59, 56, 9]
 
 
 def test_darwin_table_has_no_ord_fallback():
     """Carbon codes are layout positions, not ASCII — ord() of an unknown
     character would press an unrelated key, so unknown parts must drop."""
-    assert parse_paste_chord("bogus+nothing", DARWIN_KEYCODES) == []
-    assert parse_paste_chord(";+v", DARWIN_KEYCODES) == [9]
+    assert parse_paste_chord("bogus+nothing", DARWIN_KEYCODES).keys == []
+    assert parse_paste_chord(";+v", DARWIN_KEYCODES).keys == [9]
 
 
 def test_fallback_platform_is_harmless_everywhere():
@@ -358,3 +358,9 @@ def test_a_hotkey_tap_accepts_the_chords_to_bind():
     tap = fallback.create().hotkey_tap
     tap.start(lambda *a: None, chords=("<ctrl>+<cmd>",))
     tap.stop()
+
+
+def test_parse_paste_chord_reports_unrecognised_parts():
+    parsed = parse_paste_chord("ctrl+bogus+v", WIN32_KEYCODES)
+    assert parsed.keys == [0x11, ord("V")]
+    assert parsed.unrecognised == ["bogus"]
