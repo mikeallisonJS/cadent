@@ -27,19 +27,18 @@ _TYPE_SCALE_KEYS = ("fs_display", "fs_title", "fs_row", "fs_body", "fs_desc",
                     "fs_caps")
 
 
-def high_contrast_active(hints=None) -> bool:
+def high_contrast_active(a11y_hints=None) -> bool:
     """Is a Windows contrast theme on?
 
     Detected by `contrastPreference()`, **never** by `colorScheme()`: Qt
     reports `ColorScheme.Unknown` under High Contrast, which makes the colour
     scheme a trigger for re-rendering but useless as a discriminator.
     """
-    if hints is not None and hasattr(hints, "accessibility"):
+    if a11y_hints is not None:
         try:
-            a11y_hints = hints.accessibility()
             return (a11y_hints.contrastPreference()
                     == Qt.ContrastPreference.HighContrast)
-        except Exception:
+        except AttributeError:
             log.debug("contrastPreference() unavailable", exc_info=True)
     from .. import platform
 
@@ -88,7 +87,7 @@ class ThemeManager(QObject):
         app.setStyle("fusion")
 
         self._scheme = self._hints.colorScheme()
-        self._high_contrast = high_contrast_active(self._hints)
+        self._high_contrast = high_contrast_active(self._a11y_hints)
 
         self._hints.colorSchemeChanged.connect(self._on_color_scheme_changed)
         if self._a11y_hints is not None:
@@ -156,11 +155,11 @@ class ThemeManager(QObject):
 
     def _on_color_scheme_changed(self, scheme: Qt.ColorScheme) -> None:
         self._scheme = scheme
-        self._high_contrast = high_contrast_active(self._hints)
+        self._high_contrast = high_contrast_active(self._a11y_hints)
         self.apply()
         self.changed.emit()
 
     def _on_contrast_changed(self, *_args) -> None:
-        self._high_contrast = high_contrast_active(self._hints)
+        self._high_contrast = high_contrast_active(self._a11y_hints)
         self.apply()
         self.changed.emit()

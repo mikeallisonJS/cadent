@@ -181,4 +181,4 @@ def test_tracked_caps_applies_tracking_qss_cannot(qt_app):
 
 
 def test_high_contrast_probe_answers_without_raising(qt_app):
-    assert isinstance(manager.high_contrast_active(qt_app.styleHints()), bool)
+    assert isinstance(manager.high_contrast_active(qt_app.styleHints().accessibility()), bool)
