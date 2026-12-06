@@ -92,8 +92,8 @@ build = [
     { name = "pyinstaller" },
 ]
 cleanup = [
-    { name = "llama-cpp-python", version = "0.3.34", source = { registry = "https://abetlen.github.io/llama-cpp-python/whl/vulkan" }, marker = "sys_platform == 'linux' or sys_platform == 'win32'" },
-    { name = "llama-cpp-python", version = "0.3.34", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform != 'linux' and sys_platform != 'win32'" },
+    { name = "llama-cpp-python", version = "0.3.38", source = { registry = "https://abetlen.github.io/llama-cpp-python/whl/vulkan" }, marker = "sys_platform == 'linux' or sys_platform == 'win32'" },
+    { name = "llama-cpp-python", version = "0.3.38", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform != 'linux' and sys_platform != 'win32'" },
 ]
 dev = [
     { name = "pytest" },
@@ -546,7 +546,7 @@ wheels = [
 
 [[package]]
 name = "llama-cpp-python"
-version = "0.3.34"
+version = "0.3.38"
 source = { registry = "https://abetlen.github.io/llama-cpp-python/whl/vulkan" }
 resolution-markers = [
     "python_full_version >= '3.12' and sys_platform == 'win32'",
@@ -562,13 +562,13 @@ dependencies = [
     { name = "typing-extensions" },
 ]
 wheels = [
-    { url = "https://github.com/abetlen/llama-cpp-python/releases/download/v0.3.34-vulkan/llama_cpp_python-0.3.34-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:8e8e6bc57837d2d738331aac9401468cb98de22456d156dcf8012bcd42d32d45" },
-    { url = "https://github.com/abetlen/llama-cpp-python/releases/download/v0.3.34-vulkan/llama_cpp_python-0.3.34-py3-none-win_amd64.whl", hash = "sha256:8cfeb11af0405a2c76e7b93a677573575c631e8bc176b9af57a49dca7caffb17" },
+    { url = "https://github.com/abetlen/llama-cpp-python/releases/download/v0.3.38-vulkan/llama_cpp_python-0.3.38-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:0529ca02aa28116b417d54214c2c722405b8d416b8bed14348abe82e203ed899" },
+    { url = "https://github.com/abetlen/llama-cpp-python/releases/download/v0.3.38-vulkan/llama_cpp_python-0.3.38-py3-none-win_amd64.whl", hash = "sha256:8ff57108f7d4f5fe52b5c258a845a351db497f220f8257eee75c6191f408a065" },
 ]
 
 [[package]]
 name = "llama-cpp-python"
-version = "0.3.34"
+version = "0.3.38"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.12' and sys_platform != 'linux' and sys_platform != 'win32'",
@@ -581,7 +581,7 @@ dependencies = [
     { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/c1/2f/46487e949da42b31847853793ddbfd44c7414e94d4364c9a41f91f30af27/llama_cpp_python-0.3.34.tar.gz", hash = "sha256:d849d286d808284f1d3ec1bd6875572430d29d1f9574a010232caa4e9cef0e35", size = 71617302, upload-time = "2026-07-12T04:33:41.928Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/6c/50/e3eba8a25c3927659da15d80bdc3f5ce8692f4f7cda16eeabde5185e1164/llama_cpp_python-0.3.38.tar.gz", hash = "sha256:0570c9736b5e2a239b651da18687238eeba7fc2369dcdfd8cbb009dc1321e23f", size = 79441646, upload-time = "2026-11-23T09:23:00.326Z" }
 
 [[package]]
 name = "macholib"
