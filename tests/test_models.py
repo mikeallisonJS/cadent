@@ -209,6 +209,11 @@ def test_metal_retires_the_core_gate_but_not_the_ram_test():
                         models.NOT_ENOUGH_MEMORY]
 
 
+def test_unknown_ram_gives_no_chip():
+    for model in models.CLEANUP_MODELS:
+        assert models.cleanup_warning(model, ram_gb=None, physical_cores=2) == ""
+
+
 def test_not_enough_memory_outranks_may_be_slow():
     """One chip per row, and the one that means "don't" wins."""
     assert models.cleanup_warning(models.CLEANUP_MODELS[-1],

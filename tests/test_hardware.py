@@ -162,11 +162,10 @@ def test_a_machine_with_no_gpu_is_described_without_one():
 
 def test_detection_is_probed_once_and_cached(machine):
     probe = machine()
-    hardware.reset_cache()
-    hardware.detect_cached()
-    hardware.detect_cached()
+    cache = hardware.HardwareCache()
+    hardware.detect_cached(cache)
+    hardware.detect_cached(cache)
     assert probe.cuda_probes == 1
-    hardware.reset_cache()
 
 
 def test_the_gpu_pack_page_is_offered_when_the_driver_is_there_but_unused(
