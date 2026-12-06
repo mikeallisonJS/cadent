@@ -48,10 +48,10 @@ def test_a_complete_bundle_passes():
 
 @pytest.mark.parametrize("row", range(11))
 def test_a_bundle_missing_any_row_fails(row):
-    pattern = build.LOAD_BEARING["linux"][row]
+    pattern, reason = list(build.LOAD_BEARING["linux"].items())[row]
     remaining = [f for f in GOOD if not build.fnmatch(f, pattern)]
     problems = build.check_bundle(remaining, "linux")
-    assert problems == [f"missing load-bearing file: {pattern}"]
+    assert problems == [f"missing load-bearing file: {pattern} ({reason})"]
 
 
 def test_a_bundled_libasound_fails_the_build():

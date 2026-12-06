@@ -34,6 +34,7 @@ from __future__ import annotations
 import struct
 import sys
 from pathlib import Path
+from typing import NamedTuple
 
 from PySide6.QtCore import QBuffer, QByteArray, Qt
 from PySide6.QtGui import QImage, QPainter
@@ -44,7 +45,7 @@ ICONS = Path(__file__).resolve().parent.parent / "packaging" / "icons"
 STATES = ["ready", "paused", "attention"]
 SIZES = [16, 20, 24, 32, 48, 256]
 
-HINT_CEILING = 20
+HAND_HINTED_MAX_PX = 20
 
 NOMINAL_INK = b"#000"
 KNOCKOUT_INK = b"#ffffff"
@@ -54,17 +55,31 @@ MARK_FILL = 0.625
 SMALL_TILE = 24
 SMALL_MARK_FILL = 0.80
 
-ICNS_TYPES = [
-    (b"icp4", 16), (b"ic11", 32), (b"icp5", 32), (b"ic12", 64),
-    (b"ic07", 128), (b"ic13", 256), (b"ic08", 256), (b"ic14", 512),
-    (b"ic09", 512), (b"ic10", 1024),
+
+
+class IcnsSlot(NamedTuple):
+    ostype: bytes
+    points: int
+    scale: int
+
+    @property
+    def pixels(self) -> int:
+        return self.points * self.scale
+
+
+ICNS_SLOTS = [
+    IcnsSlot(b"icp4", 16, 1), IcnsSlot(b"ic11", 16, 2),
+    IcnsSlot(b"icp5", 32, 1), IcnsSlot(b"ic12", 32, 2),
+    IcnsSlot(b"ic07", 128, 1), IcnsSlot(b"ic13", 128, 2),
+    IcnsSlot(b"ic08", 256, 1), IcnsSlot(b"ic14", 256, 2),
+    IcnsSlot(b"ic09", 512, 1), IcnsSlot(b"ic10", 512, 2),
 ]
-ICNS_SIZES = sorted({size for _, size in ICNS_TYPES})
+ICNS_SIZES = sorted({slot.pixels for slot in ICNS_SLOTS})
 
 
 def source(state: str, size: int) -> Path:
     """Which grid serves this size."""
-    suffix = "-16" if size <= HINT_CEILING else ""
+    suffix = "-16" if size <= HAND_HINTED_MAX_PX else ""
     return ICONS / f"mark-{state}{suffix}.svg"
 
 
@@ -83,13 +98,17 @@ def render(state: str, size: int, ink: bytes | None = None) -> QImage:
     return img
 
 
+def grid_box_offset(size: int, mark_px: int) -> int:
+    return (size - mark_px) // 2
+
+
 def app_icon(size: int) -> QImage:
     """The tile with the Ready mark knocked out of it, at one size.
 
     Composited rather than authored: `app-tile.svg` owns the tile and
     `mark-ready.svg` owns the mark, so neither can drift from the other. The
     mark is rendered at its own target size rather than scaled after the fact,
-    which keeps the `HINT_CEILING` routing intact — a 32px tile draws a 20px
+    which keeps the `HAND_HINTED_MAX_PX` routing intact — a 32px tile draws a 20px
     mark, and 20 still comes off the hand-corrected 16-unit grid.
     """
     img = QImage(size, size, QImage.Format.Format_ARGB32)
@@ -100,19 +119,19 @@ def app_icon(size: int) -> QImage:
     fill = SMALL_MARK_FILL if size <= SMALL_TILE else MARK_FILL
     mark_px = round(size * fill)
     if mark_px:
-        offset = (size - mark_px) // 2
+        offset = grid_box_offset(size, mark_px)
         p.drawImage(offset, offset, render("ready", mark_px, KNOCKOUT_INK))
     p.end()
     return img
 
 
 def png_bytes(img: QImage) -> bytes:
-    store = QByteArray()
-    buf = QBuffer(store)
+    keepalive = QByteArray()
+    buf = QBuffer(keepalive)
     buf.open(QBuffer.OpenModeFlag.WriteOnly)
     img.save(buf, "PNG")
     buf.close()
-    return bytes(store)
+    return bytes(keepalive)
 
 
 def write_ico(images: list[QImage], dest: Path) -> None:
@@ -150,14 +169,14 @@ def write_icns(images: dict[int, QImage], dest: Path) -> None:
     """
     payloads = {size: png_bytes(img) for size, img in images.items()}
     body = b""
-    for ostype, size in ICNS_TYPES:
-        data = payloads[size]
-        body += ostype + struct.pack(">I", 8 + len(data)) + data
+    for slot in ICNS_SLOTS:
+        data = payloads[slot.pixels]
+        body += slot.ostype + struct.pack(">I", 8 + len(data)) + data
     dest.write_bytes(b"icns" + struct.pack(">I", 8 + len(body)) + body)
 
 
 def main() -> None:
-    app = QApplication(sys.argv)  # noqa: F841
+    _app = QApplication(sys.argv)
     out = ICONS / "png"
     out.mkdir(parents=True, exist_ok=True)
 
@@ -177,7 +196,7 @@ def main() -> None:
     print(f"  {ico.name} ({ico.stat().st_size:,} bytes, "
           f"{len(SIZES)} sizes) -> {ico.parent}")
     print(f"  {icns.name} ({icns.stat().st_size:,} bytes, "
-          f"{len(ICNS_TYPES)} entries) -> {icns.parent}")
+          f"{len(ICNS_SLOTS)} entries) -> {icns.parent}")
 
 
 if __name__ == "__main__":
