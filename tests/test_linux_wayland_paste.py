@@ -25,6 +25,7 @@ from cadent.platform.linux import (  # noqa: E402
     wlclient,
 )
 from cadent.platform.linux import portal as P  # noqa: E402
+from cadent.platform.linux.datacontrol import TEXT_MIMES  # noqa: E402
 from cadent.platform.linux.portal import PortalError  # noqa: E402
 from cadent.platform.linux.portalclip import PortalClipboard  # noqa: E402
 
@@ -347,6 +348,18 @@ def test_a_foreign_selection_is_read_through_the_portal():
     os.close(write)
     portal.read_pipe = FakeFd(read)
     assert clip.get_text() == "theirs"
+
+
+def test_a_selection_with_no_announced_mimes_is_still_requested_as_plain_text():
+    portal = ClipPortal()
+    clip = PortalClipboard(portal, lambda: "/s")
+    read, write = os.pipe()
+    os.write(write, b"theirs")
+    os.close(write)
+    portal.read_pipe = FakeFd(read)
+    assert clip.get_text() == "theirs"
+    request = [m for m in portal.sent if m.header.fields[3] == "SelectionRead"][0]
+    assert request.body == ("/s", TEXT_MIMES[0])
 
 
 def test_with_no_input_session_the_portal_clipboard_cannot_write():
