@@ -2,6 +2,7 @@
 LLM, and the one QApplication the widget tests share."""
 
 import sys
+import threading
 import time
 import types
 
@@ -38,6 +39,12 @@ def styled(qt_app):
     manager.setParent(None)
     manager.deleteLater()
     qt_app.setStyleSheet("")
+
+
+def close_without_cancel(window):
+    window.blockSignals(True)
+    window.close()
+    window.blockSignals(False)
 
 
 def _destroy_pending_widgets():
@@ -180,6 +187,7 @@ def long_device_names():
 
 class FakeLlama:
     instances = []
+    attempts = []
 
     fail_load_when = None
     fail_generate_when = None
@@ -193,19 +201,24 @@ class FakeLlama:
         self.reply = "cleaned text"
         self.delay = 0.0
         self.calls = []
-        FakeLlama.instances.append(self)
+        self.generation_done = threading.Event()
+        FakeLlama.attempts.append(self)
         if FakeLlama.fail_load_when and FakeLlama.fail_load_when(kwargs):
             raise RuntimeError("llama could not load")
+        FakeLlama.instances.append(self)
         self.raise_on_call = bool(FakeLlama.fail_generate_when
                                   and FakeLlama.fail_generate_when(kwargs))
 
     def create_chat_completion(self, **kwargs):
         self.calls.append(kwargs)
-        if self.raise_on_call:
-            raise RuntimeError("llama crashed")
-        if self.delay:
-            time.sleep(self.delay)
-        return {"choices": [{"message": {"content": self.reply}}]}
+        try:
+            if self.raise_on_call:
+                raise RuntimeError("llama crashed")
+            if self.delay:
+                time.sleep(self.delay)
+            return {"choices": [{"message": {"content": self.reply}}]}
+        finally:
+            self.generation_done.set()
 
 
 def _fake_supports_gpu_offload():
@@ -216,6 +229,7 @@ def _fake_supports_gpu_offload():
 @pytest.fixture
 def fake_llama(monkeypatch):
     FakeLlama.instances = []
+    FakeLlama.attempts = []
     FakeLlama.fail_load_when = None
     FakeLlama.fail_generate_when = None
     FakeLlama.gpu_offload_supported = False

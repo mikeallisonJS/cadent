@@ -26,11 +26,28 @@ STAGE = REPO / "build" / "dmg"
 OUT_DIR = REPO / "dist" / "installer"
 
 ARCH = "arm64"
+DMG_FORMAT = "UDZO"
+DMG_FS = "HFS+"
 
 
 def run(cmd: list[str]) -> None:
     print(f"+ {' '.join(cmd)}", flush=True)
     subprocess.run(cmd, check=True)
+
+
+def copy_preserving_signature(app: Path, dest: Path) -> None:
+    run(["ditto", str(app), str(dest)])
+
+
+def stamp_volume_icon(stage: Path, icns: Path) -> None:
+    if not icns.exists():
+        return
+    shutil.copy2(icns, stage / ".VolumeIcon.icns")
+    if shutil.which("SetFile"):
+        run(["SetFile", "-a", "C", str(stage)])
+    else:
+        print("note: SetFile not found — the volume ships without its "
+              "custom icon", flush=True)
 
 
 def main() -> int:
@@ -50,23 +67,15 @@ def main() -> int:
     if STAGE.exists():
         shutil.rmtree(STAGE)
     STAGE.mkdir(parents=True)
-    run(["ditto", str(APP), str(STAGE / "Cadent.app")])
+    copy_preserving_signature(APP, STAGE / "Cadent.app")
     os.symlink("/Applications", STAGE / "Applications")
-
-    icns = REPO / "packaging" / "icons" / "cadent.icns"
-    if icns.exists():
-        shutil.copy2(icns, STAGE / ".VolumeIcon.icns")
-        if shutil.which("SetFile"):
-            run(["SetFile", "-a", "C", str(STAGE)])
-        else:
-            print("note: SetFile not found — the volume ships without its "
-                  "custom icon", flush=True)
+    stamp_volume_icon(STAGE, REPO / "packaging" / "icons" / "cadent.icns")
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     dmg = OUT_DIR / f"Cadent-{args.version}-{ARCH}.dmg"
     dmg.unlink(missing_ok=True)
     run(["hdiutil", "create", "-volname", "Cadent", "-srcfolder", str(STAGE),
-         "-ov", "-format", "UDZO", "-fs", "HFS+", str(dmg)])
+         "-ov", "-format", DMG_FORMAT, "-fs", DMG_FS, str(dmg)])
 
     print(f"OK: {dmg} ({dmg.stat().st_size / 1_000_000:.0f} MB)")
     return 0

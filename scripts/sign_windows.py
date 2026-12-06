@@ -33,7 +33,9 @@ from pathlib import Path
 
 PE_SUFFIXES = {".exe", ".dll", ".pyd", ".sys", ".ocx", ".cpl", ".scr"}
 
-BATCH = 100
+DIGEST = "SHA256"
+
+COMMAND_LINE_LIMIT = 32_000
 
 
 @dataclass(frozen=True)
@@ -146,10 +148,15 @@ def find_signtool() -> str:
             "signtool.exe not found - install the Windows SDK signing tools "
             "(the 'Windows SDK Signing Tools for Desktop Apps' component)."
         )
-    return str(sorted(candidates, key=lambda path: path.parent.parent.name)[-1])
+    return str(max(candidates, key=lambda path: sdk_version(path.parent.parent.name)))
 
 
-def already_signed(signtool: str, path: Path) -> bool:
+def sdk_version(name: str) -> tuple[int, ...]:
+    """Parse a Windows SDK directory name such as `10.0.22621.0` into ints."""
+    return tuple(int(part) for part in name.split(".") if part.isdigit())
+
+
+def verifies(signtool: str, path: Path) -> bool:
     """True when the file carries a signature that already satisfies the Store.
 
     Worth asking per file rather than signing everything unconditionally, for
@@ -182,10 +189,26 @@ def candidates(targets: list[Path]) -> list[Path]:
     return files
 
 
+def batches(signtool: str, signer: Signer, files: list[Path]) -> list[list[Path]]:
+    """Split files so each signtool command line stays under the length limit."""
+    fixed = len(" ".join([signtool, "sign", *signer.args, "/fd", DIGEST,
+                          "/tr", signer.timestamp_url, "/td", DIGEST]))
+    grouped: list[list[Path]] = []
+    length = COMMAND_LINE_LIMIT
+    for path in files:
+        cost = len(str(path)) + 3
+        if length + cost > COMMAND_LINE_LIMIT - fixed:
+            grouped.append([])
+            length = 0
+        grouped[-1].append(path)
+        length += cost
+    return grouped
+
+
 def sign(signtool: str, signer: Signer, batch: list[Path]) -> None:
     command = [signtool, "sign", *signer.args,
-               "/fd", "SHA256",
-               "/tr", signer.timestamp_url, "/td", "SHA256",
+               "/fd", DIGEST,
+               "/tr", signer.timestamp_url, "/td", DIGEST,
                *[str(path) for path in batch]]
     result = subprocess.run(command, capture_output=True, text=True)
     if result.returncode != 0:
@@ -221,18 +244,19 @@ def main() -> int:
         raise SystemExit(f"no PE files found under {', '.join(map(str, args.targets))}")
 
     pending = files if args.force else [
-        path for path in files if not already_signed(signtool, path)]
+        path for path in files if not verifies(signtool, path)]
     skipped = len(files) - len(pending)
 
     print(f"Signing {len(pending)} file(s) with {signer.description}"
           f"{f' ({skipped} already signed)' if skipped else ''}.", flush=True)
 
-    for start in range(0, len(pending), BATCH):
-        batch = pending[start:start + BATCH]
+    done = 0
+    for batch in batches(signtool, signer, pending):
         sign(signtool, signer, batch)
-        print(f"  {min(start + BATCH, len(pending))}/{len(pending)}", flush=True)
+        done += len(batch)
+        print(f"  {done}/{len(pending)}", flush=True)
 
-    unverified = [path for path in pending if not already_signed(signtool, path)]
+    unverified = [path for path in pending if not verifies(signtool, path)]
     if unverified:
         print("SIGNING INCOMPLETE - these files still fail verification:",
               file=sys.stderr)

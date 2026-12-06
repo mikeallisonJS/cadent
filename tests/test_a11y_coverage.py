@@ -112,11 +112,15 @@ def test_the_two_copy_buttons_say_which_block_they_copy(qt_app, history):
     dialog.deleteLater()
 
 
+TAB_STEPS_PER_FOCUSABLE = 3
+TAB_STEPS_SLACK = 40
+
+
 def _tab_cycle(window) -> set[int]:
     window.focusNextChild()
     start = window.focusWidget()
     seen, steps = set(), 0
-    while steps <= len(a11y.focusables(window)) * 3 + 40:
+    while steps <= len(a11y.focusables(window)) * TAB_STEPS_PER_FOCUSABLE + TAB_STEPS_SLACK:
         current = window.focusWidget()
         if current is not None:
             seen.add(id(current))
