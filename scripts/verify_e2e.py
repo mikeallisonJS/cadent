@@ -51,6 +51,9 @@ CLIP_SENTINEL = "lf-e2e-clipboard-sentinel-7f3a"
 VK_RETURN = 0x0D
 VK_DELETE = 0x2E
 WM_CLOSE = 0x0010
+DISCORD_COMPOSER_SETTLE_S = 2.0
+SHELL_PROMPT_SETTLE_S = 1.5
+PASTE_LANDING_MARGIN_S = 0.5
 
 CHROME = Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe")
 DISCORD_UPDATE = Path.home() / "AppData/Local/Discord/Update.exe"
@@ -168,18 +171,18 @@ def wait_user_idle(idle_s: float = 8.0, timeout_s: float = 300.0) -> bool:
     return False
 
 
-def _foreground_is(process_names: set[str]) -> bool:
+def _safe_to_send_keys(process_names: set[str]) -> bool:
     return foreground_process_name() in process_names
 
 
 def read_back_selection(expected: set[str]) -> str | None:
     """Ctrl+A, Ctrl+C in the focused app, then read the clipboard."""
-    if not _foreground_is(expected):
+    if not _safe_to_send_keys(expected):
         return None
     _set_clipboard_text("lf-e2e-empty-marker", exclude_from_history=False)
     send_vk_chord([VK["ctrl"], ord("A")])
     time.sleep(0.2)
-    if not _foreground_is(expected):
+    if not _safe_to_send_keys(expected):
         return None
     send_vk_chord([VK["ctrl"], ord("C")])
     time.sleep(0.4)
@@ -188,11 +191,11 @@ def read_back_selection(expected: set[str]) -> str | None:
 
 
 def clear_selection(expected: set[str]) -> None:
-    if not _foreground_is(expected):
+    if not _safe_to_send_keys(expected):
         return
     send_vk_chord([VK["ctrl"], ord("A")])
     time.sleep(0.15)
-    if not _foreground_is(expected):
+    if not _safe_to_send_keys(expected):
         return
     send_vk_chord([VK_DELETE])
     time.sleep(0.15)
@@ -242,14 +245,9 @@ def _inject_and_read(injector: Injector, expected_process: str,
 def test_notepad(cfg: Config) -> dict:
     """Ctrl+A/C readback is itself unreliable in Win11 Notepad, so this test
     reads the document back via WM_GETTEXT instead."""
-    if not wait_user_idle():
-        return {"app": "notepad", "ok": False, "detail": "user never went idle"}
-    subprocess.Popen(["notepad.exe"])
-    hwnd = wait_foreground({"notepad.exe"})
-    edit = _find_notepad_edit(hwnd) if hwnd else None
-    if not edit:
-        return {"app": "notepad", "ok": False, "detail": "no edit child found"}
-    _clear_window_text(edit)
+    hwnd, edit, failure = open_clean_notepad("notepad")
+    if failure:
+        return {"app": "notepad", **failure}
     injector = make_injector(cfg)
     app = injector.focused_app_name()
     if app.lower() != "notepad.exe":
@@ -300,7 +298,7 @@ def test_discord(cfg: Config) -> dict:
         subprocess.Popen([str(DISCORD_UPDATE), "--processStart", "Discord.exe"])
     if not wait_foreground({"discord.exe"}, timeout_s=45):
         return {"app": "discord", "ok": False, "detail": "window never came foreground"}
-    time.sleep(2.0)
+    time.sleep(DISCORD_COMPOSER_SETTLE_S)
     r = _inject_and_read(make_injector(cfg), "discord.exe")
     clear_selection({"discord.exe"})
     return {"app": "discord", "strategy": "sendinput", **r}
@@ -325,7 +323,7 @@ def test_terminal(cfg: Config) -> dict:
     hwnd = wait_foreground({"windowsterminal.exe"})
     if not hwnd:
         return {"app": "terminal", "ok": False, "detail": "window never came foreground"}
-    time.sleep(1.5)
+    time.sleep(SHELL_PROMPT_SETTLE_S)
 
     injector = make_injector(cfg)
     app = injector.focused_app_name()
@@ -335,7 +333,7 @@ def test_terminal(cfg: Config) -> dict:
     t0 = time.perf_counter()
     result = injector.insert(cmd, app_name=app)
     inject_s = time.perf_counter() - t0
-    if _foreground_is({"windowsterminal.exe"}):
+    if _safe_to_send_keys({"windowsterminal.exe"}):
         send_vk_chord([VK_RETURN])
 
     landed = False
@@ -398,18 +396,43 @@ def _clear_window_text(edit_hwnd: int) -> None:
     user32.SendMessageW(edit_hwnd, WM_CLEAR, 0, 0)
 
 
-def test_notepad_truth(cfg: Config) -> dict:
-    """Ground truth for the Notepad offender entry: WM_GETTEXT readback rules
-    out flakiness in the Ctrl+A/Ctrl+C probe itself, and clipboard paste is
-    trialled as the fast alternative to paced sendinput."""
+def open_clean_notepad(check: str) -> tuple[int | None, int | None, dict | None]:
+    """Launch Notepad, find its edit control and clear any restored session
+    text. Returns (hwnd, edit, None) or (None, None, failure_report)."""
     if not wait_user_idle():
-        return {"check": "notepad-truth", "ok": False, "detail": "user never went idle"}
+        return None, None, {"check": check, "ok": False,
+                            "detail": "user never went idle"}
     subprocess.Popen(["notepad.exe"])
     hwnd = wait_foreground({"notepad.exe"})
     edit = _find_notepad_edit(hwnd) if hwnd else None
     if not edit:
-        return {"check": "notepad-truth", "ok": False, "detail": "no edit child found"}
+        return None, None, {"check": check, "ok": False,
+                            "detail": "no edit child found"}
     _clear_window_text(edit)
+    return hwnd, edit, None
+
+
+def notepad_override(cfg: Config) -> AppOverride:
+    return resolve_override("notepad.exe", cfg.app_overrides, cfg.injection_method)
+
+
+def paste_landing_wait_s(override: AppOverride) -> float:
+    return override.settle_delay_ms / 1000 + PASTE_LANDING_MARGIN_S
+
+
+def _warm_up(injector: Injector, edit: int, wait_s: float) -> None:
+    injector.insert("warm-up", app_name="notepad.exe")
+    time.sleep(wait_s)
+    _clear_window_text(edit)
+
+
+def test_notepad_truth(cfg: Config) -> dict:
+    """Ground truth for the Notepad offender entry: WM_GETTEXT readback rules
+    out flakiness in the Ctrl+A/Ctrl+C probe itself, and clipboard paste is
+    trialled as the fast alternative to paced sendinput."""
+    hwnd, edit, failure = open_clean_notepad("notepad-truth")
+    if failure:
+        return failure
 
     variants = [
         ("batched", AppOverride(process="notepad.exe", strategy="sendinput")),
@@ -426,7 +449,7 @@ def test_notepad_truth(cfg: Config) -> dict:
         runs = 3
         mangled = None
         for _ in range(runs):
-            if not _foreground_is({"notepad.exe"}):
+            if not _safe_to_send_keys({"notepad.exe"}):
                 return {"check": "notepad-truth", "ok": False, "trials": trials,
                         "detail": "lost notepad focus mid-trial"}
             injector.insert(TEST_TEXT, app_name="notepad.exe")
@@ -482,23 +505,20 @@ def test_notepad_pacing(cfg: Config) -> dict:
 def test_clipboard_restore(cfg: Config) -> dict:
     """Force the clipboard strategy in Notepad: text must land AND the
     pre-existing clipboard contents must survive."""
-    if not wait_user_idle():
-        return {"check": "clipboard-restore", "ok": False, "detail": "user never went idle"}
+    override = notepad_override(cfg)
+    if override.base_strategy != "clipboard":
+        return {"check": "clipboard-restore", "ok": False,
+                "detail": f"notepad override is {override.strategy}, not clipboard"}
+    wait_s = paste_landing_wait_s(override)
     _set_clipboard_text(CLIP_SENTINEL, exclude_from_history=False)
     injector = make_injector(cfg)
-    subprocess.Popen(["notepad.exe"])
-    hwnd = wait_foreground({"notepad.exe"})
-    edit = _find_notepad_edit(hwnd) if hwnd else None
-    if not edit:
-        return {"check": "clipboard-restore", "ok": False,
-                "detail": "no edit child found"}
-    _clear_window_text(edit)
-    injector.insert("warm-up", app_name="notepad.exe")
-    time.sleep(1.0)
-    _clear_window_text(edit)
+    hwnd, edit, failure = open_clean_notepad("clipboard-restore")
+    if failure:
+        return failure
+    _warm_up(injector, edit, wait_s)
     _set_clipboard_text(CLIP_SENTINEL, exclude_from_history=False)
     result = injector.insert(TEST_TEXT, app_name="notepad.exe")
-    time.sleep(1.0)
+    time.sleep(wait_s)
     landed = _read_window_text(edit) == TEST_TEXT
     restored = _get_clipboard_text() == CLIP_SENTINEL
     _clear_window_text(edit)
