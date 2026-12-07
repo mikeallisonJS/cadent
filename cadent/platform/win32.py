@@ -11,26 +11,30 @@ paths (ADR 0005).
 from __future__ import annotations
 
 import ctypes
+import dataclasses
 import logging
+import os
 import sys
 import threading
 import winreg
 from collections.abc import Callable
 from ctypes import wintypes
 from pathlib import Path
+from typing import NamedTuple
 
 from .. import config
-from .base import Capabilities, Platform
-from .keycodes import WIN32_KEYCODES
+from .base import Platform
+from .keycodes import VK_ALT, VK_CONTROL, VK_LWIN, VK_RWIN, VK_SHIFT
+from .portable import PORTABLE_CAPABILITIES
 
 log = logging.getLogger(__name__)
 
 INPUT_KEYBOARD = 1
 KEYEVENTF_KEYUP = 0x0002
 KEYEVENTF_UNICODE = 0x0004
-VK_MASK = 0xFF
+MENU_MASK_VK = 0xFF
 
-MODIFIER_VKS = (0x10, 0x11, 0x12, 0x5B, 0x5C)
+MODIFIER_VKS = (VK_SHIFT, VK_CONTROL, VK_ALT, VK_LWIN, VK_RWIN)
 
 _ULONG_PTR = ctypes.POINTER(ctypes.c_ulong)
 
@@ -59,11 +63,17 @@ class INPUT(ctypes.Structure):
     _fields_ = [("type", wintypes.DWORD), ("u", _U)]
 
 
-def _send(events: list[tuple[int, int, int]]) -> int:
+class KeyEvent(NamedTuple):
+    vk: int
+    scan: int
+    flags: int
+
+
+def _send(events: list[KeyEvent]) -> int:
     inputs = []
-    for wvk, wscan, flags in events:
+    for event in events:
         inp = INPUT(type=INPUT_KEYBOARD)
-        inp.ki = KEYBDINPUT(wvk, wscan, flags, 0, None)
+        inp.ki = KEYBDINPUT(event.vk, event.scan, event.flags, 0, None)
         inputs.append(inp)
     arr = (INPUT * len(inputs))(*inputs)
     sent = ctypes.windll.user32.SendInput(len(inputs), arr, ctypes.sizeof(INPUT))
@@ -76,20 +86,21 @@ def _send(events: list[tuple[int, int, int]]) -> int:
 class Win32Keyboard:
     def send_text_units(self, units: list[int]) -> bool:
         """KEYEVENTF_UNICODE down/up per UTF-16 unit. False on a short send."""
-        events = []
+        events: list[KeyEvent] = []
         for unit in units:
-            events.append((0, unit, KEYEVENTF_UNICODE))
-            events.append((0, unit, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP))
+            events.append(KeyEvent(0, unit, KEYEVENTF_UNICODE))
+            events.append(KeyEvent(0, unit, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP))
         return _send(events) == len(events)
 
     def send_chord(self, keys: list[int]) -> None:
-        events = [(vk, 0, 0) for vk in keys]
-        events += [(vk, 0, KEYEVENTF_KEYUP) for vk in reversed(keys)]
+        events = [KeyEvent(vk, 0, 0) for vk in keys]
+        events += [KeyEvent(vk, 0, KEYEVENTF_KEYUP) for vk in reversed(keys)]
         _send(events)
 
     def send_mask_key(self) -> None:
         """Dummy VK down/up — the MenuMaskKey technique."""
-        _send([(VK_MASK, 0, 0), (VK_MASK, 0, KEYEVENTF_KEYUP)])
+        _send([KeyEvent(MENU_MASK_VK, 0, 0),
+               KeyEvent(MENU_MASK_VK, 0, KEYEVENTF_KEYUP)])
 
     def modifiers_down(self) -> bool:
         return any(ctypes.windll.user32.GetAsyncKeyState(vk) & 0x8000
@@ -276,6 +287,11 @@ class Win32HotkeyTap:
         return {}
 
 
+D3D_FEATURE_LEVEL_11_0 = 0xB000
+S_OK = 0
+S_FALSE = 1
+
+
 class Win32Hardware:
     def cuda_total_memory(self) -> float | None:
         """Total VRAM in GB via the CUDA driver API, or None.
@@ -310,7 +326,7 @@ class Win32Hardware:
             create.restype = ctypes.c_long
             create.argtypes = (ctypes.c_void_p, ctypes.c_uint,
                                ctypes.c_void_p, ctypes.c_void_p)
-            return create(None, 0xb000, None, None) in (0, 1)
+            return create(None, D3D_FEATURE_LEVEL_11_0, None, None) in (S_OK, S_FALSE)
         except Exception:
             log.debug("Direct3D 12 probe failed", exc_info=True)
             return False
@@ -420,24 +436,113 @@ _advapi32.RegNotifyChangeKeyValue.argtypes = (wintypes.HKEY, wintypes.BOOL,
 _advapi32.RegNotifyChangeKeyValue.restype = wintypes.LONG
 
 
+_REG_NOTIFY_CHANGE_LAST_SET = 0x00000004
+_WAIT_OBJECT_0 = 0
+_INFINITE = 0xFFFFFFFF
+_PERSONALIZE_KEY = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Themes\Personalize"
+
+
+class _TrayInkWatcher:
+    def __init__(self, on_change: Callable[[], None]) -> None:
+        self._on_change = on_change
+        self._stop_handle = _kernel32.CreateEventW(None, True, False, None)
+        self._handle_lock = threading.Lock()
+        self._handle_closed = False
+        self._thread = threading.Thread(target=self._run, daemon=True,
+                                        name="cadent-tray-ink")
+
+    def start(self) -> bool:
+        if not self._stop_handle:
+            log.debug("CreateEventW failed (%s); the tray ink will not follow "
+                      "the taskbar", ctypes.windll.kernel32.GetLastError())
+            return False
+        self._thread.start()
+        return True
+
+    def alive(self) -> bool:
+        return self._thread.is_alive()
+
+    def stop(self) -> None:
+        with self._handle_lock:
+            if not self._handle_closed:
+                _kernel32.SetEvent(self._stop_handle)
+        self._thread.join(timeout=1.0)
+
+    def _close_stop_handle(self) -> None:
+        with self._handle_lock:
+            self._handle_closed = True
+            _kernel32.CloseHandle(self._stop_handle)
+
+    def _run(self) -> None:
+        try:
+            self._wait_for_changes()
+        finally:
+            self._close_stop_handle()
+
+    def _wait_for_changes(self) -> None:
+        try:
+            key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, _PERSONALIZE_KEY)
+        except OSError:
+            log.debug("no Personalize key to watch; the tray ink will not "
+                      "follow the taskbar", exc_info=True)
+            return
+        with key:
+            event = _kernel32.CreateEventW(None, True, False, None)
+            if not event:
+                log.debug("CreateEventW failed (%s)",
+                          ctypes.windll.kernel32.GetLastError())
+                return
+            handles = (wintypes.HANDLE * 2)(wintypes.HANDLE(event),
+                                            wintypes.HANDLE(self._stop_handle))
+            try:
+                while True:
+                    _kernel32.ResetEvent(event)
+                    status = _advapi32.RegNotifyChangeKeyValue(
+                        wintypes.HKEY(int(key)), False,
+                        _REG_NOTIFY_CHANGE_LAST_SET, wintypes.HANDLE(event),
+                        True)
+                    if status != 0:
+                        log.debug("RegNotifyChangeKeyValue failed (%s)", status)
+                        return
+                    if _kernel32.WaitForMultipleObjects(
+                            2, handles, False, _INFINITE) != _WAIT_OBJECT_0:
+                        return
+                    self._on_change()
+            except Exception:
+                log.debug("tray ink watch ended", exc_info=True)
+            finally:
+                _kernel32.CloseHandle(event)
+
+
+def _colorref_to_hex(bgr: int) -> str:
+    r, g, b = bgr & 0xFF, (bgr >> 8) & 0xFF, (bgr >> 16) & 0xFF
+    return f"#{r:02x}{g:02x}{b:02x}"
+
+
+def _is_cadent_file(path: Path) -> bool:
+    try:
+        resolved = path.resolve(strict=True)
+        return resolved.is_file() and resolved.is_relative_to(
+            config.DATA_DIR.resolve())
+    except (OSError, RuntimeError):
+        return False
+
+
 class Win32Desktop:
     def register_identity(self) -> None:
         pass
 
-    _PERSONALIZE = (r"SOFTWARE\Microsoft\Windows\CurrentVersion\Themes"
-                    r"\Personalize")
-
     def __init__(self) -> None:
-        self._ink_thread: threading.Thread | None = None
-        self._ink_stop: int | None = None
+        self._ink_watcher: _TrayInkWatcher | None = None
 
     def open_path(self, path: Path) -> None:
+        if not _is_cadent_file(path):
+            log.debug("not opening %s: not a Cadent-owned file", path)
+            return
         try:
-            import os
-
-            os.startfile(str(path))
-        except Exception:
-            pass
+            os.startfile(path)
+        except OSError:
+            log.debug("startfile failed for %s", path, exc_info=True)
 
     def request_permission(self) -> None:
         pass
@@ -494,13 +599,12 @@ class Win32Desktop:
             try:
                 COLOR_WINDOWTEXT = 8
                 bgr = int(ctypes.windll.user32.GetSysColor(COLOR_WINDOWTEXT))
-                r, g, b = bgr & 0xFF, (bgr >> 8) & 0xFF, (bgr >> 16) & 0xFF
-                return f"#{r:02x}{g:02x}{b:02x}"
+                return _colorref_to_hex(bgr)
             except Exception:
                 log.debug("GetSysColor(COLOR_WINDOWTEXT) failed", exc_info=True)
         try:
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
-                                self._PERSONALIZE) as handle:
+                                _PERSONALIZE_KEY) as handle:
                 light = int(winreg.QueryValueEx(
                     handle, "SystemUsesLightTheme")[0])
         except Exception:
@@ -508,108 +612,23 @@ class Win32Desktop:
         return "#000000" if light else "#ffffff"
 
     def watch_tray_ink(self, on_change: Callable[[], None]) -> None:
-        """Watch the Personalize key on a thread of our own.
-
-        `RegNotifyChangeKeyValue` rather than a `WM_SETTINGCHANGE` filter: the
-        message route needs a window and a Qt event loop, and this package
-        stays Qt-free (ADR 0005). The callback lands on this thread, exactly
-        as `HotkeyTap.start`'s does."""
-        if self._ink_thread is not None and self._ink_thread.is_alive():
+        if self._ink_watcher is not None and self._ink_watcher.alive():
             return
-        stop = _kernel32.CreateEventW(None, True, False, None)
-        if not stop:
-            log.debug("CreateEventW failed (%s); the tray ink will not follow "
-                      "the taskbar", ctypes.windll.kernel32.GetLastError())
-            return
-        self._ink_stop = stop
-        self._ink_thread = threading.Thread(
-            target=self._watch_ink, args=(on_change, stop), daemon=True,
-            name="cadent-tray-ink")
-        self._ink_thread.start()
-
-    def _watch_ink(self, on_change: Callable[[], None], stop: int) -> None:
-        REG_NOTIFY_CHANGE_LAST_SET = 0x00000004
-        WAIT_OBJECT_0 = 0
-        INFINITE = 0xFFFFFFFF
-        try:
-            key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, self._PERSONALIZE)
-        except OSError:
-            log.debug("no Personalize key to watch; the tray ink will not "
-                      "follow the taskbar", exc_info=True)
-            return
-        with key:
-            event = _kernel32.CreateEventW(None, True, False, None)
-            if not event:
-                log.debug("CreateEventW failed (%s)",
-                          ctypes.windll.kernel32.GetLastError())
-                return
-            handles = (wintypes.HANDLE * 2)(wintypes.HANDLE(event),
-                                            wintypes.HANDLE(stop))
-            try:
-                while True:
-                    _kernel32.ResetEvent(event)
-                    status = _advapi32.RegNotifyChangeKeyValue(
-                        wintypes.HKEY(int(key)), False,
-                        REG_NOTIFY_CHANGE_LAST_SET, wintypes.HANDLE(event),
-                        True)
-                    if status != 0:
-                        log.debug("RegNotifyChangeKeyValue failed (%s)", status)
-                        return
-                    if _kernel32.WaitForMultipleObjects(
-                            2, handles, False, INFINITE) != WAIT_OBJECT_0:
-                        return
-                    on_change()
-            except Exception:
-                log.debug("tray ink watch ended", exc_info=True)
-            finally:
-                _kernel32.CloseHandle(event)
+        watcher = _TrayInkWatcher(on_change)
+        if watcher.start():
+            self._ink_watcher = watcher
 
     def stop_watching_tray_ink(self) -> None:
-        thread, self._ink_thread = self._ink_thread, None
-        stop, self._ink_stop = self._ink_stop, None
-        if not stop:
-            return
-        _kernel32.SetEvent(stop)
-        if thread is not None:
-            thread.join(timeout=1.0)
-            if thread.is_alive():
-                log.debug("tray ink watcher did not stop; leaving its stop "
-                          "event open")
-                return
-        _kernel32.CloseHandle(stop)
+        watcher, self._ink_watcher = self._ink_watcher, None
+        if watcher is not None:
+            watcher.stop()
 
 
-CAPABILITIES = Capabilities(
-    keycode_table=WIN32_KEYCODES,
-    default_injection_strategy="type",
-    injection_rungs=("type", "paste"),
-    paste_chord="ctrl+v",
-    default_overrides=tuple(config._default_overrides()),
-    default_override_reasons=config.DEFAULT_OVERRIDE_REASONS,
-    auto_learn_overrides=True,
-    stt_runtimes=config.STT_RUNTIMES,
-    gpu_only_engines=frozenset({"parakeet"}),
-    show_runtime_combo=True,
-    gpu_pack_available=True,
-    gpu_pack_editions={"faster-whisper": "cublas-win"},
-    permission=None,
-    autostart_label="Start with Windows",
-    app_identity_placeholder="app.exe",
-    app_picker=False,
-    mic_permission_hint=None,
-    tray_click_toggles_pause=True,
-    modifier_captions={"ctrl": "Ctrl", "shift": "Shift", "alt": "Alt",
-                       "option": "Alt", "win": "Win", "cmd": "Win"},
-    tray_icon_painted_by_os=False,
+CAPABILITIES = dataclasses.replace(
+    PORTABLE_CAPABILITIES,
     theme_subtitle="Follows your Windows app colour mode",
     high_contrast_reason=("Windows is using a contrast theme, so Cadent is "
                           "following your system colours"),
-    overlay="windowed",
-    per_app_overrides=True,
-    support_tier=None,
-    support_tier_summary=None,
-    default_combo="<ctrl>+<cmd>",
-    default_cleanup_combo="<ctrl>+<shift>+<alt>",
 )
 
 

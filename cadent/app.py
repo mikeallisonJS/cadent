@@ -355,7 +355,7 @@ class CadentApp:
         edition = gpu_pack.edition_for(engine or self.config.stt_engine)
         if edition is None:
             return
-        self.tray.gpu_action.setEnabled(False)
+        self.tray.set_gpu_download_enabled(False)
         self.tray.message(
             "Cadent — one-time GPU support pack download",
             f"Downloading {edition.what} ({edition.size}) from PyPI. "
@@ -376,7 +376,7 @@ class CadentApp:
 
     def _on_gpu_installed(self, detail: str) -> None:
         if detail:
-            self.tray.gpu_action.setEnabled(True)
+            self.tray.set_gpu_download_enabled(True)
             self.tray.message(
                 "Cadent — GPU support pack failed",
                 f"Download failed: {detail[:160]} "

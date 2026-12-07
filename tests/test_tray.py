@@ -166,7 +166,7 @@ def test_the_menu_carries_the_sections_in_order(tray):
     assert labels == ["Cadent — ready · cleanup off", "Finish setup…",
                       "Clean up transcripts (AI)", "Pause dictation",
                       "Settings…", "History…",
-                      tray.gpu_action.text(), tray.gpu_driver_action.text(),
+                      tray.gpu.action.text(), tray.gpu.driver_action.text(),
                       "Quit"]
 
 
@@ -181,8 +181,8 @@ def test_settings_and_history_never_move_when_the_gpu_item_appears(tray):
     actions = tray.menu.actions()
     assert (actions.index(tray.settings_action),
             actions.index(tray.history_action)) == before
-    assert actions.index(tray.gpu_action) > actions.index(tray.history_action)
-    assert tray.gpu_action.isVisible() is True
+    assert actions.index(tray.gpu.action) > actions.index(tray.history_action)
+    assert tray.gpu.action.isVisible() is True
 
 
 def test_the_gpu_item_stays_available_after_the_colour_clears(tray):
@@ -190,17 +190,17 @@ def test_the_gpu_item_stays_available_after_the_colour_clears(tray):
     tray.offer_gpu_pack()
     tray._on_menu_about_to_show()
     assert tray.ledger.state(paused=False) == READY
-    assert tray.gpu_action.isVisible() is True
+    assert tray.gpu.action.isVisible() is True
 
 
 def test_the_gpu_section_carries_no_separator_until_it_has_something_in_it(tray):
     """The GPU item is the only thing left in that section now, so the
     separator grouping it has to appear with it — otherwise the menu every
     non-NVIDIA user sees renders History… ⎯ ⎯ Quit (#110)."""
-    assert tray.gpu_separator.isSeparator()
-    assert tray.gpu_separator.isVisible() is False
+    assert tray.gpu.separator.isSeparator()
+    assert tray.gpu.separator.isVisible() is False
     tray.offer_gpu_pack()
-    assert tray.gpu_separator.isVisible() is True
+    assert tray.gpu.separator.isVisible() is True
 
 
 def test_the_menu_never_draws_two_rules_in_a_row(tray):
@@ -225,8 +225,8 @@ def test_the_gpu_separator_sits_between_history_and_the_offer(tray):
     tray.offer_gpu_pack()
     actions = tray.menu.actions()
     assert (actions.index(tray.history_action)
-            < actions.index(tray.gpu_separator)
-            < actions.index(tray.gpu_action))
+            < actions.index(tray.gpu.separator)
+            < actions.index(tray.gpu.action))
 
 
 def test_finish_setup_is_still_the_way_back_into_the_wizard(tray):
@@ -379,7 +379,7 @@ def test_the_app_repaints_the_tray_when_the_taskbar_ink_moves(qt_app, monkeypatc
     from cadent.config import Config
 
     plat = make_platform()
-    monkeypatch.setattr(platform_pkg, "_current", plat)
+    platform_pkg.pin(plat)
 
     class FakeTheme(QObject):
         changed = Signal()

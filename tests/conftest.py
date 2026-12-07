@@ -2,6 +2,7 @@
 LLM, and the one QApplication the widget tests share."""
 
 import sys
+import threading
 import time
 import types
 
@@ -38,6 +39,12 @@ def styled(qt_app):
     manager.setParent(None)
     manager.deleteLater()
     qt_app.setStyleSheet("")
+
+
+def close_without_cancel(window):
+    window.blockSignals(True)
+    window.close()
+    window.blockSignals(False)
 
 
 def _destroy_pending_widgets():
@@ -114,6 +121,14 @@ def _panes_never_see_the_real_data_dir(monkeypatch, _absent_data_dir):
 
 
 @pytest.fixture(autouse=True)
+def _unpin_platform():
+    from cadent import platform as platform_pkg
+
+    yield
+    platform_pkg.pin(None)
+
+
+@pytest.fixture(autouse=True)
 def _reset_hardware_cache():
     from cadent import hardware
 
@@ -180,6 +195,7 @@ def long_device_names():
 
 class FakeLlama:
     instances = []
+    attempts = []
 
     fail_load_when = None
     fail_generate_when = None
@@ -193,19 +209,24 @@ class FakeLlama:
         self.reply = "cleaned text"
         self.delay = 0.0
         self.calls = []
-        FakeLlama.instances.append(self)
+        self.generation_done = threading.Event()
+        FakeLlama.attempts.append(self)
         if FakeLlama.fail_load_when and FakeLlama.fail_load_when(kwargs):
             raise RuntimeError("llama could not load")
+        FakeLlama.instances.append(self)
         self.raise_on_call = bool(FakeLlama.fail_generate_when
                                   and FakeLlama.fail_generate_when(kwargs))
 
     def create_chat_completion(self, **kwargs):
         self.calls.append(kwargs)
-        if self.raise_on_call:
-            raise RuntimeError("llama crashed")
-        if self.delay:
-            time.sleep(self.delay)
-        return {"choices": [{"message": {"content": self.reply}}]}
+        try:
+            if self.raise_on_call:
+                raise RuntimeError("llama crashed")
+            if self.delay:
+                time.sleep(self.delay)
+            return {"choices": [{"message": {"content": self.reply}}]}
+        finally:
+            self.generation_done.set()
 
 
 def _fake_supports_gpu_offload():
@@ -216,6 +237,7 @@ def _fake_supports_gpu_offload():
 @pytest.fixture
 def fake_llama(monkeypatch):
     FakeLlama.instances = []
+    FakeLlama.attempts = []
     FakeLlama.fail_load_when = None
     FakeLlama.fail_generate_when = None
     FakeLlama.gpu_offload_supported = False
@@ -445,8 +467,7 @@ def pin_one_rung_platform(monkeypatch):
         plat.capabilities,
         stt_runtimes={"faster-whisper": ("auto", "cpu"),
                       "parakeet": ("auto", "cpu")})
-    monkeypatch.setattr(platform_pkg, "_current",
-                        dataclasses.replace(plat, capabilities=caps))
+    platform_pkg.pin(dataclasses.replace(plat, capabilities=caps))
 
 
 def pin_darwin_ui_platform(monkeypatch, *, granted=True, running=None,
@@ -502,7 +523,7 @@ def pin_darwin_ui_platform(monkeypatch, *, granted=True, running=None,
         high_contrast_reason=("macOS is set to increase contrast, so "
                               "Cadent is following your system colours"))
     plat = dataclasses.replace(plat, capabilities=caps)
-    monkeypatch.setattr(platform_pkg, "_current", plat)
+    platform_pkg.pin(plat)
     return plat
 
 
@@ -526,7 +547,7 @@ def pinned_win32_facts(monkeypatch):
         high_contrast_reason=("Windows is using a contrast theme, so Cadent "
                               "is following your system colours")))
 
-    monkeypatch.setattr(platform_pkg, "_current", plat)
+    platform_pkg.pin(plat)
     return plat
 
 
@@ -546,7 +567,7 @@ def machine(monkeypatch):
         probe = FakeHardwareProbe(vram=vram, dx12=dx12, cpu=cpu, driver=driver,
                                   metal=metal, cuda_driver=cuda_driver)
         plat = dataclasses.replace(platform_pkg.current(), hardware=probe)
-        monkeypatch.setattr(platform_pkg, "_current", plat)
+        platform_pkg.pin(plat)
         return probe
 
     return set_machine

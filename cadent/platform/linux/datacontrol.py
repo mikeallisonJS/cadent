@@ -122,9 +122,8 @@ class DataControlClipboard:
                 self._seq += 1
             if old and old != object_id:
                 self._drop_offer(old)
-        elif opcode == EV_DEV_PRIMARY:
-            if object_id:
-                self._drop_offer(object_id)
+        elif opcode == EV_DEV_PRIMARY and object_id:
+            self._drop_offer(object_id)
 
     def _offer_event(self, offer: int, opcode: int, payload: bytes) -> None:
         if opcode == EV_OFFER_OFFER and offer in self._mimes:

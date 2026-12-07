@@ -219,6 +219,12 @@ _RESIDUE_MARKERS = (
 )
 
 
+def _close_without_save_prompt(window: int, edits: list[int]) -> None:
+    for e in edits:
+        m1._clear_window_text(e)
+    m1.close_window(window, {"notepad.exe"})
+
+
 def _close_residue_notepads() -> list[int]:
     kept: list[int] = []
     for w in m1.windows_of({"notepad.exe"}):
@@ -229,9 +235,7 @@ def _close_residue_notepads() -> list[int]:
         if not ours:
             kept.append(w)
             continue
-        for e in edits:
-            m1._clear_window_text(e)
-        m1.close_window(w, {"notepad.exe"})
+        _close_without_save_prompt(w, edits)
     return kept
 
 
@@ -264,9 +268,9 @@ def _our_window_foreground(hwnd: int) -> bool:
 
 
 def _dictate_and_read(pipeline: Pipeline, history: History, edits: list[int],
-                      audio) -> tuple[dict, str]:
+                      audio, cfg: Config) -> tuple[dict, str]:
     report = pipeline.process(audio)
-    time.sleep(0.8)
+    time.sleep(m1.paste_landing_wait_s(m1.notepad_override(cfg)))
     got = _read_notepad(edits)
     _clear_notepad(edits)
     row = _last_row(history)
@@ -307,7 +311,7 @@ def test_fallbacks(cfg: Config) -> dict:
                      "detail": "our notepad window lost focus; aborted before injecting"}
                 print(json.dumps(r, ensure_ascii=False), flush=True)
                 return r
-            facts, got = _dictate_and_read(pipeline, history, edits, audio)
+            facts, got = _dictate_and_read(pipeline, history, edits, audio, cfg)
             raw_ok = (facts["inserted_text"] == FALLBACK_RAW) == expect_raw
             ok = (facts["outcome"] == "inserted"
                   and got == facts["inserted_text"]

@@ -43,7 +43,7 @@ QLabel#Chip       { background: qlineargradient(x1:0,y1:0,x2:1,y2:0,
                     color: ${on_accent}; border-radius: 10px;
                     padding: 3px 12px; font-size: ${fs_caps}pt;
                     font-weight: ${fw_bold}; }
-QLabel#ChipMuted  { background: ${field}; border: 1px solid ${field_border};
+QLabel#ChipMuted  { background: ${input_bg}; border: 1px solid ${field_border};
                     color: ${text_dim}; border-radius: 10px;
                     padding: 3px 12px; font-size: ${fs_caps}pt; }
 
@@ -87,12 +87,12 @@ QFrame#RowPlain { background: ${surface}; border: 1px solid ${border};
 QFrame#Banner   { background: ${accent_soft_bg};
                   border: 1px solid ${accent_soft_border};
                   border-radius: ${r_row}px; }
-QFrame#Undo     { background: ${field}; border: 1px solid ${field_border};
+QFrame#Undo     { background: ${input_bg}; border: 1px solid ${field_border};
                   border-radius: ${r_row}px; }
 
 /* ---- text inputs ------------------------------------------------------- */
 QLineEdit, QSpinBox, QPlainTextEdit, QTextEdit {
-    background: ${field}; border: 1px solid ${field_border};
+    background: ${input_bg}; border: 1px solid ${field_border};
     border-radius: ${r_field}px; padding: 6px 12px; color: ${text};
     selection-background-color: ${selected}; selection-color: ${text};
     font-family: ${font_family}; font-size: ${fs_body}pt; }
@@ -107,7 +107,7 @@ QSpinBox::up-arrow, QSpinBox::down-arrow { width: 7px; height: 7px;
 
 /* ---- combo box: all-or-nothing, so every sub-control is here ----------- */
 QComboBox {
-    background: ${field}; border: 1px solid ${field_border};
+    background: ${input_bg}; border: 1px solid ${field_border};
     border-radius: ${r_field}px; padding: 6px 12px; color: ${text};
     font-family: ${font_family}; font-size: ${fs_body}pt; min-width: 8em; }
 QComboBox:hover { border-color: ${border_strong}; }
@@ -117,7 +117,7 @@ QComboBox::drop-down { border: none; width: ${combo_arrow_w}px;
     subcontrol-origin: padding; subcontrol-position: center right; }
 QComboBox::down-arrow { image: url(${chevron}); }
 QComboBox QAbstractItemView {
-    background: ${field}; border: 1px solid ${field_border};
+    background: ${input_bg}; border: 1px solid ${field_border};
     border-radius: ${r_field}px; color: ${text};
     selection-background-color: ${selected}; selection-color: ${text};
     outline: 0; padding: 4px; }
@@ -151,7 +151,7 @@ QPushButton#Accent {
 QPushButton#Accent:hover {
     background: qlineargradient(x1:0,y1:0,x2:1,y2:0,
         stop:0 ${accent_fill_hover_a}, stop:1 ${accent_fill_hover_b}); }
-QPushButton#Accent:disabled { background: ${field}; color: ${text_faint}; }
+QPushButton#Accent:disabled { background: ${input_bg}; color: ${text_faint}; }
 QPushButton#Danger { border-color: ${danger}; color: ${danger}; }
 /* The chord recorder while it listens (#63): accent border, no hover swap. */
 QPushButton#ChordRecorder[recording="true"],
@@ -168,7 +168,7 @@ QPushButton#RowAction:hover { color: ${danger}; }
 /* All-or-nothing like the combo, so the chunk is here beside the groove.
    Wears the accent gradient the primary button wears: this bar only ever
    appears where that button was, reporting on what pressing it started. */
-QProgressBar { background: ${field}; border: 1px solid ${field_border};
+QProgressBar { background: ${input_bg}; border: 1px solid ${field_border};
     border-radius: ${r_field}px; height: 8px; text-align: center;
     color: ${text_dim}; font-family: ${font_family};
     font-size: ${fs_desc}pt; }

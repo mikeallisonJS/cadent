@@ -112,11 +112,15 @@ def test_the_two_copy_buttons_say_which_block_they_copy(qt_app, history):
     dialog.deleteLater()
 
 
+TAB_STEPS_PER_FOCUSABLE = 3
+TAB_STEPS_SLACK = 40
+
+
 def _tab_cycle(window) -> set[int]:
     window.focusNextChild()
     start = window.focusWidget()
     seen, steps = set(), 0
-    while steps <= len(a11y.focusables(window)) * 3 + 40:
+    while steps <= len(a11y.focusables(window)) * TAB_STEPS_PER_FOCUSABLE + TAB_STEPS_SLACK:
         current = window.focusWidget()
         if current is not None:
             seen.add(id(current))
@@ -261,6 +265,22 @@ def test_the_sidebar_never_shrinks_below_the_design_minimum(qt_app):
 
     rail.addItem("a label far wider than the design's two hundred and twenty")
     assert rail.sizeHint().width() > 220
+    rail.deleteLater()
+
+
+def test_the_rail_width_does_not_change_when_the_scrollbar_appears(qt_app):
+    from cadent.settings_ui.window import NavRail
+
+    rail = NavRail(100)
+    rail.resize(300, 40)
+    rail.addItem("a label")
+    rail.show()
+    before = rail.sizeHint().width()
+    for _ in range(50):
+        rail.addItem("a label")
+    qt_app.processEvents()
+    assert rail.verticalScrollBar().isVisible()
+    assert rail.sizeHint().width() == before
     rail.deleteLater()
 
 

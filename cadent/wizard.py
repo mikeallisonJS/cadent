@@ -24,7 +24,9 @@ from __future__ import annotations
 
 import logging
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass
+from typing import NamedTuple
 
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
@@ -124,6 +126,57 @@ class WizardState:
         return page == DONE and self.model_downloaded
 
 
+class ProbeResult(NamedTuple):
+    eligible: bool
+    engine: str | None
+
+
+def _probe_gpu_eligibility() -> ProbeResult:
+    try:
+        if not platform.current().capabilities.gpu_pack_available:
+            return ProbeResult(False, None)
+        detected = hardware.detect_cached()
+        engine = settings.engine_for_model(
+            hardware.suggest_for_this_machine().model)
+        edition = gpu_pack.edition_for(engine)
+        eligible = edition is not None and hardware.should_offer_gpu_page(
+            detected.nvidia_driver, detected.vram_gb,
+            gpu_pack.pack_installed(edition), engine,
+            cuda_driver=detected.cuda_driver)
+        return ProbeResult(eligible, engine)
+    except Exception:
+        log.debug("hardware probe failed", exc_info=True)
+        return ProbeResult(False, None)
+
+
+class _HardwareProbe:
+    def __init__(self, parent: QWidget,
+                 on_result: Callable[[ProbeResult], None]) -> None:
+        self._on_result = on_result
+        self._answer: list[ProbeResult] = []
+        self.thread: threading.Thread | None = None
+        self._timer = QTimer(parent)
+        self._timer.timeout.connect(self.poll)
+
+    @property
+    def started(self) -> bool:
+        return self.thread is not None
+
+    def start(self) -> None:
+        if self.started:
+            return
+        answer = self._answer
+        self.thread = threading.Thread(
+            target=lambda: answer.append(_probe_gpu_eligibility()), daemon=True)
+        self.thread.start()
+        self._timer.start(50)
+
+    def poll(self) -> None:
+        if self._answer:
+            self._timer.stop()
+            self._on_result(self._answer[0])
+
+
 class SetupWizard(QDialog):
     """The window. Page logic lives in WizardState; this renders it."""
 
@@ -201,41 +254,16 @@ class SetupWizard(QDialog):
 
         self._index = 0
         self._render()
-        self._probe_hardware()
+        self._probe = _HardwareProbe(self, self._on_probe_result)
 
-    def _probe_hardware(self) -> None:
-        answer: list[bool] = []
+    def showEvent(self, event) -> None:  # noqa: N802
+        self._probe.start()
+        super().showEvent(event)
 
-        def probe() -> None:
-            try:
-                if not platform.current().capabilities.gpu_pack_available:
-                    answer.append(False)
-                    return
-                detected = hardware.detect_cached()
-                engine = settings.engine_for_model(
-                    hardware.suggest_for_this_machine().model)
-                edition = gpu_pack.edition_for(engine)
-                self._gpu_engine = engine
-                eligible = edition is not None and hardware.should_offer_gpu_page(
-                    detected.nvidia_driver, detected.vram_gb,
-                    gpu_pack.pack_installed(edition), engine,
-                    cuda_driver=detected.cuda_driver)
-            except Exception:
-                log.debug("hardware probe failed", exc_info=True)
-                eligible = False
-            answer.append(eligible)
-
-        self._probe_answer = answer
-        self._probe_thread = threading.Thread(target=probe, daemon=True)
-        self._probe_thread.start()
-        self._probe_timer = QTimer(self)
-        self._probe_timer.timeout.connect(self._poll_probe)
-        self._probe_timer.start(50)
-
-    def _poll_probe(self) -> None:
-        if self._probe_answer:
-            self._probe_timer.stop()
-            self._on_hardware_probed(self._probe_answer[0])
+    def _on_probe_result(self, result: ProbeResult) -> None:
+        if result.engine is not None:
+            self._gpu_engine = result.engine
+        self._on_hardware_probed(result.eligible)
 
     def _on_hardware_probed(self, eligible: bool) -> None:
         if eligible == self.state.gpu_eligible:
@@ -303,13 +331,7 @@ class SetupWizard(QDialog):
             self.finished_setup.emit(False)
         super().closeEvent(event)
 
-    def _render(self) -> None:
-        page = self.page
-        pages = self.state.pages()
-        title = self._title_for(page)
-        self.title.setText(title)
-        self.dots.setText(f"Step {self._index + 1} of {len(pages)}")
-
+    def _clear_body(self) -> None:
         while self.body_layout.count():
             item = self.body_layout.takeAt(0)
             widget = item.widget()
@@ -317,6 +339,14 @@ class SetupWizard(QDialog):
                 widget.setParent(None)
                 widget.deleteLater()
 
+    def _render(self) -> None:
+        page = self.page
+        pages = self.state.pages()
+        title = self._title_for(page)
+        self.title.setText(title)
+        self.dots.setText(f"Step {self._index + 1} of {len(pages)}")
+
+        self._clear_body()
         self._stop_monitoring()
 
         builder = {
