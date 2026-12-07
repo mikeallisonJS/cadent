@@ -126,6 +126,58 @@ class TrayLedger:
         return "setup-unfinished" in self._faults
 
 
+class _GpuSection:
+    def __init__(self, menu: QMenu, on_download: Callable[[], None]) -> None:
+        self.separator = menu.addSeparator()
+        self.separator.setVisible(False)
+        self.action = QAction("Download GPU support pack")
+        self.action.setVisible(False)
+        self.action.triggered.connect(on_download)
+        self.driver_action = QAction()
+        self.driver_action.setEnabled(False)
+        self.driver_action.setVisible(False)
+        menu.addAction(self.action)
+        menu.addAction(self.driver_action)
+
+    def offer(self, size: str) -> bool:
+        self.action.setText(
+            f"Download GPU support pack ({size})" if size
+            else "Download GPU support pack")
+        self._show_offer(True)
+        return True
+
+    def show_driver_update(self, note: str) -> None:
+        self.driver_action.setText(note)
+        self.driver_action.setVisible(True)
+        self.separator.setVisible(True)
+
+    def withdraw(self) -> None:
+        self._show_offer(False)
+
+    def set_download_enabled(self, enabled: bool) -> None:
+        self.action.setEnabled(enabled)
+
+    def _show_offer(self, shown: bool) -> None:
+        self.separator.setVisible(shown)
+        self.action.setVisible(shown)
+        if shown:
+            self.driver_action.setVisible(False)
+
+
+class _NoGpuSection:
+    def offer(self, size: str) -> bool:
+        return False
+
+    def show_driver_update(self, note: str) -> None:
+        return None
+
+    def withdraw(self) -> None:
+        return None
+
+    def set_download_enabled(self, enabled: bool) -> None:
+        return None
+
+
 class Tray:
     """The QSystemTrayIcon, its menu, and the ledger that colours it."""
 
@@ -176,22 +228,12 @@ class Tray:
         self.history_action.triggered.connect(on_history)
         self.menu.addAction(self.history_action)
 
-        self._gpu_pack_available = \
-            platform.current().capabilities.gpu_pack_available
         self._click_toggles_pause = \
             platform.current().capabilities.tray_click_toggles_pause
-        self.gpu_separator = self.menu.addSeparator() \
-            if self._gpu_pack_available else QAction()
-        self.gpu_separator.setVisible(False)
-        self.gpu_action = QAction("Download GPU support pack")
-        self.gpu_driver_action = QAction()
-        self.gpu_driver_action.setEnabled(False)
-        self.gpu_driver_action.setVisible(False)
-        self.gpu_action.setVisible(False)
-        self.gpu_action.triggered.connect(on_gpu_download)
-        if self._gpu_pack_available:
-            self.menu.addAction(self.gpu_action)
-            self.menu.addAction(self.gpu_driver_action)
+        self.gpu: _GpuSection | _NoGpuSection = (
+            _GpuSection(self.menu, on_gpu_download)
+            if platform.current().capabilities.gpu_pack_available
+            else _NoGpuSection())
 
         self.menu.addSeparator()
         self.quit_action = QAction("Quit")
@@ -238,32 +280,21 @@ class Tray:
     def offer_gpu_pack(self, size: str = "") -> None:
         """Offer the pack, disclosing the size of the edition this engine
         would fetch."""
-        if not self._gpu_pack_available:
+        if not self.gpu.offer(size):
             return
-        self.gpu_action.setText(
-            f"Download GPU support pack ({size})" if size
-            else "Download GPU support pack")
         self.ledger.raise_offer("gpu-pack")
-        self._show_gpu_offer(True)
         self.refresh()
 
     def show_driver_update(self, note: str) -> None:
         """Say why no pack is offered: the driver, not the pack, is the gap."""
-        if not self._gpu_pack_available:
-            return
-        self.gpu_driver_action.setText(note)
-        self.gpu_driver_action.setVisible(True)
-        self.gpu_separator.setVisible(True)
+        self.gpu.show_driver_update(note)
 
     def withdraw_gpu_offer(self) -> None:
         """The pack is installed — there is nothing left to offer."""
-        self._show_gpu_offer(False)
+        self.gpu.withdraw()
 
-    def _show_gpu_offer(self, shown: bool) -> None:
-        self.gpu_separator.setVisible(shown)
-        self.gpu_action.setVisible(shown)
-        if shown:
-            self.gpu_driver_action.setVisible(False)
+    def set_gpu_download_enabled(self, enabled: bool) -> None:
+        self.gpu.set_download_enabled(enabled)
 
     def refresh(self) -> None:
         state = self.ledger.state(self._paused)

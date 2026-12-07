@@ -50,7 +50,7 @@ STT_MODEL_CHOICES = tuple(m.id for m in models.speech_models("faster-whisper"))
 
 PARAKEET_MODEL_CHOICES = tuple(m.id for m in models.speech_models("parakeet"))
 
-DEFAULT_STT_ENGINE = "faster-whisper"
+DEFAULT_STT_ENGINE = models.DEFAULT_ENGINE
 
 ENGINE_MODEL_CHOICES: dict[str, tuple[str, ...]] = {
     engine: tuple(m.id for m in models.speech_models(engine))

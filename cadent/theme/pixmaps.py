@@ -92,7 +92,7 @@ def _paint_toggle(t: dict, on: bool):
             p.setBrush(grad)
             p.setPen(QPen(QColor(t["accent_fill_a"]), 1))
         else:
-            p.setBrush(QColor(t["field"]))
+            p.setBrush(QColor(t["input_bg"]))
             p.setPen(QPen(QColor(t["border_strong"]), 1))
         p.drawRoundedRect(QRectF(0.5, 0.5, w - 1, h - 1), h / 2, h / 2)
         pad = (h - knob) / 2
@@ -108,7 +108,7 @@ def _paint_radio(t: dict, on: bool):
     d = float(t["radio_outer"])
 
     def paint(p: QPainter) -> None:
-        p.setBrush(Qt.BrushStyle.NoBrush if on else QColor(t["field"]))
+        p.setBrush(Qt.BrushStyle.NoBrush if on else QColor(t["input_bg"]))
         p.setPen(QPen(QColor(t["accent_fill_a"] if on else t["border_strong"]), 2))
         p.drawEllipse(QRectF(1, 1, d - 2, d - 2))
         if on:

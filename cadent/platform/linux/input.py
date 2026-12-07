@@ -21,7 +21,7 @@ import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from jeepney import Message
 
@@ -30,13 +30,16 @@ from ..keycodes import LINUX_KEYCODES
 from . import portal as P
 from .portal import Portal, PortalError
 
+if TYPE_CHECKING:
+    from .portalclip import PortalClipboard
+
 log = logging.getLogger(__name__)
 
 SESSION_IFACE = "org.freedesktop.portal.Session"
 DICTATE, CLEANUP = "dictate", "cleanup"
 DESCRIPTIONS = {DICTATE: "Dictate with Cadent",
                 CLEANUP: "Turn Cadent's cleanup on or off"}
-HEALTH_TTL = 2.0
+HEALTH_TTL_S = 2.0
 
 TOKEN_KEY = "remote_desktop"
 
@@ -116,11 +119,12 @@ class TokenStore:
 class PortalInput:
     def __init__(self, portal: Portal, tokens: TokenStore,
                  clock: Callable[[], float] = time.monotonic,
-                 needs_input: bool = True) -> None:
+                 needs_input: bool = True,
+                 clipboard: PortalClipboard | None = None) -> None:
         self._portal = portal
         self._tokens = tokens
         self._needs_input = needs_input
-        self.clipboard: Any = None
+        self._clipboard = clipboard
         self._clock = clock
         self._lock = threading.RLock()
         self._chords: dict[str, str] = {}
@@ -133,7 +137,7 @@ class PortalInput:
         self._checked_at = float("-inf")
         self._refreshing = False
         self._recovering: set[str] = set()
-        self._wired = False
+        self._activation_subscribed = False
 
     def attach(self, chords: dict[str, str],
                on_shortcut: Callable[[str, bool], None]) -> None:
@@ -147,7 +151,7 @@ class PortalInput:
     def detach(self) -> None:
         with self._lock:
             unsubscribe, self._unsubscribe = self._unsubscribe, []
-            self._wired = False
+            self._activation_subscribed = False
             self._on_shortcut = None
             self._shortcuts_session = None
             self._granted = False
@@ -173,8 +177,8 @@ class PortalInput:
         with self._lock:
             self._shortcuts_session = session
         self._watch(session, "shortcuts")
-        if not self._wired:
-            self._wired = True
+        if not self._activation_subscribed:
+            self._activation_subscribed = True
             self._on_signal(P.GLOBAL_SHORTCUTS, "Activated", True)
             self._on_signal(P.GLOBAL_SHORTCUTS, "Deactivated", False)
 
@@ -226,8 +230,8 @@ class PortalInput:
         if code != 0:
             raise PortalError(f"SelectDevices refused (response {code})")
         self._watch(session, "input")
-        if self.clipboard is not None:
-            self.clipboard.request(session)
+        if self._clipboard is not None:
+            self._clipboard.request(session)
         self._portal.consent_request(
             lambda t: P.start_remote_desktop_message(session, t),
             lambda code, results: self._on_started(session, code, results))
@@ -285,7 +289,7 @@ class PortalInput:
         """The last health reading; a stale one starts a refresh. Never
         blocks — the grant poll runs on the GUI thread."""
         with self._lock:
-            stale = self._clock() - self._checked_at >= HEALTH_TTL
+            stale = self._clock() - self._checked_at >= HEALTH_TTL_S
             if stale and not self._refreshing:
                 self._refreshing = True
                 self._spawn("cadent-portal-health", self._refresh)

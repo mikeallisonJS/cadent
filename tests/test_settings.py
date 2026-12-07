@@ -179,3 +179,11 @@ def test_the_draft_model_is_gone():
     """There is no OK, so there is no draft to diff (#76's correction)."""
     assert not hasattr(settings, "restarts_needed")
     assert not hasattr(settings, "ENGINE_FIELDS")
+
+
+def test_parakeet_defaults_to_v2_because_the_app_is_english_only():
+    assert settings.DEFAULT_MODELS["parakeet"] == "parakeet-tdt-0.6b-v2"
+
+
+def test_the_default_stt_engine_is_the_model_catalogues():
+    assert settings.DEFAULT_STT_ENGINE is models.DEFAULT_ENGINE

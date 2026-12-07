@@ -15,6 +15,7 @@ visible and enabled, so it reads as a heading and cannot be landed on.
 from __future__ import annotations
 
 from collections.abc import Callable
+from typing import NamedTuple
 
 from PySide6.QtCore import QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics
@@ -61,12 +62,23 @@ FIELD_PANES: dict[str, str] = {
 }
 DEFAULT_NOTICE_PANE = "general"
 
+class NavPane(NamedTuple):
+    title: str
+    attribute: str
+
+
+class NavGroup(NamedTuple):
+    title: str
+    panes: tuple[NavPane, ...]
+
+
 STRUCTURE = (
-    ("Workspace", (("General", "general"), ("Hotkeys", "hotkeys"))),
-    ("Text", (("Speech & cleanup", "speech"),
-              ("Vocabulary & snippets", "vocabulary"),
-              ("App overrides", "overrides"))),
-    ("Privacy", (("History", "history"),)),
+    NavGroup("Workspace", (NavPane("General", "general"),
+                           NavPane("Hotkeys", "hotkeys"))),
+    NavGroup("Text", (NavPane("Speech & cleanup", "speech"),
+                      NavPane("Vocabulary & snippets", "vocabulary"),
+                      NavPane("App overrides", "overrides"))),
+    NavGroup("Privacy", (NavPane("History", "history"),)),
 )
 
 UNREADABLE_CONFIG = ("config.json couldn't be read, so Cadent started with "
@@ -96,9 +108,13 @@ class NavRail(QListWidget):
     def _content_width(self) -> int:
         margins = self.viewportMargins()
         chrome = margins.left() + margins.right() + 2 * self.frameWidth()
-        if self.verticalScrollBarPolicy() != Qt.ScrollBarPolicy.ScrollBarAlwaysOff:
-            chrome += self.verticalScrollBar().sizeHint().width()
+        chrome += self._reserved_scrollbar_width()
         return max(self._floor, self.sizeHintForColumn(0) + chrome)
+
+    def _reserved_scrollbar_width(self) -> int:
+        if self.verticalScrollBarPolicy() == Qt.ScrollBarPolicy.ScrollBarAlwaysOff:
+            return 0
+        return self.verticalScrollBar().sizeHint().width()
 
     def sizeHint(self) -> QSize:  # noqa: N802
         return QSize(self._content_width(), super().sizeHint().height())
@@ -228,6 +244,9 @@ class SettingsWindow(QDialog):
         layout.addWidget(self.sidebar)
         layout.addLayout(body, 1)
 
+        self._open_first_pane()
+
+    def _open_first_pane(self) -> None:
         self.sidebar.currentRowChanged.connect(self._on_row_changed)
         self.sidebar.setCurrentRow(self._pane_rows[0])
         self.refresh_notices()

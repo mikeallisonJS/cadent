@@ -73,7 +73,7 @@ def test_the_seam_sits_between_20_and_24(qt_app, build_icons):
     """At 16px the 24-unit master puts the cradle across three rows at half
     alpha and reads as a grey smudge, so 16 and 20 come from a hand-corrected
     16-unit source instead. The discontinuity there is the correction."""
-    assert build_icons.HINT_CEILING == 20
+    assert build_icons.HAND_HINTED_MAX_PX == 20
     for state in icons.STATES:
         assert (icons.icons_dir() / f"mark-{state}-16.svg").exists()
         assert (icons.icons_dir() / f"mark-{state}.svg").exists()
@@ -145,14 +145,15 @@ def test_icns_carries_every_type_the_dock_and_finder_ask_for(qt_app, build_icons
     """A missing OSType is a size macOS has to scale — the .app icon equivalent
     of the blurry-tray failure the PNG set exists to prevent."""
     entries = _parse_icns(icons.icns_path().read_bytes())
-    assert [e["type"] for e in entries] == [t for t, _ in build_icons.ICNS_TYPES]
+    assert [e["type"] for e in entries] == [slot.ostype for slot in build_icons.ICNS_SLOTS]
 
 
 def test_icns_payloads_are_png_at_the_size_their_type_declares(qt_app, build_icons):
     """32, 256 and 512 each appear under two types (point size and retina
     scale); both entries must really hold a raster of that size."""
     entries = _parse_icns(icons.icns_path().read_bytes())
-    for entry, (_, size) in zip(entries, build_icons.ICNS_TYPES, strict=True):
+    for entry, slot in zip(entries, build_icons.ICNS_SLOTS, strict=True):
+        size = slot.pixels
         assert entry["payload"].startswith(b"\x89PNG\r\n\x1a\n")
         img = QImage.fromData(entry["payload"], "PNG")
         assert (img.width(), img.height()) == (size, size)
@@ -174,7 +175,7 @@ def test_write_icns_round_trips_what_it_was_given(qt_app, build_icons, tmp_path)
         {size: build_icons.render("ready", size) for size in build_icons.ICNS_SIZES},
         dest)
     entries = _parse_icns(dest.read_bytes())
-    assert len(entries) == len(build_icons.ICNS_TYPES)
+    assert len(entries) == len(build_icons.ICNS_SLOTS)
     assert QImage.fromData(entries[-1]["payload"], "PNG").width() == 1024
 
 
@@ -282,3 +283,31 @@ def test_the_small_entries_trade_tile_margin_for_glyph(qt_app, build_icons):
     assert small > round(16 * build_icons.MARK_FILL)
     assert build_icons.app_icon(256).width() == 256
     assert round(256 * build_icons.MARK_FILL) == 160
+
+
+def test_icns_slots_that_share_pixels_differ_in_scale(build_icons):
+    by_pixels = {}
+    for slot in build_icons.ICNS_SLOTS:
+        by_pixels.setdefault(slot.pixels, []).append((slot.points, slot.scale))
+    assert all(len(set(v)) == len(v) for v in by_pixels.values())
+    assert {slot.scale for slot in build_icons.ICNS_SLOTS} == {1, 2}
+
+
+@pytest.mark.parametrize("size", [16, 24, 32, 48, 256])
+def test_the_mark_is_centred_by_its_box_not_its_ink(qt_app, build_icons, size):
+    mark_px = round(size * (build_icons.SMALL_MARK_FILL if size <= build_icons.SMALL_TILE
+                            else build_icons.MARK_FILL))
+    offset = build_icons.grid_box_offset(size, mark_px)
+    assert offset == (size - mark_px) // 2
+    assert abs((size - mark_px) - 2 * offset) <= 1
+
+
+def test_png_bytes_survives_garbage_collection(qt_app, build_icons):
+    import gc
+
+    img = build_icons.render("ready", 32)
+    first = build_icons.png_bytes(img)
+    gc.collect()
+    second = build_icons.png_bytes(img)
+    assert first == second
+    assert QImage.fromData(first, "PNG").size() == img.size()

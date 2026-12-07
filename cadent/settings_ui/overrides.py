@@ -76,10 +76,7 @@ def _fit_row_to_cell_widget(table: QTableWidget, row: int,
 
 
 def _strategy_changed(override: AppOverride, chosen: str) -> bool:
-    if chosen == override.strategy:
-        return False
-    return not (chosen == "clipboard"
-                and override.strategy == "clipboard-no-restore")
+    return chosen != override.strategy and chosen != override.base_strategy
 
 
 class OverridesPane(QWidget):
@@ -254,8 +251,7 @@ class OverridesPane(QWidget):
             strategy = QComboBox()
             for value, caption in settings.STRATEGY_LABELS:
                 strategy.addItem(caption, value)
-            current = ("clipboard" if override.strategy == "clipboard-no-restore"
-                       else override.strategy)
+            current = override.base_strategy
             strategy.setCurrentIndex(max(strategy.findData(current), 0))
             strategy.setAccessibleName(f"Strategy for {display}")
             strategy.activated.connect(
@@ -314,15 +310,14 @@ class OverridesPane(QWidget):
             return
         self.detail.setVisible(True)
         self._loading = True
-        strategy = ("clipboard" if override.strategy == "clipboard-no-restore"
-                    else override.strategy)
+        strategy = override.base_strategy
         self.strategy.setCurrentIndex(max(self.strategy.findData(strategy), 0))
         self.chunk_size.setValue(override.chunk_size)
         self.chunk_delay.setValue(override.chunk_delay_ms)
         self.paste_chord.setText(override.paste_chord)
         self.settle_delay.setValue(override.settle_delay_ms)
         self.restore_clipboard.setChecked(
-            override.restore_clipboard and override.strategy != "clipboard-no-restore")
+            override.effective_restore_clipboard)
         self._loading = False
 
         pastes = strategy == "clipboard"
