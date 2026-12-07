@@ -24,40 +24,40 @@ IS_DARWIN = sys.platform == "darwin"
 DIST = REPO / "dist" / ("Cadent.app" if IS_DARWIN else "Cadent")
 
 LOAD_BEARING = {
-    "win32": [
-        "Cadent.exe",
-        "_internal/ctranslate2/ctranslate2.dll",
-        "_internal/llama_cpp/lib/llama.dll",
-        "_internal/llama_cpp/lib/ggml-vulkan.dll",
-        "_internal/faster_whisper/assets/silero_vad_v6.onnx",
-        "_internal/onnxruntime/capi/DirectML.dll",
-        "_internal/onnx_asr/preprocessors/data/nemo128.onnx",
-        "_internal/PySide6/plugins/platforms/qwindows.dll",
-        "_internal/_sounddevice_data/portaudio-binaries/libportaudio64bit.dll",
-    ],
-    "darwin": [
-        "Contents/MacOS/Cadent",
-        "*/libctranslate2*.dylib",
-        "*/llama_cpp/lib/libllama*.dylib",
-        "*/llama_cpp/lib/libggml-metal*.dylib",
-        "*/faster_whisper/assets/silero_vad_v6.onnx",
-        "*/onnx_asr/preprocessors/data/nemo128.onnx",
-        "*/platforms/libqcocoa.dylib",
-        "*/_sounddevice_data/portaudio-binaries/libportaudio*.dylib",
-    ],
-    "linux": [
-        "Cadent",
-        "*/libctranslate2*.so*",
-        "*/llama_cpp/lib/libllama.so",
-        "*/llama_cpp/lib/libggml-vulkan.so",
-        "*/faster_whisper/assets/silero_vad_v6.onnx",
-        "*/onnx_asr/preprocessors/data/nemo128.onnx",
-        "*/onnxruntime/capi/libonnxruntime_providers_cuda.so",
-        "*/platforms/libqxcb.so",
-        "*/platforms/libqwayland-generic.so",
-        "*/wayland-shell-integration/libxdg-shell.so",
-        "*/libportaudio.so*",
-    ],
+    "win32": {
+        "Cadent.exe": "the app itself",
+        "_internal/ctranslate2/ctranslate2.dll": "faster-whisper cannot transcribe without it",
+        "_internal/llama_cpp/lib/llama.dll": "the cleanup model cannot load without it",
+        "_internal/llama_cpp/lib/ggml-vulkan.dll": "GPU inference for the cleanup model",
+        "_internal/faster_whisper/assets/silero_vad_v6.onnx": "voice activity detection fails at runtime",
+        "_internal/onnxruntime/capi/DirectML.dll": "GPU inference for onnxruntime on Windows",
+        "_internal/onnx_asr/preprocessors/data/nemo128.onnx": "the onnx_asr preprocessor fails at runtime",
+        "_internal/PySide6/plugins/platforms/qwindows.dll": "Qt cannot open a window without it",
+        "_internal/_sounddevice_data/portaudio-binaries/libportaudio64bit.dll": "no audio capture without it",
+    },
+    "darwin": {
+        "Contents/MacOS/Cadent": "the app itself",
+        "*/libctranslate2*.dylib": "faster-whisper cannot transcribe without it",
+        "*/llama_cpp/lib/libllama*.dylib": "the cleanup model cannot load without it",
+        "*/llama_cpp/lib/libggml-metal*.dylib": "GPU inference for the cleanup model",
+        "*/faster_whisper/assets/silero_vad_v6.onnx": "voice activity detection fails at runtime",
+        "*/onnx_asr/preprocessors/data/nemo128.onnx": "the onnx_asr preprocessor fails at runtime",
+        "*/platforms/libqcocoa.dylib": "Qt cannot open a window without it",
+        "*/_sounddevice_data/portaudio-binaries/libportaudio*.dylib": "no audio capture without it",
+    },
+    "linux": {
+        "Cadent": "the app itself",
+        "*/libctranslate2*.so*": "faster-whisper cannot transcribe without it",
+        "*/llama_cpp/lib/libllama.so": "the cleanup model cannot load without it",
+        "*/llama_cpp/lib/libggml-vulkan.so": "GPU inference for the cleanup model",
+        "*/faster_whisper/assets/silero_vad_v6.onnx": "voice activity detection fails at runtime",
+        "*/onnx_asr/preprocessors/data/nemo128.onnx": "the onnx_asr preprocessor fails at runtime",
+        "*/onnxruntime/capi/libonnxruntime_providers_cuda.so": "CUDA inference for onnxruntime",
+        "*/platforms/libqxcb.so": "Qt cannot open a window under X11 without it",
+        "*/platforms/libqwayland-generic.so": "Qt cannot open a window under Wayland without it",
+        "*/wayland-shell-integration/libxdg-shell.so": "Wayland windows cannot be shown without it",
+        "*/libportaudio.so*": "no audio capture without it",
+    },
 }
 
 EXCLUDED_ON_PURPOSE = {
@@ -70,6 +70,10 @@ EXCLUDED_ON_PURPOSE = {
 def run(cmd: list[str]) -> None:
     print(f"+ {' '.join(cmd)}", flush=True)
     subprocess.run(cmd, cwd=REPO, check=True)
+
+
+def sync_full_environment() -> None:
+    run(["uv", "sync", "--all-extras"])
 
 
 def collected(root: Path) -> dict[str, int]:
@@ -93,8 +97,8 @@ def check_bundle(files: Iterable[str], platform: str) -> list[str]:
     """Problems with a build's file list: every load-bearing pattern must
     match something, and no excluded-on-purpose one may."""
     names = list(files)
-    problems = [f"missing load-bearing file: {pattern}"
-                for pattern in LOAD_BEARING.get(platform, [])
+    problems = [f"missing load-bearing file: {pattern} ({reason})"
+                for pattern, reason in LOAD_BEARING.get(platform, {}).items()
                 if not any(fnmatch(rel, pattern) for rel in names)]
     for pattern, reason in EXCLUDED_ON_PURPOSE.get(platform, {}).items():
         problems += [f"{rel} must not be bundled ({reason})"
@@ -109,7 +113,7 @@ def main() -> int:
     args = parser.parse_args()
 
     if not args.skip_sync:
-        run(["uv", "sync", "--all-extras"])
+        sync_full_environment()
     run(["uv", "run", "pyinstaller", "--noconfirm",
          str(REPO / "packaging" / "cadent.spec"),
          "--distpath", str(REPO / "dist"), "--workpath", str(REPO / "build")])

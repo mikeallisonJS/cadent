@@ -40,7 +40,7 @@ class LinuxSingleInstance:
             self._knock()
             return False
         self._fd = fd
-        self._listen()
+        self._listen_under_lock()
         return True
 
     def _knock(self) -> None:
@@ -52,7 +52,7 @@ class LinuxSingleInstance:
         except OSError:
             log.debug("no running Cadent answered the knock", exc_info=True)
 
-    def _listen(self) -> None:
+    def _listen_under_lock(self) -> None:
         self._socket_path.unlink(missing_ok=True)
         server = socket.socket(socket.AF_UNIX)
         try:

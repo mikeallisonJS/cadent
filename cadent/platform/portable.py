@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from .. import config
-from .base import Capabilities
+from .base import DEFAULT_CLEANUP_COMBO, DEFAULT_COMBO, Capabilities
 from .keycodes import WIN32_KEYCODES
 
 PORTABLE_CAPABILITIES = Capabilities(
@@ -35,6 +35,6 @@ PORTABLE_CAPABILITIES = Capabilities(
     per_app_overrides=True,
     support_tier=None,
     support_tier_summary=None,
-    default_combo="<ctrl>+<cmd>",
-    default_cleanup_combo="<ctrl>+<shift>+<alt>",
+    default_combo=DEFAULT_COMBO,
+    default_cleanup_combo=DEFAULT_CLEANUP_COMBO,
 )

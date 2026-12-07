@@ -304,4 +304,19 @@ def test_blocking_the_gui_thread_is_logged_not_asserted(caplog):
 
 
 def test_the_bounded_timeout_is_five_seconds():
-    assert portal_mod.BOUNDED_TIMEOUT == 5.0
+    assert portal_mod.BOUNDED_TIMEOUT_S == 5.0
+
+
+def test_a_response_is_unsubscribed_on_the_next_request_never_inside_dispatch():
+    router = FakeRouter()
+    portal = Portal(connect=lambda: router)
+    portal.consent_request(build, lambda code, results: None)
+    path = router._expected()
+    assert list(portal._live) == [path]
+
+    router.respond(path)
+    assert list(portal._live) == [path]
+    assert portal._close_on_next_request == [path]
+
+    portal.consent_request(build, lambda code, results: None)
+    assert portal._close_on_next_request == []

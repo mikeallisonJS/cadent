@@ -27,8 +27,8 @@ from collections.abc import Callable
 log = logging.getLogger(__name__)
 
 INTERFACE = "org_kde_plasma_window_management"
-BIND_VERSION_CAP = 10
-SYNC_TIMEOUT = 2.0
+LAST_VERSION_WITH_GET_WINDOW = 10
+SYNC_TIMEOUT_S = 2.0
 
 DISPLAY = 1
 DISPLAY_SYNC, DISPLAY_GET_REGISTRY = 0, 1
@@ -144,7 +144,7 @@ class PlasmaWindows:
             return
         name, version = self._globals[INTERFACE]
         self._manager = self._new_id()
-        self._manager_version = min(version, BIND_VERSION_CAP)
+        self._manager_version = min(version, LAST_VERSION_WITH_GET_WINDOW)
         self._send(pack(self._registry, REGISTRY_BIND, name, INTERFACE,
                         self._manager_version, self._manager))
 
@@ -187,7 +187,7 @@ def connect(env: dict[str, str] | None = None) -> PlasmaWindows | None:
         return None
     sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     try:
-        sock.settimeout(SYNC_TIMEOUT)
+        sock.settimeout(SYNC_TIMEOUT_S)
         sock.connect(path)
         windows = PlasmaWindows(sock.sendall)
         windows.hello()

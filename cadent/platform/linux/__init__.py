@@ -12,11 +12,18 @@ from __future__ import annotations
 import dataclasses
 import os
 from collections.abc import Callable, Mapping
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from ... import config
 from .. import fallback
-from ..base import Capabilities, PermissionPreflight, Platform, Tier
+from ..base import (
+    DEFAULT_CLEANUP_COMBO,
+    DEFAULT_COMBO,
+    Capabilities,
+    PermissionPreflight,
+    Platform,
+    Tier,
+)
 from ..keycodes import LINUX_KEYCODES
 from . import datacontrol, identity, vkeyboard, wayland, wlclient
 from .autostart import XdgAutostart
@@ -33,8 +40,10 @@ from .input import (
     keysym_for,
 )
 from .instance import LinuxSingleInstance
-from .portal import CLIPBOARD, GLOBAL_SHORTCUTS, Portal
-from .portalclip import PortalClipboard
+
+if TYPE_CHECKING:
+    from .portal import Portal
+    from .portalclip import PortalClipboard
 
 TOKENS_FILENAME = "portal-tokens.json"
 
@@ -46,8 +55,6 @@ DESKTOP_NAMES = {
     "budgie": "Budgie", "cosmic": "COSMIC", "pantheon": "Pantheon",
 }
 
-WHOLE_DEFAULT_COMBO = "<ctrl>+<cmd>"
-WHOLE_DEFAULT_CLEANUP_COMBO = "<ctrl>+<shift>+<alt>"
 WAYLAND_DEFAULT_COMBO = "<ctrl>+<cmd>+space"
 WAYLAND_DEFAULT_CLEANUP_COMBO = "<ctrl>+<cmd>+c"
 
@@ -152,6 +159,20 @@ def tier_summary(session: Session) -> str:
     return f"{where} — Reduced support: no overlay, no per-app overrides."
 
 
+def _default_strategy(whole: bool, paste_available: bool) -> str:
+    return "type" if whole or not paste_available else "clipboard"
+
+
+def _injection_rungs(whole: bool, paste_available: bool) -> tuple[str, ...]:
+    if whole:
+        return ("type", "paste")
+    return ("paste", "type") if paste_available else ("type",)
+
+
+def _permission_for(whole: bool, hotkey_available: bool) -> PermissionPreflight | None:
+    return None if whole or not hotkey_available else PORTAL_PERMISSION
+
+
 def capabilities_for(session: Session, *, hotkey_available: bool = True,
                      toplevel_protocol: bool = True,
                      paste_available: bool = False) -> Capabilities:
@@ -166,10 +187,8 @@ def capabilities_for(session: Session, *, hotkey_available: bool = True,
     return dataclasses.replace(
         fallback.CAPABILITIES,
         keycode_table=LINUX_KEYCODES,
-        default_injection_strategy=(
-            "type" if whole or not paste_available else "clipboard"),
-        injection_rungs=(("type", "paste") if whole
-                         else ("paste", "type") if paste_available else ("type",)),
+        default_injection_strategy=_default_strategy(whole, paste_available),
+        injection_rungs=_injection_rungs(whole, paste_available),
         default_overrides=(),
         default_override_reasons={},
         auto_learn_overrides=whole,
@@ -180,7 +199,7 @@ def capabilities_for(session: Session, *, hotkey_available: bool = True,
         gpu_pack_editions={"faster-whisper": "cublas-linux",
                            "parakeet": "cuda13-linux"},
         recommend_parakeet_on_cpu=True,
-        permission=None if whole or not hotkey_available else PORTAL_PERMISSION,
+        permission=_permission_for(whole, hotkey_available),
         autostart_label="Start at login",
         app_identity_placeholder="org.mozilla.firefox",
         app_picker=True,
@@ -194,8 +213,8 @@ def capabilities_for(session: Session, *, hotkey_available: bool = True,
         overlay="windowed" if whole else None,
         support_tier=session.tier,
         support_tier_summary=tier_summary(session),
-        default_combo=WHOLE_DEFAULT_COMBO if whole else WAYLAND_DEFAULT_COMBO,
-        default_cleanup_combo=(WHOLE_DEFAULT_CLEANUP_COMBO if whole
+        default_combo=DEFAULT_COMBO if whole else WAYLAND_DEFAULT_COMBO,
+        default_cleanup_combo=(DEFAULT_CLEANUP_COMBO if whole
                                else WAYLAND_DEFAULT_CLEANUP_COMBO),
         chords_need_key=not whole,
         hotkey_available=hotkey_available,
@@ -352,6 +371,9 @@ def create(env: Mapping[str, str] | None = None,
            ) -> Platform:
     environ = dict(os.environ if env is None else env)
     session = detect_session(environ)
+    from .portal import CLIPBOARD, GLOBAL_SHORTCUTS, Portal
+    from .portalclip import PortalClipboard
+
     portal = portal or Portal()
     if session.tier == "whole":
         from . import x11
@@ -377,13 +399,16 @@ def create(env: Mapping[str, str] | None = None,
     caps = capabilities_for(session, hotkey_available=hotkey_available,
                             toplevel_protocol=tracker is not None,
                             paste_available=mechanisms.paste is not None)
-    grants = PortalInput(portal, TokenStore(config.DATA_DIR / TOKENS_FILENAME),
-                         needs_input=mechanisms.needs_input_session)
     clipboard: datacontrol.DataControlClipboard | PortalClipboard | None = None
+    portal_clipboard: PortalClipboard | None = None
     if mechanisms.paste == "data-control":
         clipboard = datacontrol.DataControlClipboard(conn)
     elif mechanisms.paste == "portal":
-        clipboard = grants.clipboard = PortalClipboard(portal, grants.input_session)
+        portal_clipboard = clipboard = PortalClipboard(
+            portal, lambda: grants.input_session())
+    grants = PortalInput(portal, TokenStore(config.DATA_DIR / TOKENS_FILENAME),
+                         needs_input=mechanisms.needs_input_session,
+                         clipboard=portal_clipboard)
     virtual = (vkeyboard.VirtualKeyboard(conn)
                if mechanisms.typing == "virtual-keyboard" else None)
     return _assemble(caps, portal, grants if hotkey_available else None, tracker,

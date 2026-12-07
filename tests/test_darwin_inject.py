@@ -21,6 +21,7 @@ from cadent.platform.darwin import (  # noqa: E402
     DarwinClipboard,
     DarwinFocusedApp,
     DarwinKeyboard,
+    chord_events,
 )
 
 REAL_INPUT = os.environ.get("CADENT_REAL_INPUT_TESTS") == "1"
@@ -103,3 +104,15 @@ def test_paste_chord_posts_without_error():
 
 def test_modifiers_down_reads_the_hid_state():
     assert DarwinKeyboard().modifiers_down() in (True, False)
+
+
+def test_chord_events_drain_modifier_flags_on_release():
+    command, shift, v = 0x100000, 0x20000, 9
+    assert chord_events([55, 56, v]) == [
+        (55, True, command | shift),
+        (56, True, command | shift),
+        (v, True, command | shift),
+        (v, False, command | shift),
+        (56, False, command),
+        (55, False, 0),
+    ]

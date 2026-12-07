@@ -17,6 +17,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, Protocol
 
+DEFAULT_COMBO = "<ctrl>+<cmd>"
+DEFAULT_CLEANUP_COMBO = "<ctrl>+<shift>+<alt>"
+
 if TYPE_CHECKING:
     from ..config import AppOverride
 

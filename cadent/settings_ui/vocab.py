@@ -62,6 +62,9 @@ NO_HINTING_NOTE = ("This speech engine can't be hinted while it listens, so "
                    "in the transcript.")
 
 
+ON_DISK_TERM_ROLE = Qt.ItemDataRole.UserRole
+
+
 class VocabularyPane(QWidget):
     def __init__(self, ctx: PaneContext) -> None:
         super().__init__()
@@ -220,7 +223,7 @@ class VocabularyPane(QWidget):
         self.table.setRowCount(len(terms))
         for i, term in enumerate(terms):
             cell = QTableWidgetItem(term.term)
-            cell.setData(Qt.ItemDataRole.UserRole, term.term)
+            cell.setData(ON_DISK_TERM_ROLE, term.term)
             self.table.setItem(i, 0, cell)
             self.table.setItem(i, 1, QTableWidgetItem(", ".join(term.sounds_like)))
         self.count.setText(f"{len(terms)} term{'' if len(terms) == 1 else 's'}")
@@ -309,10 +312,10 @@ class VocabularyPane(QWidget):
         aliases = [a.strip() for a in
                    ((alias_item.text() if alias_item else "").split(","))
                    if a.strip()]
-        previous = term_item.data(Qt.ItemDataRole.UserRole)
+        previous = term_item.data(ON_DISK_TERM_ROLE)
         jsonstore.upsert_term(self.ctx.vocab_path, term, aliases,
                               replacing=previous)
-        term_item.setData(Qt.ItemDataRole.UserRole, term)
+        term_item.setData(ON_DISK_TERM_ROLE, term)
         self._warn_on_duplicates()
 
     def _warn_on_duplicates(self) -> None:
@@ -339,7 +342,7 @@ class VocabularyPane(QWidget):
         self.table.insertRow(row)
         self._loading = True
         cell = QTableWidgetItem("")
-        cell.setData(Qt.ItemDataRole.UserRole, None)
+        cell.setData(ON_DISK_TERM_ROLE, None)
         self.table.setItem(row, 0, cell)
         self.table.setItem(row, 1, QTableWidgetItem(""))
         self._loading = False
