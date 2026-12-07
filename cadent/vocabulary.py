@@ -77,7 +77,8 @@ def load(path: Path) -> tuple[list[Term], str | None]:
     return terms, warning
 
 
-HOTWORDS_TOKEN_BUDGET = 223
+_WHISPER_MAX_LENGTH = 448
+HOTWORDS_TOKEN_BUDGET = _WHISPER_MAX_LENGTH // 2 - 1
 
 
 def pack_hotwords(terms: list[Term], count_tokens: Callable[[str], int],
@@ -163,20 +164,20 @@ def correct(text: str, terms: list[Term],
     words = _words(text)
     out: list[str] = []
     emitted = 0
-    i = 0
-    while i < len(words):
-        for n in range(min(max_n, len(words) - i), 0, -1):
-            span_words = words[i:i + n]
+    word_index = 0
+    while word_index < len(words):
+        for n in range(min(max_n, len(words) - word_index), 0, -1):
+            span_words = words[word_index:word_index + n]
             replacement = match_span(" ".join(w.core for w in span_words))
             if replacement is not None:
                 start, end = span_words[0].start, span_words[-1].end
                 out.append(text[emitted:start])
                 out.append(replacement)
                 emitted = end
-                i += n
+                word_index += n
                 break
         else:
-            i += 1
+            word_index += 1
     out.append(text[emitted:])
     return "".join(out)
 

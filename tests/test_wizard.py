@@ -326,8 +326,9 @@ def test_the_darwin_wizard_swaps_the_gpu_page_for_the_permission_step(darwin_wiz
     """The GPU page renders only when `gpu_pack_available` — Metal ships in
     the build, so there is nothing to download even on a big machine."""
     win, _plat = darwin_wizard
-    win._probe_thread.join(timeout=10)
-    win._poll_probe()
+    win._probe.start()
+    win._probe.thread.join(timeout=10)
+    win._probe.poll()
     assert PERMISSION in win.state.pages()
     assert GPU not in win.state.pages()
 
@@ -664,7 +665,8 @@ def test_destroying_the_wizard_mid_probe_is_safe(qt_app, tmp_path, monkeypatch):
     monkeypatch.setattr(hardware, "detect_cached", detect_when_released)
     win = SetupWizard(ConfigStore(tmp_path / "config.json"),
                       devices=["Rode NT-USB Mini"])
-    probe = win._probe_thread
+    win._probe.start()
+    probe = win._probe.thread
     close_without_cancel(win)
     win.deleteLater()
     qt_app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
@@ -694,7 +696,7 @@ def test_the_probe_does_not_start_until_the_wizard_has_built_its_widgets(
     original = SetupWizard._render
 
     def spy(self):
-        rendered_with.append(getattr(self, "_probe_thread", None))
+        rendered_with.append(getattr(getattr(self, "_probe", None), "thread", None))
         return original(self)
 
     monkeypatch.setattr(SetupWizard, "_render", spy)
@@ -904,3 +906,20 @@ def test_the_hotkey_copy_says_cmd_on_darwin(qt_app, tmp_path, monkeypatch):
     assert "Ctrl+Cmd" in texts
     assert "Win" not in texts
     close_without_cancel(win)
+
+
+def test_the_probe_starts_when_the_wizard_is_first_shown(wizard):
+    assert wizard._probe.started is False
+    wizard.show()
+    assert wizard._probe.started is True
+    wizard._probe.thread.join(timeout=10)
+
+
+def test_rendering_a_new_page_unparents_the_old_one_right_away(wizard):
+    old_pages = [item.widget()
+                 for item in map(wizard.body_layout.itemAt,
+                                 range(wizard.body_layout.count()))
+                 if item.widget() is not None]
+    assert old_pages
+    wizard.advance()
+    assert all(page.parent() is None for page in old_pages)

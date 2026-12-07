@@ -10,6 +10,8 @@ run as a unit test rather than as a prototype script someone remembers to run.
 
 from __future__ import annotations
 
+from typing import NamedTuple
+
 BASE: dict[str, object] = {
     "font_family": '"Segoe UI", "Helvetica Neue"',
     "fs_display": 22,
@@ -79,7 +81,7 @@ DARK: dict[str, str] = {
     "sidebar_border": "#241e30",
     "surface": "#1c1726",
     "surface_hover": "#221c2e",
-    "field": "#221c2e",
+    "input_bg": "#221c2e",
     "field_border": "#322a44",
     "selected": "#2a2140",
     "border": "#302943",
@@ -123,7 +125,7 @@ LIGHT: dict[str, str] = {
     "sidebar_border": "#e4e0ee",
     "surface": "#ffffff",
     "surface_hover": "#f4f2f9",
-    "field": "#f5f3fa",
+    "input_bg": "#f5f3fa",
     "field_border": "#d8d3e6",
     "selected": "#ebe4fe",
     "border": "#e6e2f0",
@@ -196,30 +198,36 @@ def contrast(fg: str, bg: str) -> float:
     return (hi + 0.05) / (lo + 0.05)
 
 
-AUDIT_PAIRS: tuple[tuple[str, str, float], ...] = (
-    ("text", "surface", 4.5),
-    ("text", "bg", 4.5),
-    ("text_dim", "surface", 4.5),
-    ("text_faint", "surface", 3.0),
-    ("accent_text", "surface", 4.5),
-    ("accent_text", "bg", 4.5),
-    ("on_accent", "accent_fill_a", 3.0),
-    ("on_accent", "accent_fill_b", 3.0),
-    ("danger", "surface", 4.5),
-    ("warning", "surface", 4.5),
-    ("accent_text", "accent_soft_bg", 4.5),
-    ("warning", "warning_soft_bg", 4.5),
-    ("success", "surface", 4.5),
-    ("border", "surface", 1.2),
-    ("hud_text", "hud_surface", 4.5),
-    ("hud_text_dim", "hud_surface", 4.5),
-    ("hud_danger", "hud_surface", 4.5),
-    ("hud_muted", "hud_surface", 3.0),
-    ("hud_meter_a", "hud_surface", 3.0),
+class AuditPair(NamedTuple):
+    fg: str
+    bg: str
+    min_ratio: float
+
+
+AUDIT_PAIRS: tuple[AuditPair, ...] = (
+    AuditPair("text", "surface", 4.5),
+    AuditPair("text", "bg", 4.5),
+    AuditPair("text_dim", "surface", 4.5),
+    AuditPair("text_faint", "surface", 3.0),
+    AuditPair("accent_text", "surface", 4.5),
+    AuditPair("accent_text", "bg", 4.5),
+    AuditPair("on_accent", "accent_fill_a", 3.0),
+    AuditPair("on_accent", "accent_fill_b", 3.0),
+    AuditPair("danger", "surface", 4.5),
+    AuditPair("warning", "surface", 4.5),
+    AuditPair("accent_text", "accent_soft_bg", 4.5),
+    AuditPair("warning", "warning_soft_bg", 4.5),
+    AuditPair("success", "surface", 4.5),
+    AuditPair("border", "surface", 1.2),
+    AuditPair("hud_text", "hud_surface", 4.5),
+    AuditPair("hud_text_dim", "hud_surface", 4.5),
+    AuditPair("hud_danger", "hud_surface", 4.5),
+    AuditPair("hud_muted", "hud_surface", 3.0),
+    AuditPair("hud_meter_a", "hud_surface", 3.0),
 )
 
 FOCUS_SURFACES: tuple[str, ...] = (
-    "bg", "bg_sidebar", "surface", "surface_hover", "field", "selected",
+    "bg", "bg_sidebar", "surface", "surface_hover", "input_bg", "selected",
     "accent_soft_bg",
 )
 FOCUS_ON_ACCENT_SURFACES: tuple[str, ...] = ("accent_fill_a", "accent_fill_b")

@@ -155,7 +155,7 @@ class TwoLineDelegate(QStyledItemDelegate):
         else:
             background, foreground = t["accent_soft_bg"], t["accent_text"]
         if not enabled:
-            background, foreground = t["field"], t["text_faint"]
+            background, foreground = t["input_bg"], t["text_faint"]
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(QColor(background))
         painter.drawRoundedRect(rect, height / 2, height / 2)
