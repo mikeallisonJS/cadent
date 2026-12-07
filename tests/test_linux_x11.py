@@ -195,7 +195,6 @@ def test_typing_covers_ascii_accents_and_characters_the_layout_lacks(receiver):
     assert "".join(receiver) == "Hi é☃!\n"
 
 
-@pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
 def test_our_own_sends_reach_the_tap_as_injected(receiver):
     gate = x11.InjectionGate()
     seen = []
