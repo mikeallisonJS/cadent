@@ -24,6 +24,11 @@ if TYPE_CHECKING:
     from ..config import AppOverride
 
 
+Tier = Literal["whole", "portal", "reduced"]
+InjectionStrategy = Literal["type", "clipboard"]
+InjectionRung = Literal["type", "paste"]
+
+
 @dataclass(frozen=True)
 class PermissionPreflight:
     """The one OS grant Cadent needs, and the words each surface renders for
@@ -100,8 +105,8 @@ class Capabilities:
     apps) come from the adapters the fact switched on."""
 
     keycode_table: KeycodeTable
-    default_injection_strategy: str
-    injection_rungs: tuple[str, ...]
+    default_injection_strategy: InjectionStrategy
+    injection_rungs: tuple[InjectionRung, ...]
     paste_chord: str
     default_overrides: tuple[AppOverride, ...]
     default_override_reasons: Mapping[str, str]
@@ -120,9 +125,9 @@ class Capabilities:
     tray_icon_painted_by_os: bool
     theme_subtitle: str
     high_contrast_reason: str
-    overlay: Literal["windowed", "anchored"] | None
+    overlay: Literal["windowed"] | None
     per_app_overrides: bool
-    support_tier: str | None
+    support_tier: Tier | None
     support_tier_summary: str | None
     default_combo: str
     default_cleanup_combo: str
