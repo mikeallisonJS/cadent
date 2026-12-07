@@ -182,6 +182,28 @@ class DarwinDesktop:
 TYPE_CHUNK_UNITS = 20
 
 
+MODIFIER_FLAG_FOR_KEYCODE: dict[int, int] = {
+    55: 0x100000,
+    56: 0x20000,
+    58: 0x80000,
+    59: 0x40000,
+}
+
+
+def chord_events(keys: list[int]) -> list[tuple[int, bool, int]]:
+    """The (keycode, is_down, flag mask) events of a chord: every press
+    carries the full mask; releases run in reverse and each drops its own
+    modifier flag as it goes."""
+    mask = 0
+    for key in keys:
+        mask |= MODIFIER_FLAG_FOR_KEYCODE.get(key, 0)
+    events = [(key, True, mask) for key in keys]
+    for key in reversed(keys):
+        mask &= ~MODIFIER_FLAG_FOR_KEYCODE.get(key, 0)
+        events.append((key, False, mask))
+    return events
+
+
 class DarwinKeyboard:
     def send_text_units(self, units: list[int]) -> bool:
         from Quartz import (
@@ -205,25 +227,11 @@ class DarwinKeyboard:
             CGEventCreateKeyboardEvent,
             CGEventPost,
             CGEventSetFlags,
-            kCGEventFlagMaskAlternate,
-            kCGEventFlagMaskCommand,
-            kCGEventFlagMaskControl,
-            kCGEventFlagMaskShift,
             kCGHIDEventTap,
         )
 
-        flag_for = {55: kCGEventFlagMaskCommand, 56: kCGEventFlagMaskShift,
-                    58: kCGEventFlagMaskAlternate, 59: kCGEventFlagMaskControl}
-        mask = 0
-        for key in keys:
-            mask |= flag_for.get(key, 0)
-        for key in keys:
-            event = CGEventCreateKeyboardEvent(None, key, True)
-            CGEventSetFlags(event, mask)
-            CGEventPost(kCGHIDEventTap, event)
-        for key in reversed(keys):
-            mask &= ~flag_for.get(key, 0)
-            event = CGEventCreateKeyboardEvent(None, key, False)
+        for key, is_down, mask in chord_events(keys):
+            event = CGEventCreateKeyboardEvent(None, key, is_down)
             CGEventSetFlags(event, mask)
             CGEventPost(kCGHIDEventTap, event)
 
@@ -515,6 +523,7 @@ class DarwinHotkeyTap:
         self._listener = keyboard.Listener(on_press=forward(True),
                                            on_release=forward(False))
         self._listener.start()
+        self._listener.wait()
 
     def stop(self) -> None:
         if self._listener is not None:

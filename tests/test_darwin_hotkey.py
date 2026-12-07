@@ -15,7 +15,6 @@ pass runs this file alone:
 import os
 import sys
 import threading
-import time
 
 import pytest
 
@@ -83,7 +82,6 @@ def test_modifier_hold_and_release_arrive_with_the_injected_flag():
     tap = DarwinHotkeyTap()
     tap.start(on_event)
     try:
-        time.sleep(0.3)
         controller = keyboard.Controller()
         controller.press(keyboard.Key.ctrl)
         controller.release(keyboard.Key.ctrl)
