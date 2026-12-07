@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from .. import config
-from .base import Capabilities, Platform
+from .base import DEFAULT_CLEANUP_COMBO, DEFAULT_COMBO, Capabilities, Platform
 from .keycodes import WIN32_KEYCODES
 
 log = logging.getLogger(__name__)
@@ -651,8 +651,8 @@ CAPABILITIES = Capabilities(
     per_app_overrides=True,
     support_tier=None,
     support_tier_summary=None,
-    default_combo="<ctrl>+<cmd>",
-    default_cleanup_combo="<ctrl>+<shift>+<alt>",
+    default_combo=DEFAULT_COMBO,
+    default_cleanup_combo=DEFAULT_CLEANUP_COMBO,
 )
 
 

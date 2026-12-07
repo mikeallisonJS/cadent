@@ -8,7 +8,7 @@ tests pass in never touch a socket.
 
 Two timeout classes, named where they are used:
 
-- **bounded** (`call`, `bounded_request`): waits at most `BOUNDED_TIMEOUT`;
+- **bounded** (`call`, `bounded_request`): waits at most `BOUNDED_TIMEOUT_S`;
   past that the rung fails and the caller falls through.
 - **consent** (`consent_request`): raises a dialog a human answers, so it is
   never awaited. The outcome arrives on the `Response` signal, on the portal
@@ -36,7 +36,7 @@ from jeepney.bus_messages import message_bus
 
 log = logging.getLogger(__name__)
 
-BOUNDED_TIMEOUT = 5.0
+BOUNDED_TIMEOUT_S = 5.0
 THREAD_NAME = "cadent-portal"
 
 PORTAL_BUS = "org.freedesktop.portal.Desktop"
@@ -201,7 +201,7 @@ class Portal:
         self._lock = threading.Lock()
         self._tokens = itertools.count(1)
         self._live: dict[str, Any] = {}
-        self._answered: list[str] = []
+        self._close_on_next_request: list[str] = []
 
     def router(self) -> Any:
         with self._lock:
@@ -225,7 +225,7 @@ class Portal:
     def new_token(self) -> str:
         return f"cadent_{next(self._tokens)}"
 
-    def call(self, message: Message, timeout: float = BOUNDED_TIMEOUT) -> tuple:
+    def call(self, message: Message, timeout: float = BOUNDED_TIMEOUT_S) -> tuple:
         """Send a method call and return its reply body (bounded class)."""
         if threading.current_thread() is threading.main_thread():
             log.warning("portal call %s blocks the GUI thread",
@@ -241,7 +241,7 @@ class Portal:
         return reply.body
 
     def bounded_request(self, build: Builder,
-                        timeout: float = BOUNDED_TIMEOUT) -> tuple[int, dict]:
+                        timeout: float = BOUNDED_TIMEOUT_S) -> tuple[int, dict]:
         """A portal Request awaited up to `timeout`: (response code, results)."""
         replies: queue.Queue = queue.Queue(maxsize=1)
         self._request(build, replies.put_nowait)
@@ -277,7 +277,7 @@ class Portal:
         handle.__enter__()
         try:
             router.send_and_get_reply(message_bus.AddMatch(rule),
-                                      timeout=BOUNDED_TIMEOUT)
+                                      timeout=BOUNDED_TIMEOUT_S)
         except Exception as exc:
             handle.__exit__(None, None, None)
             raise PortalError(f"no reply: {exc!r}") from exc
@@ -316,7 +316,7 @@ class Portal:
 
     def _send_for_handle(self, router: Any, message: Message) -> tuple:
         try:
-            reply = router.send_and_get_reply(message, timeout=BOUNDED_TIMEOUT)
+            reply = router.send_and_get_reply(message, timeout=BOUNDED_TIMEOUT_S)
         except Exception as exc:
             raise PortalError(f"no reply: {exc!r}") from exc
         if reply.header.message_type == MessageType.error:
@@ -331,16 +331,16 @@ class Portal:
         handle.__enter__()
         self._live[path] = handle
         router.send_and_get_reply(message_bus.AddMatch(rule),
-                                  timeout=BOUNDED_TIMEOUT)
+                                  timeout=BOUNDED_TIMEOUT_S)
 
     def _on_response(self, path: str, deliver: Callable[[Message], None],
                      msg: Message) -> None:
-        self._answered.append(path)
+        self._close_on_next_request.append(path)
         deliver(msg)
 
     def _sweep(self) -> None:
-        while self._answered:
-            self._unsubscribe(self._answered.pop())
+        while self._close_on_next_request:
+            self._unsubscribe(self._close_on_next_request.pop())
 
     def _unsubscribe(self, path: str) -> None:
         handle = self._live.pop(path, None)
