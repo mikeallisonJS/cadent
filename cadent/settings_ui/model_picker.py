@@ -65,6 +65,10 @@ def add_model_row(combo: QComboBox, value: object, title: str, subtitle: str,
         combo.model().item(index).setEnabled(False)
 
 
+def two_line_gap(t: dict) -> int:
+    return int(t["sp_1"]) - 1
+
+
 class TwoLineDelegate(QStyledItemDelegate):
     """Title and one chip on line one; what-you-get and what-it-costs on line two.
 
@@ -80,7 +84,7 @@ class TwoLineDelegate(QStyledItemDelegate):
         self._t = t
         self._pad_x = int(t["sp_3"])
         self._pad_y = int(t["sp_2"])
-        self._gap = int(t["sp_1"]) - 1
+        self._gap = two_line_gap(t)
 
     def _subtitle_font(self, base: QFont) -> QFont:
         font = QFont(base)

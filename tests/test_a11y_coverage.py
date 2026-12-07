@@ -268,6 +268,22 @@ def test_the_sidebar_never_shrinks_below_the_design_minimum(qt_app):
     rail.deleteLater()
 
 
+def test_the_rail_width_does_not_change_when_the_scrollbar_appears(qt_app):
+    from cadent.settings_ui.window import NavRail
+
+    rail = NavRail(100)
+    rail.resize(300, 40)
+    rail.addItem("a label")
+    rail.show()
+    before = rail.sizeHint().width()
+    for _ in range(50):
+        rail.addItem("a label")
+    qt_app.processEvents()
+    assert rail.verticalScrollBar().isVisible()
+    assert rail.sizeHint().width() == before
+    rail.deleteLater()
+
+
 def test_the_darwin_only_controls_are_named_too(qt_app, tmp_path, monkeypatch,
                                                 history):
     """The name walk above runs under the host facts, so the darwin-only
