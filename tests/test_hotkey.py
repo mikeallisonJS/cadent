@@ -75,3 +75,26 @@ def test_releasing_the_capture_gives_the_chord_back(ptt, fake_platform):
     tap.press(WIN_L)
     settle(ptt)
     assert len(ptt.started) == 1
+
+
+def test_a_raising_handler_leaves_the_worker_alive(fake_platform):
+    ran = []
+
+    def explode():
+        raise RuntimeError("handler bug")
+
+    p = PushToTalk("<ctrl>+<cmd>", "hold", explode, lambda: ran.append("stop"), lambda: None,
+                   min_hold_s=0.0, platform=fake_platform)
+    p.start()
+    try:
+        from cadent.chord import Action
+
+        p._queue.put(Action.START)
+        p._queue.put(Action.STOP)
+        deadline = time.monotonic() + 1.0
+        while not ran and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert ran == ["stop"]
+        assert p._worker.is_alive()
+    finally:
+        p.stop()

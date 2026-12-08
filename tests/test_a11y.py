@@ -151,6 +151,23 @@ def test_announce_never_raises_without_an_assistive_tool(qt_app):
     a11y.announce(QLineEdit(), "anything")
 
 
+def test_announce_swallows_a_deleted_widget(qt_app, monkeypatch):
+    def deleted(event):
+        raise RuntimeError("Internal C++ object already deleted")
+
+    monkeypatch.setattr(a11y.QAccessible, "updateAccessibility", deleted)
+    a11y.announce(QLineEdit(), "anything")
+
+
+def test_announce_does_not_hide_other_failures(qt_app, monkeypatch):
+    def broken(event):
+        raise ValueError("bug")
+
+    monkeypatch.setattr(a11y.QAccessible, "updateAccessibility", broken)
+    with pytest.raises(ValueError):
+        a11y.announce(QLineEdit(), "anything")
+
+
 def test_text_scale_is_a_sane_multiplier():
     """Absent means 100%; the setting itself tops out at 225%. The probe
     lives on the platform's DesktopEnv now (ADR 0005)."""

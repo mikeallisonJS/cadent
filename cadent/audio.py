@@ -11,11 +11,23 @@ from __future__ import annotations
 
 import logging
 import threading
+from collections.abc import Callable
 
 import numpy as np
 import sounddevice as sd
 
 log = logging.getLogger(__name__)
+
+
+def _open_with_default_fallback(
+    open_stream: Callable[[str | None], sd.InputStream], device: str | None
+) -> sd.InputStream:
+    try:
+        return open_stream(device)
+    except Exception:
+        if device is None:
+            raise
+        return open_stream(None)
 
 
 class Recorder:
@@ -40,12 +52,7 @@ class Recorder:
     def start(self) -> None:
         with self._lock:
             self._chunks = []
-        try:
-            self._stream = self._open(self.device)
-        except Exception:
-            if self.device is None:
-                raise
-            self._stream = self._open(None)
+        self._stream = _open_with_default_fallback(self._open, self.device)
         self._stream.start()
 
     def _open(self, device: str | None) -> sd.InputStream:
@@ -122,16 +129,10 @@ class LevelMonitor:
 
     def _listen(self) -> None:
         try:
-            self._stream = self._open(self._device)
+            self._stream = _open_with_default_fallback(self._open, self._device)
         except Exception:
-            if self._device is None:
-                log.debug("no input device to monitor", exc_info=True)
-                return
-            try:
-                self._stream = self._open(None)
-            except Exception:
-                log.debug("no input device to monitor", exc_info=True)
-                return
+            log.debug("no input device to monitor", exc_info=True)
+            return
         self._stream.start()
 
     def _open(self, device: str | None) -> sd.InputStream:
