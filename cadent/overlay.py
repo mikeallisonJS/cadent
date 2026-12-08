@@ -64,6 +64,38 @@ from .platform import Platform
 from .theme import qss
 from .theme.tokens import tokens
 
+_GRID = 24
+_CAPSULE = (9.48, 4.02, 5.04, 8.82)
+_CAPSULE_RADIUS = 2.52
+_CRADLE = (6.54, 5.28, 10.92, 10.92)
+_CRADLE_STROKE = 1.68
+_STEM = (11.16, 15.78, 1.68, 2.94)
+_BASE = (8.22, 18.38, 7.56, 1.85)
+_FLOW_LINE_X = 18.6
+_FLOW_LINE_H = 2.0
+_FLOW_LINES = ((4.8, 7.5), (3.6, 12.0), (2.4, 16.5))
+
+SILENCE_RMS = 0.02
+
+
+def qcolor_from_css_rgba(spec: str) -> QColor:
+    r, g, b, a = (x.strip() for x in spec.strip()[5:-1].split(","))
+    return QColor(int(r), int(g), int(b), round(float(a) * 255))
+
+
+def pill_geometry(available: QRect, centre: tuple[float, float],
+                  w: int, h: int, margin: int) -> QRect:
+    left = round(centre[0] - w / 2)
+    top = round(centre[1] - h / 2)
+    left = max(available.left(), min(left, available.right() - w + 1))
+    top = max(available.top(), min(top, available.bottom() - h + 1))
+    return QRect(left - margin, top - margin, w + 2 * margin, h + 2 * margin)
+
+
+def _scaled(rect: tuple[float, float, float, float], u: float) -> QRectF:
+    x, y, w, h = rect
+    return QRectF(x * u, y * u, w * u, h * u)
+
 
 class _Glyph(QWidget):
     def __init__(self, t: dict, parent: QWidget | None = None) -> None:
@@ -88,7 +120,7 @@ class _Glyph(QWidget):
     def paintEvent(self, _event) -> None:  # noqa: N802
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        unit = self.width() / 24
+        unit = self.width() / _GRID
         colour = QColor(self._t["hud_danger"] if self.kind == pill.WARNING
                         else self._t["hud_text"])
         if self.kind == pill.WARNING:
@@ -100,23 +132,22 @@ class _Glyph(QWidget):
     def _mic(self, p: QPainter, u: float, colour: QColor, cleanup: bool) -> None:
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(colour)
-        p.drawRoundedRect(QRectF(9.48 * u, 4.02 * u, 5.04 * u, 8.82 * u),
-                          2.52 * u, 2.52 * u)
+        p.drawRoundedRect(_scaled(_CAPSULE, u),
+                          _CAPSULE_RADIUS * u, _CAPSULE_RADIUS * u)
         pen = QPen(colour)
-        pen.setWidthF(1.68 * u)
+        pen.setWidthF(_CRADLE_STROKE * u)
         pen.setCapStyle(Qt.PenCapStyle.RoundCap)
         p.setPen(pen)
         p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawArc(QRectF(6.54 * u, 5.28 * u, 10.92 * u, 10.92 * u), 0, -180 * 16)
+        p.drawArc(_scaled(_CRADLE, u), 0, -180 * 16)
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(colour)
-        p.drawRoundedRect(QRectF(11.16 * u, 15.78 * u, 1.68 * u, 2.94 * u), 0, 0)
-        p.drawRoundedRect(QRectF(8.22 * u, 18.38 * u, 7.56 * u, 1.85 * u),
-                          0.92 * u, 0.92 * u)
+        p.drawRoundedRect(_scaled(_STEM, u), 0, 0)
+        p.drawRoundedRect(_scaled(_BASE, u), 0.92 * u, 0.92 * u)
         if cleanup:
-            for width, y in ((4.8, 7.5), (3.6, 12), (2.4, 16.5)):
+            for width, y in _FLOW_LINES:
                 p.drawRoundedRect(
-                    QRectF(18.6 * u, y * u, width * u, 2 * u), u, u)
+                    _scaled((_FLOW_LINE_X, y, width, _FLOW_LINE_H), u), u, u)
 
     def _warning(self, p: QPainter, u: float, colour: QColor) -> None:
         path = QPainterPath()
@@ -141,7 +172,7 @@ class Meter(QWidget):
     continuous act.
     """
 
-    _PROFILE = (0.45, 0.62, 0.80, 0.95, 1.00, 0.92, 0.78, 0.70, 0.82, 0.95,
+    _FAKE_SPECTRUM = (0.45, 0.62, 0.80, 0.95, 1.00, 0.92, 0.78, 0.70, 0.82, 0.95,
                 0.86, 0.68, 0.52, 0.40)
 
     def __init__(self, t: dict, parent: QWidget | None = None) -> None:
@@ -207,10 +238,10 @@ class Meter(QWidget):
         self.update()
 
     def _profile_for(self, n: int) -> list[float]:
-        return [self._PROFILE[i % len(self._PROFILE)] for i in range(n)]
+        return [self._FAKE_SPECTRUM[i % len(self._FAKE_SPECTRUM)] for i in range(n)]
 
     def _track_silence(self, level: float, now: float) -> None:
-        if level > 0.02:
+        if level > SILENCE_RMS:
             self._silent_since = None
         elif self._silent_since is None:
             self._silent_since = now
@@ -313,7 +344,7 @@ class Overlay(QWidget):
 
         self.pill = _PillFrame(self, self._pill_alpha())
         self.pill.setObjectName("overlayPill")
-        self.pill.setStyleSheet(qss.render_pill(self._t))
+        self._opt_out_of_high_contrast()
         outer.addWidget(self.pill)
 
         inner = QHBoxLayout(self.pill)
@@ -338,12 +369,12 @@ class Overlay(QWidget):
         self.pill.setFixedHeight(int(self._t["pill_h"]))
         self._apply_frame(pill.frame(pill.HIDDEN))
 
+    def _opt_out_of_high_contrast(self) -> None:
+        self.pill.setStyleSheet(qss.render_pill(self._t))
+
     def _apply_shadow(self) -> None:
         t = self._t
-        spec = str(t["hud_shadow"])
-        r, g, b, a = (x.strip() for x in spec[5:-1].split(","))
-        colour = QColor(int(r), int(g), int(b), round(float(a) * 255))
-        self._shadow.setColor(colour)
+        self._shadow.setColor(qcolor_from_css_rgba(str(t["hud_shadow"])))
         self._shadow.setBlurRadius(float(t["hud_shadow_blur"]))
         self._shadow.setOffset(0, float(t["hud_shadow_dy"]))
 
@@ -355,7 +386,7 @@ class Overlay(QWidget):
         mode gives it a *different dark*, because its background is the user's
         document (§4.7)."""
         self._t = t
-        self.pill.setStyleSheet(qss.render_pill(t))
+        self._opt_out_of_high_contrast()
         self.pill.setFixedHeight(int(t["pill_h"]))
         self.pill.alpha = self._pill_alpha()
         self._glyph.set_tokens(t)
@@ -485,13 +516,8 @@ class Overlay(QWidget):
 
         self.pill.setFixedWidth(width)
 
-        left = round(centre_x - width / 2)
-        top = round(centre_y - height / 2)
-        left = max(available.left(), min(left, available.right() - width + 1))
-        top = max(available.top(), min(top, available.bottom() - height + 1))
-
-        self.setGeometry(QRect(left - margin, top - margin,
-                               width + 2 * margin, height + 2 * margin))
+        self.setGeometry(pill_geometry(available, (centre_x, centre_y),
+                                       width, height, margin))
 
     def _target_screen(self):
         rect = self._foreground_window_rect()

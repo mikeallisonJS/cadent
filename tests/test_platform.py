@@ -115,9 +115,9 @@ def test_win32_table_keeps_the_ord_fallback():
 
 
 def test_paste_chord_parses_against_the_table():
-    assert parse_paste_chord("ctrl+v", WIN32_KEYCODES) == [0x11, ord("V")]
-    assert parse_paste_chord("ctrl+shift+v", WIN32_KEYCODES) == [0x11, 0x10, ord("V")]
-    assert parse_paste_chord("bogus+nothing", WIN32_KEYCODES) == []
+    assert parse_paste_chord("ctrl+v", WIN32_KEYCODES).keys == [0x11, ord("V")]
+    assert parse_paste_chord("ctrl+shift+v", WIN32_KEYCODES).keys == [0x11, 0x10, ord("V")]
+    assert parse_paste_chord("bogus+nothing", WIN32_KEYCODES).keys == []
 
 
 def test_darwin_table_parses_the_default_combos():
@@ -154,8 +154,7 @@ def test_darwin_chord_machine_runs_on_carbon_events(monkeypatch):
 
     plat = make_platform()
     caps = dataclasses.replace(plat.capabilities, keycode_table=DARWIN_KEYCODES)
-    monkeypatch.setattr(platform_pkg, "_current",
-                        dataclasses.replace(plat, capabilities=caps))
+    platform_pkg.pin(dataclasses.replace(plat, capabilities=caps))
     sm = ChordStateMachine("<ctrl>+<cmd>", "hold", min_hold_s=0.2)
     acts = sm.on_event(59, True, False, 0.0)
     acts += sm.on_event(54, True, False, 0.0)
@@ -226,16 +225,16 @@ def test_the_permission_probes_answer_on_every_platform():
 def test_darwin_table_parses_the_paste_chords():
     """Carbon codes for the paste chords #144 needs (cmd=55, v=9); the full
     combo-group table is #145's. VK ints never appear in this table."""
-    assert parse_paste_chord("cmd+v", DARWIN_KEYCODES) == [55, 9]
-    assert parse_paste_chord("cmd+shift+v", DARWIN_KEYCODES) == [55, 56, 9]
-    assert parse_paste_chord("ctrl+shift+v", DARWIN_KEYCODES) == [59, 56, 9]
+    assert parse_paste_chord("cmd+v", DARWIN_KEYCODES).keys == [55, 9]
+    assert parse_paste_chord("cmd+shift+v", DARWIN_KEYCODES).keys == [55, 56, 9]
+    assert parse_paste_chord("ctrl+shift+v", DARWIN_KEYCODES).keys == [59, 56, 9]
 
 
 def test_darwin_table_has_no_ord_fallback():
     """Carbon codes are layout positions, not ASCII — ord() of an unknown
     character would press an unrelated key, so unknown parts must drop."""
-    assert parse_paste_chord("bogus+nothing", DARWIN_KEYCODES) == []
-    assert parse_paste_chord(";+v", DARWIN_KEYCODES) == [9]
+    assert parse_paste_chord("bogus+nothing", DARWIN_KEYCODES).keys == []
+    assert parse_paste_chord(";+v", DARWIN_KEYCODES).keys == [9]
 
 
 def test_fallback_platform_is_harmless_everywhere():
@@ -358,3 +357,31 @@ def test_a_hotkey_tap_accepts_the_chords_to_bind():
     tap = fallback.create().hotkey_tap
     tap.start(lambda *a: None, chords=("<ctrl>+<cmd>",))
     tap.stop()
+
+
+def test_parse_paste_chord_reports_unrecognised_parts():
+    parsed = parse_paste_chord("ctrl+bogus+v", WIN32_KEYCODES)
+    assert parsed.keys == [0x11, ord("V")]
+    assert parsed.unrecognised == ["bogus"]
+
+
+def test_pin_makes_current_return_the_pinned_platform_until_cleared():
+    from cadent import platform as platform_pkg
+    from cadent.platform import fallback
+
+    pinned = fallback.create()
+    platform_pkg.pin(pinned)
+    assert platform_pkg.current() is pinned
+    platform_pkg.pin(None)
+    assert platform_pkg.current() is not pinned
+
+
+def test_win32_function_keys_stop_at_f24():
+    import pytest
+
+    from cadent import chord
+    from cadent.platform.keycodes import WIN32_KEYCODES
+
+    assert chord.parse_combo("f24", WIN32_KEYCODES)
+    with pytest.raises(ValueError):
+        chord.parse_combo("f25", WIN32_KEYCODES)

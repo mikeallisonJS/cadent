@@ -22,6 +22,7 @@ from ..base import (
     Capabilities,
     PermissionPreflight,
     Platform,
+    Tier,
 )
 from ..keycodes import LINUX_KEYCODES
 from . import datacontrol, identity, vkeyboard, wayland, wlclient
@@ -46,7 +47,6 @@ if TYPE_CHECKING:
 
 TOKENS_FILENAME = "portal-tokens.json"
 
-Tier = Literal["whole", "portal", "reduced"]
 
 DESKTOP_NAMES = {
     "kde": "KDE Plasma", "gnome": "GNOME", "sway": "Sway",

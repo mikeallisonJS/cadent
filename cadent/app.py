@@ -24,7 +24,7 @@ from . import config as cfg
 from . import platform as platform_pkg
 from . import settings as settings_logic
 from .audio import LevelMonitor, Recorder
-from .cleanup import Cleaner, CleanerLifecycle, hf_repo_for
+from .cleanup import Cleaner, CleanerLifecycle, LoadRequest, hf_repo_for
 from .config_store import ConfigStore
 from .history import History
 from .history_ui import HistoryWindow
@@ -536,6 +536,7 @@ class CadentApp:
                 and self.platform.capabilities.auto_learn_overrides):
             learned = learn_override(report.app_name, self.config.app_overrides)
             if learned is not None:
+                self.config.app_overrides.append(learned)
                 self.store.set("app_overrides")
                 self._toast(
                     "Cadent — learned",
@@ -828,9 +829,9 @@ class CadentApp:
         elif engine == "stt":
             self._download_speech_model()
         elif engine == "llm":
-            self.cleaner.model_path = self.config.llm_model_path
+            self.cleaner.request = LoadRequest(self.config.llm_model_path,
+                                               self.config.llm_runtime)
             self.cleaner.max_tokens = self.config.llm_max_tokens
-            self.cleaner.wanted_runtime = self.config.llm_runtime
             self.llm_lifecycle.set_wanted(self._llm_wanted())
         self.tray.refresh()
 

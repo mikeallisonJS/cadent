@@ -40,6 +40,7 @@ SET_IN_CONFIG = "Set in config.json"
 DEFAULT_ENGINE = "faster-whisper"
 
 
+@dataclass(frozen=True, kw_only=True)
 class _Choice:
     tier: str
     name: str
@@ -55,7 +56,7 @@ class _Choice:
         return "  ·  ".join(part for part in (self.blurb, self.size) if part)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class SpeechModel(_Choice):
     """One row of the speech picker — and, for the unlisted ones, one model
     that still has to load when a hand-edited config.json names it."""
@@ -63,58 +64,113 @@ class SpeechModel(_Choice):
     id: str
     engine: str
     hf_repo: str
-    tier: str
-    name: str
-    blurb: str
-    size: str
     listed: bool = True
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class CleanupModel(_Choice):
     id: str
     hf_repo: str
-    tier: str
-    name: str
-    blurb: str
-    size: str
     params_b: float
     size_gb: float
     no_think: bool = False
 
 
 SPEECH_MODELS: tuple[SpeechModel, ...] = (
-    SpeechModel("tiny.en", "faster-whisper", "Systran/faster-whisper-tiny.en",
-                "Fastest", "Whisper Tiny",
-                "Least accurate. For older or slower PCs.", "78 MB"),
-    SpeechModel("base.en", "faster-whisper", "Systran/faster-whisper-base.en",
-                "", "base.en", "", "148 MB", listed=False),
-    SpeechModel("distil-small.en", "faster-whisper",
-                "Systran/faster-distil-whisper-small.en",
-                "Fast", "Whisper Small",
-                "Accurate enough for everyday dictation, and quick.", "336 MB"),
-    SpeechModel("small.en", "faster-whisper", "Systran/faster-whisper-small.en",
-                "", "small.en", "", "486 MB", listed=False),
-    SpeechModel("distil-medium.en", "faster-whisper",
-                "Systran/faster-distil-whisper-medium.en", "More accurate",
-                "Whisper Medium", "Noticeably better on unclear speech. Slower.",
-                "792 MB"),
-    SpeechModel("medium.en", "faster-whisper", "Systran/faster-whisper-medium.en",
-                "", "medium.en", "", "1.5 GB", listed=False),
-    SpeechModel("distil-large-v3", "faster-whisper",
-                "Systran/faster-distil-whisper-large-v3", "Most accurate",
-                "Whisper Large", "Best quality. Slowest, and a large download.",
-                "1.5 GB"),
-    SpeechModel("large-v3", "faster-whisper", "Systran/faster-whisper-large-v3",
-                "", "large-v3", "", "3.1 GB", listed=False),
-    SpeechModel("parakeet-tdt-0.6b-v2", "parakeet",
-                "istupakov/parakeet-tdt-0.6b-v2-onnx", "Fast and accurate",
-                "Parakeet v2", "Faster than Whisper at similar accuracy.",
-                "661 MB"),
-    SpeechModel("parakeet-tdt-0.6b-v3", "parakeet",
-                "istupakov/parakeet-tdt-0.6b-v3-onnx", "Multilingual",
-                "Parakeet v3", "25 languages. Less accurate than v2 at English, "
-                "which is all Cadent dictates.", "671 MB"),
+    SpeechModel(
+        id="tiny.en",
+        engine="faster-whisper",
+        hf_repo="Systran/faster-whisper-tiny.en",
+        tier="Fastest",
+        name="Whisper Tiny",
+        blurb="Least accurate. For older or slower PCs.",
+        size="78 MB",
+    ),
+    SpeechModel(
+        id="base.en",
+        engine="faster-whisper",
+        hf_repo="Systran/faster-whisper-base.en",
+        tier="",
+        name="base.en",
+        blurb="",
+        size="148 MB",
+        listed=False,
+    ),
+    SpeechModel(
+        id="distil-small.en",
+        engine="faster-whisper",
+        hf_repo="Systran/faster-distil-whisper-small.en",
+        tier="Fast",
+        name="Whisper Small",
+        blurb="Accurate enough for everyday dictation, and quick.",
+        size="336 MB",
+    ),
+    SpeechModel(
+        id="small.en",
+        engine="faster-whisper",
+        hf_repo="Systran/faster-whisper-small.en",
+        tier="",
+        name="small.en",
+        blurb="",
+        size="486 MB",
+        listed=False,
+    ),
+    SpeechModel(
+        id="distil-medium.en",
+        engine="faster-whisper",
+        hf_repo="Systran/faster-distil-whisper-medium.en",
+        tier="More accurate",
+        name="Whisper Medium",
+        blurb="Noticeably better on unclear speech. Slower.",
+        size="792 MB",
+    ),
+    SpeechModel(
+        id="medium.en",
+        engine="faster-whisper",
+        hf_repo="Systran/faster-whisper-medium.en",
+        tier="",
+        name="medium.en",
+        blurb="",
+        size="1.5 GB",
+        listed=False,
+    ),
+    SpeechModel(
+        id="distil-large-v3",
+        engine="faster-whisper",
+        hf_repo="Systran/faster-distil-whisper-large-v3",
+        tier="Most accurate",
+        name="Whisper Large",
+        blurb="Best quality. Slowest, and a large download.",
+        size="1.5 GB",
+    ),
+    SpeechModel(
+        id="large-v3",
+        engine="faster-whisper",
+        hf_repo="Systran/faster-whisper-large-v3",
+        tier="",
+        name="large-v3",
+        blurb="",
+        size="3.1 GB",
+        listed=False,
+    ),
+    SpeechModel(
+        id="parakeet-tdt-0.6b-v2",
+        engine="parakeet",
+        hf_repo="istupakov/parakeet-tdt-0.6b-v2-onnx",
+        tier="Fast and accurate",
+        name="Parakeet v2",
+        blurb="Faster than Whisper at similar accuracy.",
+        size="661 MB",
+    ),
+    SpeechModel(
+        id="parakeet-tdt-0.6b-v3",
+        engine="parakeet",
+        hf_repo="istupakov/parakeet-tdt-0.6b-v3-onnx",
+        tier="Multilingual",
+        name="Parakeet v3",
+        blurb="25 languages. Less accurate than v2 at English, which is all Cadent dictates.",
+        size="671 MB",
+    ),
 )
 
 LISTED_STANDIN: dict[str, str] = {
@@ -125,31 +181,53 @@ LISTED_STANDIN: dict[str, str] = {
 }
 
 CLEANUP_MODELS: tuple[CleanupModel, ...] = (
-    CleanupModel("Llama-3.2-1B-Instruct-Q4_K_M.gguf",
-                 "bartowski/Llama-3.2-1B-Instruct-GGUF",
-                 "Fastest", "Llama 3.2 1B",
-                 "Light cleanup with almost no delay. Best on slower PCs.",
-                 "808 MB", 1.0, 0.81),
-    CleanupModel("Qwen3-1.7B-Q4_K_M.gguf", "unsloth/Qwen3-1.7B-GGUF",
-                 "Fast", "Qwen3 1.7B",
-                 "Better punctuation than the fastest option.",
-                 "1.1 GB", 1.7, 1.11, no_think=True),
-    CleanupModel("Llama-3.2-3B-Instruct-Q4_K_M.gguf",
-                 "bartowski/Llama-3.2-3B-Instruct-GGUF",
-                 "Balanced", "Llama 3.2 3B",
-                 "Handles messier, more rambling speech well.",
-                 "2.0 GB", 3.0, 2.02),
-    CleanupModel("Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
-                 "unsloth/Qwen3-4B-Instruct-2507-GGUF",
-                 "Best quality", "Qwen3 4B",
-                 "Best cleanup quality. Adds the most delay.",
-                 "2.5 GB", 4.0, 2.5),
+    CleanupModel(
+        id="Llama-3.2-1B-Instruct-Q4_K_M.gguf",
+        hf_repo="bartowski/Llama-3.2-1B-Instruct-GGUF",
+        tier="Fastest",
+        name="Llama 3.2 1B",
+        blurb="Light cleanup with almost no delay. Best on slower PCs.",
+        size="808 MB",
+        params_b=1.0,
+        size_gb=0.81,
+    ),
+    CleanupModel(
+        id="Qwen3-1.7B-Q4_K_M.gguf",
+        hf_repo="unsloth/Qwen3-1.7B-GGUF",
+        tier="Fast",
+        name="Qwen3 1.7B",
+        blurb="Better punctuation than the fastest option.",
+        size="1.1 GB",
+        params_b=1.7,
+        size_gb=1.11,
+        no_think=True,
+    ),
+    CleanupModel(
+        id="Llama-3.2-3B-Instruct-Q4_K_M.gguf",
+        hf_repo="bartowski/Llama-3.2-3B-Instruct-GGUF",
+        tier="Balanced",
+        name="Llama 3.2 3B",
+        blurb="Handles messier, more rambling speech well.",
+        size="2.0 GB",
+        params_b=3.0,
+        size_gb=2.02,
+    ),
+    CleanupModel(
+        id="Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+        hf_repo="unsloth/Qwen3-4B-Instruct-2507-GGUF",
+        tier="Best quality",
+        name="Qwen3 4B",
+        blurb="Best cleanup quality. Adds the most delay.",
+        size="2.5 GB",
+        params_b=4.0,
+        size_gb=2.5,
+    ),
 )
 
 SLOW_CPU_CORES = 6
 HEAVY_MODEL_B = 3.0
 
-FREE_RAM_NEEDED_GB = 6.0
+FREE_RAM_AFTER_LOAD_GB = 6.0
 
 
 def speech_models(engine: str) -> tuple[SpeechModel, ...]:
@@ -204,7 +282,7 @@ def unlisted_subtitle(model_id: str) -> str:
     return "  ·  ".join(part for part in (SET_IN_CONFIG, size) if part)
 
 
-def cleanup_warning(model: CleanupModel, ram_gb: float,
+def cleanup_warning(model: CleanupModel, ram_gb: float | None,
                     physical_cores: int, metal_gpu: bool = False) -> str:
     """The one chip this rung wears on this machine, or "".
 
@@ -214,9 +292,9 @@ def cleanup_warning(model: CleanupModel, ram_gb: float,
     the RAM test stays: unified memory makes it more honest, not less,
     because the GPU can't page its way out of a too-big model.
     """
-    if ram_gb <= 0:
+    if ram_gb is None:
         return ""
-    if ram_gb - model.size_gb < FREE_RAM_NEEDED_GB:
+    if ram_gb - model.size_gb < FREE_RAM_AFTER_LOAD_GB:
         return NOT_ENOUGH_MEMORY
     if (not metal_gpu and physical_cores < SLOW_CPU_CORES
             and model.params_b >= HEAVY_MODEL_B):
@@ -224,7 +302,7 @@ def cleanup_warning(model: CleanupModel, ram_gb: float,
     return ""
 
 
-def recommended_cleanup(ram_gb: float, physical_cores: int,
+def recommended_cleanup(ram_gb: float | None, physical_cores: int,
                         metal_gpu: bool = False) -> str:
     """The heaviest rung that clears both thresholds, as an id.
 

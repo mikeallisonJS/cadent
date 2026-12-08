@@ -20,22 +20,43 @@ def _sided(sides: dict[str, tuple[int, int]]) -> dict[str, frozenset[int]]:
     return groups
 
 
-_VK_GROUPS: dict[str, frozenset[int]] = {
-    "<ctrl>": frozenset({0x11, 0xA2, 0xA3}),
-    "<shift>": frozenset({0x10, 0xA0, 0xA1}),
-    "<alt>": frozenset({0x12, 0xA4, 0xA5}),
-    "<cmd>": frozenset({0x5B, 0x5C}),
-    **_sided(_VK_SIDES := {"ctrl": (0xA2, 0xA3), "shift": (0xA0, 0xA1),
-                           "alt": (0xA4, 0xA5), "cmd": (0x5B, 0x5C)}),
+VK_SHIFT = 0x10
+VK_CONTROL = 0x11
+VK_ALT = 0x12
+VK_LSHIFT = 0xA0
+VK_RSHIFT = 0xA1
+VK_LCONTROL = 0xA2
+VK_RCONTROL = 0xA3
+VK_LALT = 0xA4
+VK_RALT = 0xA5
+VK_LWIN = 0x5B
+VK_RWIN = 0x5C
+VK_F1 = 0x70
+
+_VK_SIDES: dict[str, tuple[int, int]] = {
+    "ctrl": (VK_LCONTROL, VK_RCONTROL),
+    "shift": (VK_LSHIFT, VK_RSHIFT),
+    "alt": (VK_LALT, VK_RALT),
+    "cmd": (VK_LWIN, VK_RWIN),
 }
 
-_VK_MODIFIERS: dict[str, int] = {"ctrl": 0x11, "shift": 0x10, "alt": 0x12, "win": 0x5B}
+_VK_GROUPS: dict[str, frozenset[int]] = {
+    "<ctrl>": frozenset({VK_CONTROL, VK_LCONTROL, VK_RCONTROL}),
+    "<shift>": frozenset({VK_SHIFT, VK_LSHIFT, VK_RSHIFT}),
+    "<alt>": frozenset({VK_ALT, VK_LALT, VK_RALT}),
+    "<cmd>": frozenset({VK_LWIN, VK_RWIN}),
+    **_sided(_VK_SIDES),
+}
+
+_VK_MODIFIERS: dict[str, int] = {
+    "ctrl": VK_CONTROL, "shift": VK_SHIFT, "alt": VK_ALT, "win": VK_LWIN,
+}
 
 WIN32_KEYCODES = KeycodeTable(
     groups=_VK_GROUPS,
     modifiers=_VK_MODIFIERS,
     chars={c: ord(c.upper()) for c in "abcdefghijklmnopqrstuvwxyz0123456789"},
-    function_keys={f"f{n}": 0x70 + n - 1 for n in range(1, 25)},
+    function_keys={f"f{n}": VK_F1 + n - 1 for n in range(1, 25)},
     ord_fallback=True,
     sides=_VK_SIDES,
 )
@@ -78,11 +99,21 @@ DARWIN_KEYCODES = KeycodeTable(
 )
 
 
+XK_F1 = 0xFFBE
+XK_Shift_L = 0xFFE1
+XK_Shift_R = 0xFFE2
+XK_Control_L = 0xFFE3
+XK_Control_R = 0xFFE4
+XK_Alt_L = 0xFFE9
+XK_Alt_R = 0xFFEA
+XK_Super_L = 0xFFEB
+XK_Super_R = 0xFFEC
+
 _KEYSYM_SIDES: dict[str, tuple[int, int]] = {
-    "ctrl": (0xFFE3, 0xFFE4),
-    "shift": (0xFFE1, 0xFFE2),
-    "alt": (0xFFE9, 0xFFEA),
-    "cmd": (0xFFEB, 0xFFEC),
+    "ctrl": (XK_Control_L, XK_Control_R),
+    "shift": (XK_Shift_L, XK_Shift_R),
+    "alt": (XK_Alt_L, XK_Alt_R),
+    "cmd": (XK_Super_L, XK_Super_R),
 }
 
 _KEYSYM_GROUPS: dict[str, frozenset[int]] = {
@@ -92,11 +123,12 @@ _KEYSYM_GROUPS.update(_sided(_KEYSYM_SIDES))
 
 LINUX_KEYCODES = KeycodeTable(
     groups=_KEYSYM_GROUPS,
-    modifiers={"ctrl": 0xFFE3, "shift": 0xFFE1, "alt": 0xFFE9, "option": 0xFFE9,
-               "cmd": 0xFFEB, "win": 0xFFEB, "super": 0xFFEB},
+    modifiers={"ctrl": XK_Control_L, "shift": XK_Shift_L, "alt": XK_Alt_L,
+               "option": XK_Alt_L, "cmd": XK_Super_L, "win": XK_Super_L,
+               "super": XK_Super_L},
     chars={**{c: ord(c) for c in "abcdefghijklmnopqrstuvwxyz0123456789"},
            "space": 0x20},
-    function_keys={f"f{n}": 0xFFBD + n for n in range(1, 25)},
+    function_keys={f"f{n}": XK_F1 + n - 1 for n in range(1, 25)},
     ord_fallback=False,
     sides=_KEYSYM_SIDES,
 )

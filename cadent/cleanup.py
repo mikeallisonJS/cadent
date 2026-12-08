@@ -15,7 +15,9 @@ import re
 import string
 import threading
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 from . import models
 
@@ -76,7 +78,7 @@ def cleanup_timeout(input_words: int) -> float:
 
 N_CTX = 4096
 
-RUNTIME_LAYERS = {"gpu": -1, "cpu": 0}
+RUNTIME_LAYERS: dict[str, int] = {"gpu": -1, "cpu": 0}
 
 RUNTIME_LADDERS: dict[str, tuple[str, ...]] = {
     "auto": ("gpu", "cpu"),
@@ -105,18 +107,46 @@ def _physical_cores() -> int:
         return os.cpu_count() or 4
 
 
+Landing = Literal["gpu", "cpu"]
+
+
+@dataclass(frozen=True)
+class LoadRequest:
+    """Which model, on which runtime ladder, the config asks cleanup to hold."""
+
+    model_path: str
+    runtime: str = "auto"
+
+
+class GenerationSlot:
+    """The single in-flight generation. `claim` belongs to the caller of
+    `Cleaner.clean`; `vacate` belongs to the generation thread it started."""
+
+    def __init__(self) -> None:
+        self._busy = threading.Lock()
+
+    def claim(self) -> bool:
+        return self._busy.acquire(blocking=False)
+
+    def vacate(self) -> None:
+        self._busy.release()
+
+    @property
+    def occupied(self) -> bool:
+        return self._busy.locked()
+
+
 class Cleaner:
-    runtime: str | None
+    landed_on: Landing | None
 
     def __init__(self, model_path: str, max_tokens: int = 1024,
                  runtime: str = "auto") -> None:
-        self.model_path = model_path
+        self.request = LoadRequest(model_path, runtime)
         self.max_tokens = max_tokens
-        self.wanted_runtime = runtime
-        self.runtime = None
+        self.landed_on = None
         self._llm = None
-        self._loaded_for: tuple[str, str] | None = None
-        self._gen_lock = threading.Lock()
+        self._loaded_for: LoadRequest | None = None
+        self._slot = GenerationSlot()
 
     @property
     def resident(self) -> bool:
@@ -127,7 +157,7 @@ class Cleaner:
     def ready(self) -> bool:
         """Resident, and still the model config.json asks for."""
         return (self._llm is not None
-                and self._loaded_for == (self.model_path, self.wanted_runtime))
+                and self._loaded_for == self.request)
 
     @property
     def system_prompt(self) -> str:
@@ -138,7 +168,7 @@ class Cleaner:
         the user picks a different cleanup model, and a prompt captured at
         construction would then belong to the previous one.
         """
-        model = models.cleanup_model(self.model_path)
+        model = models.cleanup_model(self.request.model_path)
         if model is not None and model.no_think:
             return SYSTEM_PROMPT + NO_THINK
         return SYSTEM_PROMPT
@@ -152,12 +182,13 @@ class Cleaner:
         if self.ready:
             return
         self.unload()
-        model_path, wanted_runtime = self.model_path, self.wanted_runtime
+        request = self.request
+        model_path = request.model_path
         if not model_path or not Path(model_path).exists():
             raise FileNotFoundError(f"cleanup model not found: {model_path}")
         import llama_cpp
 
-        ladder = RUNTIME_LADDERS.get(wanted_runtime, RUNTIME_LADDERS["auto"])
+        ladder = RUNTIME_LADDERS.get(request.runtime, RUNTIME_LADDERS["auto"])
         last = ""
         for runtime in ladder:
             if runtime != "cpu" and not llama_cpp.llama_supports_gpu_offload():
@@ -171,13 +202,13 @@ class Cleaner:
                             runtime, exc_info=True)
                 continue
             self._llm = llm
-            self._loaded_for = (model_path, wanted_runtime)
-            self.runtime = runtime
+            self._loaded_for = request
+            self.landed_on = runtime
             log.info("cleanup model loaded on %s", runtime)
             return
         raise RuntimeError(f"cleanup model could not load on any runtime: {last}")
 
-    def _proved_on(self, llama_cls, model_path: str, runtime: str):
+    def _proved_on(self, llama_cls, model_path: str, runtime: Landing):
         llm = llama_cls(
             model_path=model_path,
             n_ctx=N_CTX,
@@ -202,7 +233,7 @@ class Cleaner:
     def unload(self) -> None:
         self._llm = None
         self._loaded_for = None
-        self.runtime = None
+        self.landed_on = None
 
     def clean(self, raw: str) -> str:
         """Cleaned text, or `raw` on ANY failure: model not resident, a prior
@@ -214,7 +245,7 @@ class Cleaner:
         llm = self._llm if self.ready else None
         if not raw.strip() or llm is None:
             return raw
-        if not self._gen_lock.acquire(blocking=False):
+        if not self._slot.claim():
             return raw
         input_words = len(_norm_words(raw))
         done = threading.Event()
@@ -234,7 +265,7 @@ class Cleaner:
             except Exception:
                 pass
             finally:
-                self._gen_lock.release()
+                self._slot.vacate()
                 done.set()
 
         threading.Thread(target=generate, daemon=True).start()
@@ -254,7 +285,7 @@ class CleanerLifecycle:
     """Reconciles LLM residency with the wanted mode, off the caller's thread.
 
     set_wanted() is cheap and thread-safe; the reconcile loop serializes
-    load/unload under one lock and re-checks the flag after every step, so a
+    load/unload under one lock, calls prepare/on_ready/on_error outside it, and re-checks the flag after every step, so a
     toggle-off that lands mid-load still ends with the model unloaded — and
     a different model picked mid-load still ends with that one resident, and
     only that one. A model change therefore needs nothing more than another
@@ -271,7 +302,7 @@ class CleanerLifecycle:
         self._on_ready = on_ready
         self._on_error = on_error
         self._spawn = spawn
-        self._lock = threading.RLock()
+        self._lock = threading.Lock()
         self._wanted = False
 
     def set_wanted(self, on: bool) -> None:
@@ -282,21 +313,24 @@ class CleanerLifecycle:
         return self.cleaner.ready if self._wanted else not self.cleaner.resident
 
     def _reconcile(self) -> None:
-        with self._lock:
-            while not self._settled():
+        while True:
+            with self._lock:
+                if self._settled():
+                    return
                 if not self._wanted or self.cleaner.resident:
                     self.cleaner.unload()
                     continue
-                try:
-                    if self._prepare is not None:
-                        self._prepare()
+            try:
+                if self._prepare is not None:
+                    self._prepare()
+                with self._lock:
                     if not self._wanted:
                         continue
                     self.cleaner.load()
-                    if self._on_ready is not None:
-                        self._on_ready()
-                except Exception as exc:
-                    self._wanted = False
-                    if self._on_error is not None:
-                        self._on_error(str(exc))
-                    return
+                if self._on_ready is not None:
+                    self._on_ready()
+            except Exception as exc:
+                self._wanted = False
+                if self._on_error is not None:
+                    self._on_error(str(exc))
+                return

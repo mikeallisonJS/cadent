@@ -12,6 +12,7 @@ today's default. So detection is allowed to be best-effort.
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -67,16 +68,29 @@ def detect(probe: HardwareProbe | None = None) -> Hardware:
     )
 
 
-_cached: Hardware | None = None
+class HardwareCache:
+    """Holds one probe result so callers share a single `detect()`."""
+
+    def __init__(self) -> None:
+        self._hardware: Hardware | None = None
+
+    def get(self) -> Hardware:
+        if self._hardware is None:
+            self._hardware = detect()
+        return self._hardware
+
+    def clear(self) -> None:
+        self._hardware = None
 
 
-def detect_cached() -> Hardware:
+SESSION_CACHE = HardwareCache()
+
+
+def detect_cached(cache: HardwareCache | None = None) -> Hardware:
     """Probe once per session. The wizard's model page and the settings pane
-    both want this and neither should pay for it twice."""
-    global _cached
-    if _cached is None:
-        _cached = detect()
-    return _cached
+    both want this and neither should pay for it twice. Pass a `cache` to keep
+    a probe out of the session's."""
+    return (cache or SESSION_CACHE).get()
 
 
 def detect_safely() -> Hardware:
@@ -95,59 +109,111 @@ def detect_safely() -> Hardware:
 
 
 def reset_cache() -> None:
-    global _cached
-    _cached = None
+    SESSION_CACHE.clear()
+
+
+PARAKEET_MIN_VRAM_GB = 4
+DISTIL_LARGE_MIN_VRAM_GB = 6
+DISTIL_MEDIUM_MIN_VRAM_GB = 4
+METAL_PARAKEET_MIN_RAM_GB = 16
+CPU_PARAKEET_MIN_CORES = 4
+CPU_PARAKEET_MIN_RAM_GB = 8
+TINY_BELOW_RAM_GB = 6
+BASE_BELOW_RAM_GB = 8
+CPU_DISTIL_MEDIUM_MIN_RAM_GB = 16
+CPU_DISTIL_MEDIUM_MIN_CORES = 8
+
+PARAKEET = "parakeet-tdt-0.6b-v2"
+PARAKEET_ON_GPU_REASON = ("Half the mistakes on {gpu}, and it punctuates as "
+                          "it types.")
+
+
+@dataclass(frozen=True)
+class _Machine:
+    vram_gb: float | None
+    ram_gb: float
+    physical_cores: int
+    dx12_gpu: bool
+    metal_gpu: bool
+    cuda_driver: int | None
+    parakeet_on_cpu: bool
+
+    @property
+    def gpu(self) -> str:
+        return f"your {_gpu_label(self.vram_gb)}" if self.vram_gb else "your GPU"
+
+    def has_vram(self, minimum_gb: float) -> bool:
+        return self.vram_gb is not None and self.vram_gb >= minimum_gb
+
+    @property
+    def cuda_13(self) -> bool:
+        return (self.cuda_driver is not None
+                and self.cuda_driver >= gpu_pack.CUDA_13_DRIVER)
+
+
+@dataclass(frozen=True)
+class _Row:
+    model: str
+    applies: Callable[[_Machine], bool]
+    reason: str
+
+
+SUGGESTION_ROWS: tuple[_Row, ...] = (
+    _Row(PARAKEET,
+         lambda m: m.metal_gpu and m.ram_gb >= METAL_PARAKEET_MIN_RAM_GB,
+         "Half the mistakes, a third of a second a dictation — and it "
+         "punctuates as it types."),
+    _Row(FALLBACK_MODEL, lambda m: m.metal_gpu,
+         "The most accurate model that stays under a second on this Mac."),
+    _Row(PARAKEET,
+         lambda m: m.dx12_gpu and m.has_vram(PARAKEET_MIN_VRAM_GB),
+         PARAKEET_ON_GPU_REASON),
+    _Row(PARAKEET,
+         lambda m: m.cuda_13 and m.has_vram(PARAKEET_MIN_VRAM_GB),
+         PARAKEET_ON_GPU_REASON),
+    _Row("distil-large-v3", lambda m: m.has_vram(DISTIL_LARGE_MIN_VRAM_GB),
+         "Most accurate model {gpu} can run at speed."),
+    _Row("distil-medium.en", lambda m: m.has_vram(DISTIL_MEDIUM_MIN_VRAM_GB),
+         "Fits {gpu} with room for the runtime."),
+    _Row(PARAKEET,
+         lambda m: (m.parakeet_on_cpu
+                    and m.physical_cores >= CPU_PARAKEET_MIN_CORES
+                    and m.ram_gb >= CPU_PARAKEET_MIN_RAM_GB),
+         "Half the mistakes, and {physical_cores} cores keep up — it "
+         "punctuates as it types."),
+    _Row("tiny.en", lambda m: m.ram_gb < TINY_BELOW_RAM_GB,
+         "Smallest model — this PC has {ram_gb:.0f} GB of RAM."),
+    _Row("base.en", lambda m: m.ram_gb < BASE_BELOW_RAM_GB,
+         "Light on memory — this PC has {ram_gb:.0f} GB of RAM."),
+    _Row("distil-medium.en",
+         lambda m: (m.ram_gb >= CPU_DISTIL_MEDIUM_MIN_RAM_GB
+                    and m.physical_cores >= CPU_DISTIL_MEDIUM_MIN_CORES),
+         "More accurate, and {physical_cores} cores can keep up."),
+)
+
+DEFAULT_SUGGESTION = Suggestion(FALLBACK_MODEL,
+                                "Fast and accurate enough on any CPU.")
 
 
 def suggest_model(vram_gb: float | None, ram_gb: float, physical_cores: int,
                   dx12_gpu: bool = False, metal_gpu: bool = False,
                   cuda_driver: int | None = None,
                   parakeet_on_cpu: bool = False) -> Suggestion:
-    """Top-down, first match wins.
+    """Top-down over `SUGGESTION_ROWS`, first match wins.
 
     Distil models are disproportionately good for push-to-talk: full-size
     encoder, 2-layer decoder, so the decode step `beam_size=5` multiplies is
     exactly what shrinks. `large-v3` is therefore never auto-suggested — it
     stays a manual "accuracy over latency" pick for >= 6 GB GPUs.
     """
-    gpu = f"your {_gpu_label(vram_gb)}" if vram_gb else "your GPU"
-    if metal_gpu:
-        if ram_gb >= 16:
-            return Suggestion("parakeet-tdt-0.6b-v2",
-                              "Half the mistakes, a third of a second a "
-                              "dictation — and it punctuates as it types.")
-        return Suggestion(FALLBACK_MODEL,
-                          "The most accurate model that stays under a second "
-                          "on this Mac.")
-    if dx12_gpu and vram_gb is not None and vram_gb >= 4:
-        return Suggestion("parakeet-tdt-0.6b-v2",
-                          f"Half the mistakes on {gpu}, and it punctuates as "
-                          "it types.")
-    if (cuda_driver is not None and cuda_driver >= gpu_pack.CUDA_13_DRIVER
-            and vram_gb is not None and vram_gb >= 4):
-        return Suggestion("parakeet-tdt-0.6b-v2",
-                          f"Half the mistakes on {gpu}, and it punctuates as "
-                          "it types.")
-    if vram_gb is not None and vram_gb >= 6:
-        return Suggestion("distil-large-v3",
-                          f"Most accurate model {gpu} can run at speed.")
-    if vram_gb is not None and vram_gb >= 4:
-        return Suggestion("distil-medium.en",
-                          f"Fits {gpu} with room for the runtime.")
-    if parakeet_on_cpu and physical_cores >= 4 and ram_gb >= 8:
-        return Suggestion("parakeet-tdt-0.6b-v2",
-                          f"Half the mistakes, and {physical_cores} cores keep "
-                          "up — it punctuates as it types.")
-    if ram_gb < 6:
-        return Suggestion("tiny.en",
-                          f"Smallest model — this PC has {ram_gb:.0f} GB of RAM.")
-    if ram_gb < 8:
-        return Suggestion("base.en",
-                          f"Light on memory — this PC has {ram_gb:.0f} GB of RAM.")
-    if ram_gb >= 16 and physical_cores >= 8:
-        return Suggestion("distil-medium.en",
-                          f"More accurate, and {physical_cores} cores can keep up.")
-    return Suggestion(FALLBACK_MODEL, "Fast and accurate enough on any CPU.")
+    machine = _Machine(vram_gb, ram_gb, physical_cores, dx12_gpu, metal_gpu,
+                       cuda_driver, parakeet_on_cpu)
+    row = next((r for r in SUGGESTION_ROWS if r.applies(machine)), None)
+    if row is None:
+        return DEFAULT_SUGGESTION
+    reason = row.reason.format(gpu=machine.gpu, ram_gb=ram_gb,
+                               physical_cores=physical_cores)
+    return Suggestion(row.model, reason)
 
 
 def _gpu_label(vram_gb: float | None) -> str:
@@ -161,7 +227,7 @@ def suggest_for_this_machine() -> Suggestion:
     except Exception:
         log.warning("hardware detection failed; suggesting the default model",
                     exc_info=True)
-        return Suggestion(FALLBACK_MODEL, "Fast and accurate enough on any CPU.")
+        return DEFAULT_SUGGESTION
     from . import platform
 
     return suggest_model(

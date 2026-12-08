@@ -333,20 +333,17 @@ class OverridesPane(QWidget):
         if not text or self.strategy.currentData() != "clipboard":
             self.chord_warning.setVisible(False)
             return
-        table = platform.current().capabilities.keycode_table
-        unknown = [part.strip() for part in text.lower().split("+")
-                   if part.strip() and part.strip() not in table.modifiers
-                   and len(part.strip()) != 1]
-        if unknown:
-            caps = platform.current().capabilities
-            parsed = (parse_paste_chord(text, table)
-                      or parse_paste_chord(caps.paste_chord, table))
+        caps = platform.current().capabilities
+        table = caps.keycode_table
+        parsed = parse_paste_chord(text, table)
+        if parsed.unrecognised:
+            keys = parsed.keys or parse_paste_chord(caps.paste_chord, table).keys
             names = {code: name for name, code in table.modifiers.items()}
-            readable = "+".join(names.get(vk, chr(vk).lower()) for vk in parsed)
+            readable = "+".join(names.get(vk, chr(vk).lower()) for vk in keys)
             self.chord_warning.setText(
-                f"Cadent doesn't recognise {', '.join(unknown)} — it will "
+                f"Cadent doesn't recognise {', '.join(parsed.unrecognised)} — it will "
                 f"send {readable}.")
-        self.chord_warning.setVisible(bool(unknown))
+        self.chord_warning.setVisible(bool(parsed.unrecognised))
 
     def _set_strategy(self, override: AppOverride, combo: QComboBox) -> None:
         chosen = combo.currentData()
