@@ -16,6 +16,7 @@ import pytest
 from cadent import app as app_mod
 from cadent import stt
 from cadent.config import Config
+from cadent.download_registry import DownloadRegistry
 from cadent.downloads import Progress
 
 
@@ -121,13 +122,16 @@ def app():
     instance.config = Config()
     instance.tray = FakeTray()
     instance.bridge = types.SimpleNamespace(
+        toast=types.SimpleNamespace(emit=instance._show_toast),
         stt_failed=Sig(), stt_loaded=Sig(), gpu_offer=Sig(),
         speech_load_done=Sig(), download_started=Sig(),
         download_progress=Sig(), download_finished=Sig())
-    instance._stt = None
-    instance._stt_serves = None
+    instance._served = None
     instance._stt_lock = threading.Lock()
-    instance._downloads = {}
+    instance._downloads = DownloadRegistry(
+        instance.bridge.download_progress.emit,
+        instance.bridge.download_started.emit,
+        instance.bridge.download_finished.emit)
     instance._toast_lock = threading.Lock()
     instance.wizard = None
     instance.settings_window = None
@@ -149,7 +153,7 @@ def test_a_cancelled_speech_download_is_not_a_failure(app, monkeypatch):
     monkeypatch.setattr(app_mod, "make_engine", no_model_on_disk)
     monkeypatch.setattr(stt, "prefetch", cancel_partway)
 
-    assert app._load_stt() == app_mod.CANCELLED
+    assert app._load_stt() == app_mod.LoadOutcome.CANCELLED
     assert app.bridge.stt_failed.emitted == []
     assert app._stt is None
 
@@ -160,7 +164,7 @@ def test_a_load_that_really_failed_still_says_so(app, monkeypatch):
     monkeypatch.setattr(app_mod, "make_engine", no_model_on_disk)
     monkeypatch.setattr(stt, "prefetch", lambda *_a: True)
 
-    assert app._load_stt() == app_mod.FAILED
+    assert app._load_stt() == app_mod.LoadOutcome.FAILED
     assert app.bridge.stt_failed.emitted != []
 
 
@@ -182,7 +186,7 @@ def test_a_prefetch_that_cannot_run_leaves_the_download_to_the_engine(app, monke
     monkeypatch.setattr(app_mod, "make_engine", loads_once_the_weights_arrive)
     monkeypatch.setattr(stt, "prefetch", unavailable)
 
-    assert app._load_stt() == app_mod.LOADED
+    assert app._load_stt() == app_mod.LoadOutcome.LOADED
     assert app._stt is not None
     assert attempts == [True, False]
 
@@ -223,13 +227,13 @@ def test_a_cancel_during_the_load_is_not_reported_as_a_cancellation(app, monkeyp
     monkeypatch.setattr(app_mod, "make_engine", load_after_a_cancel)
     monkeypatch.setattr(stt, "prefetch", lambda *_a: True)
 
-    assert app._load_stt() == app_mod.LOADED
+    assert app._load_stt() == app_mod.LoadOutcome.LOADED
     assert app.wizard.cancelled == 0
 
 
 def test_the_wizards_cancel_stops_the_speech_download(app):
     app.wizard = FakeWizard()
-    with app._watching(app_mod.SPEECH_MODEL) as download:
+    with app._downloads.watching(app_mod.SPEECH_MODEL) as download:
         app._cancel_speech_download()
         assert download.cancelled is True
     assert app.wizard.cancelled == 0
@@ -240,7 +244,7 @@ def test_the_wizards_cancel_leaves_a_cleanup_download_alone(app):
     whatever happens to be running is a different bug from the one #114 fixed.
     """
     app.wizard = FakeWizard()
-    with app._watching(app_mod.CLEANUP_MODEL) as cleanup:
+    with app._downloads.watching(app_mod.CLEANUP_MODEL) as cleanup:
         app._cancel_speech_download()
         assert cleanup.cancelled is False
 
@@ -256,21 +260,21 @@ def test_a_cancel_with_nothing_left_to_stop_still_answers_the_wizard(app):
 
 
 def test_a_watched_download_reports_to_the_bridge_and_then_stops(app):
-    with app._watching(app_mod.SPEECH_MODEL) as download:
+    with app._downloads.watching(app_mod.SPEECH_MODEL) as download:
         download.expect(100)
         download.credit(50)
 
     assert app.bridge.download_progress.emitted == \
         [(app_mod.SPEECH_MODEL, Progress(50, 100))]
     assert app.bridge.download_finished.emitted == [(app_mod.SPEECH_MODEL,)]
-    assert app._downloads == {}
+    assert len(app._downloads) == 0
 
 
 def test_a_watched_download_lets_go_even_when_it_throws(app):
-    with pytest.raises(RuntimeError), app._watching(app_mod.SPEECH_MODEL):
+    with pytest.raises(RuntimeError), app._downloads.watching(app_mod.SPEECH_MODEL):
         raise RuntimeError("the hub went away")
 
-    assert app._downloads == {}
+    assert len(app._downloads) == 0
     assert app.bridge.download_finished.emitted == [(app_mod.SPEECH_MODEL,)]
 
 
@@ -294,7 +298,7 @@ def test_only_the_speech_download_paints_the_wizards_bar(app):
 def test_a_cancelled_load_tells_the_wizard_so_rather_than_that_it_failed(app):
     app.wizard = FakeWizard()
 
-    app._on_speech_load_done(app_mod.CANCELLED, "")
+    app._on_speech_load_done(app_mod.LoadOutcome.CANCELLED, "")
 
     assert app.wizard.cancelled == 1
     assert app.wizard.finished == []
@@ -306,7 +310,7 @@ def test_settings_is_told_when_a_speech_download_begins(app):
     leave the window blank for however long `model_info` takes."""
     app.settings_window = FakeSettingsWindow()
 
-    with app._watching(app_mod.SPEECH_MODEL):
+    with app._downloads.watching(app_mod.SPEECH_MODEL):
         pass
 
     assert app.bridge.download_started.emitted == [(app_mod.SPEECH_MODEL,)]
@@ -350,7 +354,7 @@ def test_a_speech_download_beginning_reaches_settings_only(app):
 
 def test_settings_cancel_reaches_the_same_fetch_the_wizards_does(app):
     app.settings_window = FakeSettingsWindow()
-    with app._watching(app_mod.SPEECH_MODEL) as download:
+    with app._downloads.watching(app_mod.SPEECH_MODEL) as download:
         app._cancel_speech_download()
         assert download.cancelled is True
     assert app.settings_window.speech.cancelled == 0
@@ -384,19 +388,19 @@ def test_a_cancel_before_the_fetch_begins_still_stops_it(app, deferred, monkeypa
 
     assert fetched == []
     assert [o for o, _detail in app.bridge.speech_load_done.emitted] \
-        == [app_mod.CANCELLED]
+        == [app_mod.LoadOutcome.CANCELLED]
 
 
 def test_a_finishing_worker_does_not_evict_its_replacement(app):
     """An unconditional pop is how the first of two requests used to take the
     second one's handle with it, leaving the next Cancel reaching nothing and
     reporting a cancellation for a download that was still running."""
-    first = app._register(app_mod.SPEECH_MODEL)
-    second = app._register(app_mod.SPEECH_MODEL)
+    first = app._downloads.register(app_mod.SPEECH_MODEL)
+    second = app._downloads.register(app_mod.SPEECH_MODEL)
 
-    app._release(app_mod.SPEECH_MODEL, first)
+    app._downloads.release_if_current(app_mod.SPEECH_MODEL, first)
 
-    assert app._downloads[app_mod.SPEECH_MODEL] is second
+    assert app._downloads.get(app_mod.SPEECH_MODEL) is second
 
 
 def test_a_new_request_supersedes_the_one_already_running(app, deferred):
@@ -404,12 +408,12 @@ def test_a_new_request_supersedes_the_one_already_running(app, deferred):
     the second pick behind the first would leave the pane stuck on a fetch
     nobody wants any more."""
     app._download_speech_model()
-    first = app._downloads[app_mod.SPEECH_MODEL]
+    first = app._downloads.get(app_mod.SPEECH_MODEL)
 
     app._download_speech_model()
 
     assert first.cancelled is True
-    assert app._downloads[app_mod.SPEECH_MODEL] is not first
+    assert app._downloads.get(app_mod.SPEECH_MODEL) is not first
 
 
 def test_a_superseded_request_leaves_the_surfaces_to_the_one_that_took_over(
@@ -454,7 +458,7 @@ def test_a_load_overtaken_by_a_new_pick_does_not_stand_in_for_it(
 
     assert app._stt.model == "second"
     assert [o for o, _detail in app.bridge.speech_load_done.emitted] \
-        == [app_mod.LOADED]
+        == [app_mod.LoadOutcome.LOADED]
 
 
 def test_an_engine_left_over_from_an_earlier_pick_is_not_kept(app, monkeypatch):
@@ -468,7 +472,7 @@ def test_an_engine_left_over_from_an_earlier_pick_is_not_kept(app, monkeypatch):
 
     app.config.stt_model = "second"
 
-    assert app._load_stt() == app_mod.LOADED
+    assert app._load_stt() == app_mod.LoadOutcome.LOADED
     assert app._stt.model == "second"
 
 
@@ -493,8 +497,8 @@ def test_a_load_with_no_handle_leaves_the_download_to_a_request_that_has_one(
                         lambda model, download: fetched.append((model, download)))
     app.config.stt_model = "first"
 
-    assert app._load_stt() == app_mod.CANCELLED
-    handle = app._downloads[app_mod.SPEECH_MODEL]
+    assert app._load_stt() == app_mod.LoadOutcome.SUPERSEDED
+    handle = app._downloads.get(app_mod.SPEECH_MODEL)
     deferred.run_all()
 
     assert fetched == [("second", handle)]
@@ -524,7 +528,7 @@ def test_a_superseded_load_that_fails_is_not_reported(app, deferred, monkeypatch
     assert app.bridge.stt_failed.emitted == []
     assert app._stt.model == "second"
     assert [o for o, _detail in app.bridge.speech_load_done.emitted] \
-        == [app_mod.LOADED]
+        == [app_mod.LoadOutcome.LOADED]
 
 
 def test_a_model_loaded_from_disk_clears_an_earlier_failure(app, monkeypatch):
@@ -532,7 +536,7 @@ def test_a_model_loaded_from_disk_clears_an_earlier_failure(app, monkeypatch):
     model followed by one already on disk left the fault standing."""
     monkeypatch.setattr(app_mod, "make_engine",
                         lambda _e, model, _d, **_kw: built_for(model))
-    assert app._load_stt() == app_mod.LOADED
+    assert app._load_stt() == app_mod.LoadOutcome.LOADED
     assert app.bridge.stt_loaded.emitted == [()]
 
 
@@ -560,8 +564,8 @@ def test_a_cancel_the_user_actually_asked_for_is_still_reported(app, deferred,
     deferred.run_all()
 
     assert [o for o, _detail in app.bridge.speech_load_done.emitted] \
-        == [app_mod.CANCELLED]
-    assert app._downloads == {}
+        == [app_mod.LoadOutcome.CANCELLED]
+    assert len(app._downloads) == 0
 
 
 def test_a_hidden_surface_is_told_nothing(app):
@@ -571,7 +575,7 @@ def test_a_hidden_surface_is_told_nothing(app):
     app.wizard.isVisible = lambda: False
 
     app._on_download_progress(app_mod.SPEECH_MODEL, Progress(2, 4))
-    app._on_speech_load_done(app_mod.LOADED, "")
+    app._on_speech_load_done(app_mod.LoadOutcome.LOADED, "")
 
     assert app.wizard.readings == []
     assert app.wizard.finished == []
@@ -610,3 +614,43 @@ def test_the_permission_fault_follows_the_grant_with_no_window_open(
     plat.focused_app.granted = True
     app._poll_permission()
     assert ledger.concerns() == []
+
+
+def test_an_unknown_absent_cleanup_model_raises_the_named_error_here(app, tmp_path):
+    """Not Cleaner.load's bare "cleanup model not found": the message has to
+    tell the user what to do about a file Cadent has no way to fetch."""
+    app.config.llm_model_path = str(tmp_path / "my-own-model.gguf")
+
+    with pytest.raises(FileNotFoundError, match="my-own-model.gguf.*isn't a model"):
+        app._ensure_llm_model()
+
+
+def test_a_cancelled_load_whose_download_was_replaced_is_not_reported(app, monkeypatch):
+    app.wizard = FakeWizard()
+    reported = []
+    app.bridge.speech_load_done = Sig()
+    app.bridge.speech_load_done.emit = lambda *a: reported.append(a)
+    download = app._downloads.register(app_mod.SPEECH_MODEL)
+
+    def replaced_after_the_outcome(_download):
+        download.cancel()
+        app._downloads.register(app_mod.SPEECH_MODEL)
+        return app_mod.LoadOutcome.CANCELLED
+
+    monkeypatch.setattr(app, "_load_stt", replaced_after_the_outcome)
+    app._load_stt_and_report(download)
+
+    assert reported == []
+
+
+def test_a_cancelled_load_whose_download_is_still_current_is_reported(app, monkeypatch):
+    reported = []
+    app.bridge.speech_load_done = Sig()
+    app.bridge.speech_load_done.emit = lambda *a: reported.append(a)
+    download = app._downloads.register(app_mod.SPEECH_MODEL)
+    monkeypatch.setattr(app, "_load_stt",
+                        lambda _d: app_mod.LoadOutcome.CANCELLED)
+
+    app._load_stt_and_report(download)
+
+    assert reported == [(app_mod.LoadOutcome.CANCELLED, "see the tray notification")]

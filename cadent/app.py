@@ -13,7 +13,8 @@ import logging
 import sys
 import threading
 from collections.abc import Callable
-from contextlib import contextmanager
+from dataclasses import dataclass, replace
+from enum import Enum
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QTimer, Signal
@@ -24,8 +25,9 @@ from . import config as cfg
 from . import platform as platform_pkg
 from . import settings as settings_logic
 from .audio import LevelMonitor, Recorder
-from .cleanup import Cleaner, CleanerLifecycle, LoadRequest, hf_repo_for
+from .cleanup import Cleaner, CleanerLifecycle, LoadRequest, PrepareSuperseded, hf_repo_for
 from .config_store import ConfigStore
+from .download_registry import DownloadRegistry
 from .history import History
 from .history_ui import HistoryWindow
 from .hotkey import PushToTalk, runnable_combo
@@ -41,7 +43,32 @@ log = logging.getLogger(__name__)
 
 SPEECH_MODEL, CLEANUP_MODEL = "speech model", "cleanup model"
 
-LOADED, FAILED, CANCELLED = "loaded", "failed", "cancelled"
+
+
+class LoadOutcome(Enum):
+    LOADED = "loaded"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+    SUPERSEDED = "superseded"
+
+
+@dataclass(frozen=True)
+class SttRequest:
+    engine: str
+    model: str
+    device: str
+
+    def on_cpu(self) -> SttRequest:
+        return replace(self, device="cpu")
+
+    def build(self, **options):
+        return make_engine(self.engine, self.model, self.device, **options)
+
+
+@dataclass(frozen=True)
+class ServedStt:
+    engine: object
+    request: SttRequest
 
 
 class _Bridge(QObject):
@@ -59,8 +86,9 @@ class _Bridge(QObject):
     llm_failed = Signal(str)
     gpu_offer = Signal()
     gpu_driver_update = Signal()
-    gpu_installed = Signal(str)
-    speech_load_done = Signal(str, str)
+    gpu_installed = Signal(object)
+    toast = Signal(str, str, object, int, object)
+    speech_load_done = Signal(object, str)
     download_started = Signal(str)
     download_progress = Signal(str, object)
     download_finished = Signal(str)
@@ -81,8 +109,7 @@ class CadentApp:
         self.injector = Injector(self.config.app_overrides, self.config.injection_method,
                                  platform=self.platform)
 
-        self._stt = None
-        self._stt_serves: tuple[str, str, str] | None = None
+        self._served: ServedStt | None = None
         self._stt_lock = threading.Lock()
         self._recording = False
         self._max_timer: threading.Timer | None = None
@@ -125,9 +152,13 @@ class CadentApp:
         self._toast_lock = threading.Lock()
         self._permission_granted: bool | None = None
         self._dropped_hotwords: list[str] = []
-        self._downloads: dict[str, downloads.Download] = {}
 
         self.bridge = _Bridge()
+        self._downloads = DownloadRegistry(
+            self.bridge.download_progress.emit,
+            self.bridge.download_started.emit,
+            self.bridge.download_finished.emit)
+        self.bridge.toast.connect(self._show_toast)
         if self.overlay is not None:
             self.bridge.started.connect(self.overlay.show_recording)
             self.bridge.processing.connect(self.overlay.show_transcribing)
@@ -177,24 +208,28 @@ class CadentApp:
     def _llm_wanted(self) -> bool:
         return self.config.cleanup_mode and not self.config.paused
 
+    @property
+    def _stt(self):
+        return self._served.engine if self._served is not None else None
+
     def _get_stt(self):
         return self._stt
 
-    def _load_stt(self, download: downloads.Download | None = None) -> str:
+    def _load_stt(self, download: downloads.Download | None = None) -> LoadOutcome:
         with self._stt_lock:
             request = self._stt_request()
-            if self._stt is not None and self._stt_serves == request:
-                return LOADED
-            self._stt = None
+            if self._served is not None and self._served.request == request:
+                return LoadOutcome.LOADED
+            self._served = None
             try:
-                engine = make_engine(*request, local_files_only=True)
+                engine = request.build(local_files_only=True)
             except Exception:
                 outcome = self._download_and_load(request, download)
-                if outcome != LOADED:
+                if outcome is not LoadOutcome.LOADED:
                     return outcome
             else:
                 if not self._adopt_stt(engine, request):
-                    return CANCELLED
+                    return LoadOutcome.SUPERSEDED
         self.bridge.stt_loaded.emit()
         detected = hardware.detect_safely()
         if gpu_pack.should_offer(self.config.stt_device,
@@ -209,95 +244,71 @@ class CadentApp:
                   self.config.stt_engine, detected.nvidia_driver,
                   detected.cuda_driver)):
             self.bridge.gpu_driver_update.emit()
-        return LOADED
+        return LoadOutcome.LOADED
 
-    def _stt_request(self) -> tuple[str, str, str]:
-        return self.config.stt_engine, self.config.stt_model, self.config.stt_device
+    def _stt_request(self) -> SttRequest:
+        return SttRequest(self.config.stt_engine, self.config.stt_model,
+                          self.config.stt_device)
 
-    def _adopt_stt(self, engine, request: tuple[str, str, str]) -> bool:
+    def _adopt_stt(self, engine, request: SttRequest) -> bool:
         if self._stt_request() != request:
             log.info("speech model %r was superseded mid-load; dropping it",
-                     request[1])
+                     request.model)
             return False
-        self._stt, self._stt_serves = engine, request
+        self._served = ServedStt(engine, request)
         return True
 
-    def _download_and_load(self, request: tuple[str, str, str],
-                           download: downloads.Download | None = None) -> str:
+    def _detach_stt_and_reload(self, target: Callable[..., object], *args) -> None:
+        self._served = None
+        threading.Thread(target=target, args=args, daemon=True).start()
+
+    def _download_and_load(self, request: SttRequest,
+                           download: downloads.Download | None = None) -> LoadOutcome:
         claimed = download is None
         if claimed:
-            download = self._claim(SPEECH_MODEL)
+            download = self._downloads.claim(SPEECH_MODEL)
             if download is None:
                 log.info("speech request already registered; leaving the load to it")
-                return CANCELLED
+                return LoadOutcome.SUPERSEDED
         try:
             return self._fetch_and_load(request, download)
         finally:
             if claimed:
-                self._release(SPEECH_MODEL, download)
+                self._downloads.release_if_current(SPEECH_MODEL, download)
 
-    def _fetch_and_load(self, request: tuple[str, str, str],
-                        download: downloads.Download) -> str:
-        model = request[1]
+    def _fetch_and_load(self, request: SttRequest,
+                        download: downloads.Download) -> LoadOutcome:
+        model = request.model
         self._toast(
             "Cadent — one-time model download",
             f"Downloading speech model '{model}' from Hugging Face. "
             "This is the only network activity Cadent performs. "
             "Dictation is disabled until it finishes.",
             QSystemTrayIcon.MessageIcon.Information, 10_000)
-        with self._watching(SPEECH_MODEL, download) as download:
+        with self._downloads.watching(SPEECH_MODEL, download) as download:
             try:
                 stt.prefetch(model, download)
             except downloads.Cancelled:
                 log.info("speech model download stopped by the user")
-                return CANCELLED
+                if download.superseded:
+                    return LoadOutcome.SUPERSEDED
+                return LoadOutcome.CANCELLED
             except Exception:
                 log.warning("could not prefetch %r; the engine will download it "
                             "without progress", model, exc_info=True)
             try:
-                engine = make_engine(*request)
+                engine = request.build()
             except Exception as exc:
                 if self._stt_request() != request:
                     log.info("superseded speech model %r failed to load", model)
-                    return CANCELLED
+                    return LoadOutcome.SUPERSEDED
                 self.bridge.stt_failed.emit(str(exc))
-                return FAILED
+                return LoadOutcome.FAILED
             if not self._adopt_stt(engine, request):
-                return CANCELLED
+                return LoadOutcome.SUPERSEDED
         self._toast("Cadent", "Speech model ready — dictate away.",
-                          QSystemTrayIcon.MessageIcon.Information, 4_000)
-        return LOADED
-
-    def _register(self, what: str) -> downloads.Download:
-        download = self._new_download(what)
-        self._downloads[what] = download
-        return download
-
-    def _claim(self, what: str) -> downloads.Download | None:
-        download = self._new_download(what)
-        return download if self._downloads.setdefault(what, download) is download else None
-
-    def _new_download(self, what: str) -> downloads.Download:
-        return downloads.Download(
-            lambda reading: self.bridge.download_progress.emit(what, reading))
-
-    def _release(self, what: str, download: downloads.Download) -> None:
-        if self._downloads.get(what) is download:
-            del self._downloads[what]
-
-    @contextmanager
-    def _watching(self, what: str,
-                  download: downloads.Download | None = None):
-        own = download is None
-        if own:
-            download = self._register(what)
-        self.bridge.download_started.emit(what)
-        try:
-            yield download
-        finally:
-            if own:
-                self._release(what, download)
-            self.bridge.download_finished.emit(what)
+                    QSystemTrayIcon.MessageIcon.Information, 4_000)
+        return LoadOutcome.LOADED
 
     def _speech_surfaces(self) -> list:
         surfaces = []
@@ -327,17 +338,17 @@ class CadentApp:
 
     def _rebuild_stt_on_cpu(self) -> None:
         with self._stt_lock:
-            self._stt = None
-            engine_name, model, _device = request = self._stt_request()
+            self._served = None
+            request = self._stt_request()
             try:
-                engine = make_engine(engine_name, model, "cpu", local_files_only=True)
+                engine = request.on_cpu().build(local_files_only=True)
             except Exception as exc:
                 self.bridge.stt_failed.emit(str(exc))
                 return
             if not self._adopt_stt(engine, request):
                 return
         self._toast("Cadent", "Speech engine restarted on CPU — dictate away.",
-                              QSystemTrayIcon.MessageIcon.Information, 4_000)
+                    QSystemTrayIcon.MessageIcon.Information, 4_000)
 
     def _on_gpu_offer(self) -> None:
         self.tray.offer_gpu_pack(self._pack_size())
@@ -375,14 +386,14 @@ class CadentApp:
             log.exception("GPU support pack install failed")
             self.bridge.gpu_installed.emit(str(exc))
             return
-        self.bridge.gpu_installed.emit("")
+        self.bridge.gpu_installed.emit(None)
 
-    def _on_gpu_installed(self, detail: str) -> None:
-        if detail:
+    def _on_gpu_installed(self, error: str | None) -> None:
+        if error is not None:
             self.tray.set_gpu_download_enabled(True)
             self._toast(
                 "Cadent — GPU support pack failed",
-                f"Download failed: {detail[:160]} "
+                f"Download failed: {error[:160]} "
                 "Pick it from the tray menu to retry.",
                 QSystemTrayIcon.MessageIcon.Warning, 8_000)
             return
@@ -390,8 +401,7 @@ class CadentApp:
         self._toast(
             "Cadent", "GPU support pack ready — restarting the speech engine on GPU.",
             QSystemTrayIcon.MessageIcon.Information, 4_000)
-        self._stt = None
-        threading.Thread(target=self._load_stt, daemon=True).start()
+        self._detach_stt_and_reload(self._load_stt)
 
     def _make_ptt(self) -> PushToTalk:
         caps = self.platform.capabilities
@@ -426,8 +436,13 @@ class CadentApp:
             "This is the only network activity Cadent performs. "
             "Dictation stays raw until it finishes.",
             QSystemTrayIcon.MessageIcon.Information, 10_000)
-        with self._watching(CLEANUP_MODEL) as download:
-            downloads.fetch(repo, [path.name], download, local_dir=path.parent)
+        with self._downloads.watching(CLEANUP_MODEL) as download:
+            try:
+                downloads.fetch(repo, [path.name], download, local_dir=path.parent)
+            except downloads.Cancelled:
+                if download.superseded:
+                    raise PrepareSuperseded from None
+                raise
 
     def _apply_cleanup(self, on: bool) -> None:
         self.store.set("cleanup_mode", on)
@@ -567,14 +582,13 @@ class CadentApp:
                 QSystemTrayIcon.MessageIcon.Warning, 6_000)
             return
         if report.stt_crashed:
-            self._stt = None
             self.tray.set_fault("engine-on-cpu")
             self._show_failure("Dictation failed")
             self._toast(
                 "Cadent — speech engine crashed",
                 "Nothing was transcribed. Restarting the speech engine on CPU…",
                 QSystemTrayIcon.MessageIcon.Warning, 8_000)
-            threading.Thread(target=self._rebuild_stt_on_cpu, daemon=True).start()
+            self._detach_stt_and_reload(self._rebuild_stt_on_cpu)
             return
         if not report.text:
             self._show_failure("Dictation failed")
@@ -612,6 +626,11 @@ class CadentApp:
 
     def _toast(self, title: str, body: str, icon: QSystemTrayIcon.MessageIcon,
                ms: int, target: tuple[str, str] | None = None) -> None:
+        self.bridge.toast.emit(title, body, icon, ms, target)
+
+    def _show_toast(self, title: str, body: str,
+                    icon: QSystemTrayIcon.MessageIcon, ms: int,
+                    target: tuple[str, str] | None) -> None:
         with self._toast_lock:
             self._toast_target = target
             self.tray.message(title, body, icon, ms)
@@ -727,37 +746,33 @@ class CadentApp:
         if download is not None:
             download.cancel()
             return
-        self._on_speech_load_done(CANCELLED, "")
+        self._on_speech_load_done(LoadOutcome.CANCELLED, "")
 
     def _download_speech_model(self) -> None:
-        superseded = self._downloads.get(SPEECH_MODEL)
-        if superseded is not None:
-            superseded.cancel()
-        self._stt = None
-        download = self._register(SPEECH_MODEL)
-        threading.Thread(target=self._load_stt_and_report, args=(download,),
-                         daemon=True).start()
+        download = self._downloads.register(SPEECH_MODEL)
+        self._detach_stt_and_reload(self._load_stt_and_report, download)
 
     def _load_stt_and_report(self,
                              download: downloads.Download | None = None) -> None:
-        superseded = False
         try:
             outcome = self._load_stt(download)
         finally:
             if download is not None:
-                superseded = self._downloads.get(SPEECH_MODEL) is not download
-                self._release(SPEECH_MODEL, download)
-        if superseded and outcome == CANCELLED:
+                self._downloads.release_if_current(SPEECH_MODEL, download)
+        if outcome is LoadOutcome.SUPERSEDED:
             return
-        detail = "" if outcome == LOADED else "see the tray notification"
+        if (outcome is LoadOutcome.CANCELLED and download is not None
+                and download.superseded):
+            return
+        detail = "" if outcome is LoadOutcome.LOADED else "see the tray notification"
         self.bridge.speech_load_done.emit(outcome, detail)
 
-    def _on_speech_load_done(self, outcome: str, detail: str) -> None:
+    def _on_speech_load_done(self, outcome: LoadOutcome, detail: str) -> None:
         for surface in self._speech_surfaces():
-            if outcome == CANCELLED:
+            if outcome is LoadOutcome.CANCELLED:
                 surface.mark_download_cancelled()
             else:
-                surface.mark_download_finished(outcome == LOADED, detail)
+                surface.mark_download_finished(outcome is LoadOutcome.LOADED, detail)
 
     def _on_wizard_finished(self, completed: bool) -> None:
         self.tray.set_fault("setup-unfinished", not completed)

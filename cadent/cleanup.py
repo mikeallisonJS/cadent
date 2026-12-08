@@ -281,6 +281,14 @@ def _default_spawn(fn: Callable[[], None]) -> None:
     threading.Thread(target=fn, daemon=True).start()
 
 
+class PrepareSuperseded(Exception):
+    """Raised by a prepare step whose work a newer request has replaced.
+
+    The reconcile run that raises it leaves quietly; the run the newer request
+    started carries on, so the wanted flag and the error callback stay untouched.
+    """
+
+
 class CleanerLifecycle:
     """Reconciles LLM residency with the wanted mode, off the caller's thread.
 
@@ -329,6 +337,8 @@ class CleanerLifecycle:
                     self.cleaner.load()
                 if self._on_ready is not None:
                     self._on_ready()
+            except PrepareSuperseded:
+                return
             except Exception as exc:
                 self._wanted = False
                 if self._on_error is not None:
