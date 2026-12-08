@@ -4,7 +4,9 @@ Charter safety contract: cleanup must never block or break dictation — while
 the LLM is not loaded, clean() silently returns the raw transcript.
 """
 
+import logging
 import sys
+import weakref
 
 import pytest
 
@@ -16,6 +18,8 @@ from cadent.cleanup import (
     WARMUP_MAX_TOKENS,
     Cleaner,
     CleanerLifecycle,
+    GenerationSlot,
+    LoadRequest,
     hf_repo_for,
 )
 
@@ -72,7 +76,7 @@ def test_load_offloads_every_layer_to_the_gpu_by_default(fake_llama, model_file)
     c = Cleaner(str(model_file))
     c.load()
     assert offloads(fake_llama) == [-1]
-    assert c.runtime == "gpu"
+    assert c.landed_on == "gpu"
 
 
 def test_no_rung_is_named_after_the_accelerator_api():
@@ -80,7 +84,7 @@ def test_no_rung_is_named_after_the_accelerator_api():
     and the ladder cannot tell the two apart, which is why there is no
     configurable GPU value either. So a rung names *which processor ran the
     model*, never which API the wheel was compiled against: a rung called
-    "vulkan" would have `Cleaner.runtime` reporting Vulkan on a Mac where
+    "vulkan" would have `Cleaner.landed_on` reporting Vulkan on a Mac where
     Metal did the work — the label lie the honest-`landed_on` rule (#137,
     landed in #146 for speech) exists to prevent.
 
@@ -106,7 +110,7 @@ def test_a_machine_with_no_gpu_device_is_not_called_a_gpu_machine(
     c = Cleaner(str(model_file))
     c.load()
     assert offloads(fake_llama) == [0]
-    assert c.runtime == "cpu"
+    assert c.landed_on == "cpu"
 
 
 def test_cpu_runtime_never_even_asks_about_the_gpu(fake_llama, model_file):
@@ -117,7 +121,7 @@ def test_cpu_runtime_never_even_asks_about_the_gpu(fake_llama, model_file):
     c.load()
     assert fake_llama.offload_queries == 0
     assert offloads(fake_llama) == [0]
-    assert c.runtime == "cpu"
+    assert c.landed_on == "cpu"
 
 
 def test_a_gpu_that_cannot_load_falls_back_to_the_processor(fake_llama, model_file):
@@ -126,7 +130,7 @@ def test_a_gpu_that_cannot_load_falls_back_to_the_processor(fake_llama, model_fi
     c = Cleaner(str(model_file))
     c.load()
     assert offloads(fake_llama) == [-1, 0]
-    assert c.runtime == "cpu"
+    assert c.landed_on == "cpu"
     assert c.ready
 
 
@@ -140,7 +144,7 @@ def test_a_gpu_that_loads_but_cannot_compute_falls_back_too(fake_llama, model_fi
     c = Cleaner(str(model_file))
     c.load()
     assert offloads(fake_llama) == [-1, 0]
-    assert c.runtime == "cpu"
+    assert c.landed_on == "cpu"
 
 
 def test_load_warms_the_model_up_before_the_first_dictation(fake_llama, model_file):
@@ -162,7 +166,7 @@ def test_the_cpu_rung_is_warmed_too(fake_llama, model_file):
     fake_llama.gpu_offload_supported = False
     c = Cleaner(str(model_file))
     c.load()
-    assert c.runtime == "cpu"
+    assert c.landed_on == "cpu"
     assert len(fake_llama.instances[-1].calls) == 1
 
 
@@ -187,14 +191,14 @@ def test_load_raises_when_no_rung_works(fake_llama, model_file):
     with pytest.raises(RuntimeError):
         c.load()
     assert not c.ready
-    assert c.runtime is None
+    assert c.landed_on is None
 
 
 def test_unload_forgets_where_it_landed(fake_llama, model_file):
     c = Cleaner(str(model_file))
     c.load()
     c.unload()
-    assert c.runtime is None
+    assert c.landed_on is None
 
 
 def test_hf_repo_known_and_unknown():
@@ -394,7 +398,7 @@ def test_lifecycle_a_model_picked_mid_load_replaces_the_one_loading(
     class RepickedMidLoad(fake_llama):
         def __init__(self, model_path, **kwargs):
             super().__init__(model_path, **kwargs)
-            cleaner.model_path = str(second)
+            cleaner.request = LoadRequest(str(second))
 
     monkeypatch.setattr(sys.modules["llama_cpp"], "Llama", RepickedMidLoad)
     life.set_wanted(True)
@@ -409,7 +413,7 @@ def test_lifecycle_a_model_picked_mid_load_replaces_the_one_loading(
 def test_a_model_the_config_moved_off_is_not_used_for_cleanup(fake_llama, model_file):
     c = Cleaner(str(model_file))
     c.load()
-    c.model_path = "elsewhere.gguf"
+    c.request = LoadRequest("elsewhere.gguf")
     assert c.clean("um so the thing") == "um so the thing"
     assert not c.ready
 
@@ -420,7 +424,7 @@ def test_lifecycle_turning_cleanup_off_unloads_a_superseded_model(fake_llama, mo
     c = Cleaner(str(model_file))
     life = CleanerLifecycle(c, spawn=sync_spawn)
     life.set_wanted(True)
-    c.model_path = "elsewhere.gguf"
+    c.request = LoadRequest("elsewhere.gguf")
     life.set_wanted(False)
     assert not c.resident
 
@@ -455,3 +459,58 @@ def test_lifecycle_reports_ready_after_load(fake_llama, model_file):
     life.set_wanted(False)
     life.set_wanted(True)
     assert events == ["ready", "ready"]
+
+
+@pytest.fixture
+def tracked_llamas(monkeypatch):
+    """Llama stand-ins the test does not hold on to, so only the code under
+    test keeps them alive. Each construction records which earlier ones are
+    already gone."""
+    made = []
+    gone_when_built = []
+    logging.disable(logging.CRITICAL)
+
+    class Tracked:
+        def __init__(self, **kwargs):
+            gone_when_built.append([ref() is None for ref in made])
+            made.append(weakref.ref(self))
+            self.gpu = kwargs["n_gpu_layers"] != 0
+
+        def create_chat_completion(self, **kwargs):
+            if self.gpu:
+                raise RuntimeError("shader compile failed")
+            return {"choices": [{"message": {"content": "ok"}}]}
+
+    monkeypatch.setitem(sys.modules, "llama_cpp", type(sys)("llama_cpp"))
+    sys.modules["llama_cpp"].Llama = Tracked
+    sys.modules["llama_cpp"].llama_supports_gpu_offload = lambda: True
+    yield gone_when_built
+    logging.disable(logging.NOTSET)
+
+
+def test_a_failed_rungs_model_is_freed_before_the_next_rung_loads(
+        tracked_llamas, model_file):
+    c = Cleaner(str(model_file))
+    c.load()
+    assert c.landed_on == "cpu"
+    assert tracked_llamas == [[], [True]]
+
+
+def test_generation_slot_is_claimed_once_until_vacated():
+    slot = GenerationSlot()
+    assert slot.claim()
+    assert slot.occupied
+    assert not slot.claim()
+    slot.vacate()
+    assert not slot.occupied
+    assert slot.claim()
+
+
+def test_lifecycle_callbacks_run_outside_the_lock(fake_llama, model_file):
+    seen = []
+    c = Cleaner(str(model_file))
+    life = CleanerLifecycle(c, spawn=sync_spawn,
+                            prepare=lambda: seen.append(life._lock.locked()),
+                            on_ready=lambda: seen.append(life._lock.locked()))
+    life.set_wanted(True)
+    assert seen == [False, False]
