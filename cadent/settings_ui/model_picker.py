@@ -91,7 +91,7 @@ class TwoLineDelegate(QStyledItemDelegate):
         font.setPointSizeF(float(self._t["fs_desc"]))
         return font
 
-    def sizeHint(self, option: QStyleOptionViewItem, index) -> QSize:  # noqa: N802
+    def sizeHint(self, option: QStyleOptionViewItem, index) -> QSize:
         title_h = option.fontMetrics.height()
         subtitle_h = QFontMetrics(self._subtitle_font(option.font)).height()
         width = super().sizeHint(option, index).width()

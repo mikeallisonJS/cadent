@@ -12,19 +12,19 @@ import pytest
 
 pytest.importorskip("jeepney")
 
-from jeepney import MessageType, new_signal  # noqa: E402
-from jeepney.io.common import FilterHandle, MessageFilters  # noqa: E402
+from jeepney import MessageType, new_signal
+from jeepney.io.common import FilterHandle, MessageFilters
 
-from cadent import chord, config  # noqa: E402
-from cadent.platform.keycodes import LINUX_KEYCODES  # noqa: E402
-from cadent.platform.linux import (  # noqa: E402
+from cadent import chord, config
+from cadent.platform.keycodes import LINUX_KEYCODES
+from cadent.platform.linux import (
     capabilities_for,
     create,
     detect_session,
     tier_summary,
 )
-from cadent.platform.linux import portal as portal_mod  # noqa: E402
-from cadent.platform.linux.portal import Portal, PortalError  # noqa: E402
+from cadent.platform.linux import portal as portal_mod
+from cadent.platform.linux.portal import Portal, PortalError
 
 X11_KDE = {"XDG_SESSION_TYPE": "x11", "XDG_CURRENT_DESKTOP": "KDE"}
 WAYLAND_KDE = {"XDG_SESSION_TYPE": "wayland", "XDG_CURRENT_DESKTOP": "KDE"}

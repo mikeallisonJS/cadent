@@ -11,11 +11,11 @@ import time
 import pytest
 
 pytest.importorskip("Xlib")
-import Xlib.error  # noqa: E402
+import Xlib.error
 
-from cadent.inject import _utf16_units  # noqa: E402
-from cadent.platform.linux import create, x11  # noqa: E402
-from cadent.platform.linux import desktop_files as df  # noqa: E402
+from cadent.inject import _utf16_units
+from cadent.platform.linux import create, x11
+from cadent.platform.linux import desktop_files as df
 
 
 def desktop(tmp_path, rel, **fields):

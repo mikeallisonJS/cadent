@@ -42,7 +42,7 @@ class FocusVisibleFilter(QObject):
     used in a selector does nothing until the widget is unpolished/polished.
     """
 
-    def eventFilter(self, obj: QObject, event: QEvent) -> bool:  # noqa: N802
+    def eventFilter(self, obj: QObject, event: QEvent) -> bool:
         kind = event.type()
         if kind == QEvent.Type.FocusIn and isinstance(obj, QWidget):
             self._mark(obj, event.reason() in _KEYBOARD_REASONS)

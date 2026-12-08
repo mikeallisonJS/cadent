@@ -140,7 +140,10 @@ showcontent = true
 line-length = 100
 
 [tool.ruff.lint]
-select = ["E4", "E7", "E9", "F", "I", "UP", "B", "SIM"]
+select = ["E4", "E7", "E9", "F", "I", "UP", "B", "SIM", "RUF100"]
 ignore = [
     "SIM105",  # contextlib.suppress: broad excepts here are deliberate (never lose a transcript)
 ]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/test_{linux,win32,darwin}_*.py" = ["E402"]  # platform-only: imports follow the module-level skip

@@ -116,10 +116,10 @@ class NavRail(QListWidget):
             return 0
         return self.verticalScrollBar().sizeHint().width()
 
-    def sizeHint(self) -> QSize:  # noqa: N802
+    def sizeHint(self) -> QSize:
         return QSize(self._content_width(), super().sizeHint().height())
 
-    def minimumSizeHint(self) -> QSize:  # noqa: N802
+    def minimumSizeHint(self) -> QSize:
         return QSize(self._content_width(), super().minimumSizeHint().height())
 
 
@@ -344,18 +344,18 @@ class SettingsWindow(QDialog):
         self.store.back_up_and_start_fresh()
         self.refresh_notices()
 
-    def showEvent(self, event) -> None:  # noqa: N802
+    def showEvent(self, event) -> None:
         super().showEvent(event)
         self.refresh_tray()
         self._tray_timer.start()
         self._sync_microphone()
 
-    def hideEvent(self, event) -> None:  # noqa: N802
+    def hideEvent(self, event) -> None:
         self.general.stop_monitoring()
         self._tray_timer.stop()
         super().hideEvent(event)
 
-    def closeEvent(self, event) -> None:  # noqa: N802
+    def closeEvent(self, event) -> None:
         self.general.stop_monitoring()
         self.store.flush()
         super().closeEvent(event)

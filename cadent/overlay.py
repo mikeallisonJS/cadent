@@ -117,7 +117,7 @@ class _Glyph(QWidget):
             self.kind = kind
             self.update()
 
-    def paintEvent(self, _event) -> None:  # noqa: N802
+    def paintEvent(self, _event) -> None:
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         unit = self.width() / _GRID
@@ -253,7 +253,7 @@ class Meter(QWidget):
         held_ms = (time.monotonic() - self._silent_since) * 1000
         return held_ms >= float(self._t["meter_silence_ms"])
 
-    def paintEvent(self, _event) -> None:  # noqa: N802
+    def paintEvent(self, _event) -> None:
         t = self._t
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -282,7 +282,7 @@ class _PillFrame(QFrame):
         super().__init__(parent)
         self.alpha = alpha
 
-    def paintEvent(self, event) -> None:  # noqa: N802
+    def paintEvent(self, event) -> None:
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         colour = self.palette().window().color()

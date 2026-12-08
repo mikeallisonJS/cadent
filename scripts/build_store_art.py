@@ -39,7 +39,7 @@ from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImage, QPainter
 from PySide6.QtWidgets import QApplication
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from build_icons import app_icon, png_bytes  # noqa: E402
+from build_icons import app_icon, png_bytes
 
 OUT = Path(__file__).resolve().parent.parent / "packaging" / "store"
 

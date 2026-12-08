@@ -7,11 +7,11 @@ import pytest
 
 pytest.importorskip("jeepney")
 
-from jeepney import new_signal  # noqa: E402
+from jeepney import new_signal
 
-from cadent.platform.linux import desktop as D  # noqa: E402
-from cadent.platform.linux.instance import LinuxSingleInstance  # noqa: E402
-from cadent.platform.linux.portal import PortalError  # noqa: E402
+from cadent.platform.linux import desktop as D
+from cadent.platform.linux.instance import LinuxSingleInstance
+from cadent.platform.linux.portal import PortalError
 
 
 def body(**namespaces):
