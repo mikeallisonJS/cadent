@@ -20,6 +20,7 @@ from cadent.cleanup import (
     CleanerLifecycle,
     GenerationSlot,
     LoadRequest,
+    PrepareSuperseded,
     hf_repo_for,
 )
 
@@ -382,6 +383,23 @@ def test_lifecycle_toggle_off_during_load_ends_unloaded(fake_llama, model_file):
                             prepare=lambda: life.set_wanted(False))
     life.set_wanted(True)
     assert not life.cleaner.ready
+
+
+def test_lifecycle_a_superseded_prepare_leaves_the_successor_wanted(
+        fake_llama, model_file):
+    """The prepare of an earlier pick stops because a later pick replaced it.
+    That run leaves quietly: it does not clear the wanted flag or report an
+    error on behalf of the run still working for the later pick."""
+    errors = []
+
+    def replaced():
+        raise PrepareSuperseded
+
+    life = CleanerLifecycle(Cleaner(str(model_file)), spawn=sync_spawn,
+                            prepare=replaced, on_error=errors.append)
+    life.set_wanted(True)
+    assert life._wanted
+    assert errors == []
 
 
 def test_lifecycle_a_model_picked_mid_load_replaces_the_one_loading(

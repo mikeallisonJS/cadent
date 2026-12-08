@@ -25,7 +25,7 @@ from . import config as cfg
 from . import platform as platform_pkg
 from . import settings as settings_logic
 from .audio import LevelMonitor, Recorder
-from .cleanup import Cleaner, CleanerLifecycle, LoadRequest, hf_repo_for
+from .cleanup import Cleaner, CleanerLifecycle, LoadRequest, PrepareSuperseded, hf_repo_for
 from .config_store import ConfigStore
 from .download_registry import DownloadRegistry
 from .history import History
@@ -437,7 +437,12 @@ class CadentApp:
             "Dictation stays raw until it finishes.",
             QSystemTrayIcon.MessageIcon.Information, 10_000)
         with self._downloads.watching(CLEANUP_MODEL) as download:
-            downloads.fetch(repo, [path.name], download, local_dir=path.parent)
+            try:
+                downloads.fetch(repo, [path.name], download, local_dir=path.parent)
+            except downloads.Cancelled:
+                if download.superseded:
+                    raise PrepareSuperseded from None
+                raise
 
     def _apply_cleanup(self, on: bool) -> None:
         self.store.set("cleanup_mode", on)
@@ -755,6 +760,9 @@ class CadentApp:
             if download is not None:
                 self._downloads.release_if_current(SPEECH_MODEL, download)
         if outcome is LoadOutcome.SUPERSEDED:
+            return
+        if (outcome is LoadOutcome.CANCELLED and download is not None
+                and download.superseded):
             return
         detail = "" if outcome is LoadOutcome.LOADED else "see the tray notification"
         self.bridge.speech_load_done.emit(outcome, detail)

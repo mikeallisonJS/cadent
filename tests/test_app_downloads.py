@@ -623,3 +623,34 @@ def test_an_unknown_absent_cleanup_model_raises_the_named_error_here(app, tmp_pa
 
     with pytest.raises(FileNotFoundError, match="my-own-model.gguf.*isn't a model"):
         app._ensure_llm_model()
+
+
+def test_a_cancelled_load_whose_download_was_replaced_is_not_reported(app, monkeypatch):
+    app.wizard = FakeWizard()
+    reported = []
+    app.bridge.speech_load_done = Sig()
+    app.bridge.speech_load_done.emit = lambda *a: reported.append(a)
+    download = app._downloads.register(app_mod.SPEECH_MODEL)
+
+    def replaced_after_the_outcome(_download):
+        download.cancel()
+        app._downloads.register(app_mod.SPEECH_MODEL)
+        return app_mod.LoadOutcome.CANCELLED
+
+    monkeypatch.setattr(app, "_load_stt", replaced_after_the_outcome)
+    app._load_stt_and_report(download)
+
+    assert reported == []
+
+
+def test_a_cancelled_load_whose_download_is_still_current_is_reported(app, monkeypatch):
+    reported = []
+    app.bridge.speech_load_done = Sig()
+    app.bridge.speech_load_done.emit = lambda *a: reported.append(a)
+    download = app._downloads.register(app_mod.SPEECH_MODEL)
+    monkeypatch.setattr(app, "_load_stt",
+                        lambda _d: app_mod.LoadOutcome.CANCELLED)
+
+    app._load_stt_and_report(download)
+
+    assert reported == [(app_mod.LoadOutcome.CANCELLED, "see the tray notification")]
