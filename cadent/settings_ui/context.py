@@ -11,7 +11,6 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .. import config as cfg
 from ..config_store import ConfigStore
 from ..theme.tokens import tokens
 
@@ -23,12 +22,12 @@ def _noop(*_args) -> None:
 @dataclass
 class PaneContext:
     store: ConfigStore
+    vocab_path: Path
+    snippets_path: Path
+    config_path: Path
     tokens: dict = field(default_factory=lambda: tokens("dark"))
     devices: list[str] = field(default_factory=list)
     history: object | None = None
-    vocab_path: Path = field(default_factory=lambda: cfg.VOCAB_PATH)
-    snippets_path: Path = field(default_factory=lambda: cfg.SNIPPETS_PATH)
-    config_path: Path = field(default_factory=lambda: cfg.CONFIG_PATH)
     applied: Callable[[str], None] = _noop
     request_theme: Callable[[str], None] = _noop
     request_move_overlay: Callable[[], None] = _noop
@@ -46,3 +45,11 @@ class PaneContext:
         """Write one field and tell the app which engine it touched."""
         self.store.set(field_name, value, coalesce=coalesce)
         self.applied(field_name)
+
+    def set_many(self, values: dict[str, object], *, announce: str) -> None:
+        """Write several fields in one save and tell the app about `announce`
+        alone, so a change that spans fields restarts its engine once."""
+        if announce not in values:
+            raise KeyError(f"{announce} is not among the fields being written")
+        self.store.set_many(values)
+        self.applied(announce)

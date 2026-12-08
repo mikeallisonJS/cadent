@@ -22,7 +22,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import QSignalBlocker, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -70,7 +70,6 @@ class SpeechPane(QWidget):
         self._failed = False
         self._progress = Progress(0, 0)
         self._outcome = ""
-        self._repopulating = False
         t = ctx.tokens
         layout = QVBoxLayout(self)
         layout.setContentsMargins(int(t["sp_6"]), int(t["sp_5"]),
@@ -161,39 +160,35 @@ class SpeechPane(QWidget):
         layout.addStretch()
 
     def _fill_speech_models(self) -> None:
-        self._repopulating = True
-        try:
-            configured = self.ctx.config.stt_model
+        configured = self.ctx.config.stt_model
+        with QSignalBlocker(self.stt):
             fill_speech_models(self.stt, configured=configured,
                                carve_out_engine=self.ctx.config.stt_engine)
             self.stt.setCurrentIndex(max(self.stt.findData(configured), 0))
-        finally:
-            self._repopulating = False
 
     def _fill_runtimes(self, engine: str, runtime: str) -> None:
-        self._repopulating = True
-        try:
+        with QSignalBlocker(self.runtime):
             self.runtime.clear()
             for name in settings.runtime_choices(engine):
                 self.runtime.addItem(settings.runtime_label(name), name)
             self.runtime.setCurrentIndex(max(self.runtime.findData(runtime), 0))
-        finally:
-            self._repopulating = False
 
     def _commit_model(self) -> None:
         model = self.stt.currentData()
-        if self._repopulating or not model or model == self.ctx.config.stt_model:
+        if not model or model == self.ctx.config.stt_model:
             return
         engine = settings.engine_for_model(model)
         if engine != self.ctx.config.stt_engine:
             runtime = (self.ctx.config.stt_device
                        if self.ctx.config.stt_device in settings.runtime_choices(engine)
                        else "auto")
-            self.ctx.store.set("stt_engine", engine)
-            self.ctx.store.set("stt_device", runtime)
+            self.ctx.set_many({"stt_engine": engine, "stt_device": runtime,
+                               "stt_model": model},
+                             announce="stt_model")
             self._fill_runtimes(engine, runtime)
             self._show_biasing_note(engine)
-        self.ctx.set("stt_model", model)
+        else:
+            self.ctx.set("stt_model", model)
         if not self._downloading:
             self._failed = False
             self._outcome = ""
@@ -201,7 +196,7 @@ class SpeechPane(QWidget):
 
     def _commit_runtime(self) -> None:
         runtime = self.runtime.currentData()
-        if not self._repopulating and runtime:
+        if runtime:
             self.ctx.set("stt_device", runtime)
 
     def _commit_llm_runtime(self) -> None:
