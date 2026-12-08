@@ -128,6 +128,7 @@ def app():
     instance._stt_serves = None
     instance._stt_lock = threading.Lock()
     instance._downloads = {}
+    instance._toast_lock = threading.Lock()
     instance.wizard = None
     instance.settings_window = None
     return instance
