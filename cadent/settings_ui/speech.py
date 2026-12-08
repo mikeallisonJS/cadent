@@ -285,13 +285,14 @@ class SpeechPane(QWidget):
         self.llm.clear()
         configured = self.ctx.config.llm_model_path
         hw = hardware.detect_safely()
-        recommended = models.recommended_cleanup(hw.ram_gb, hw.physical_cores,
+        ram_gb = hw.ram_gb or None
+        recommended = models.recommended_cleanup(ram_gb, hw.physical_cores,
                                                  hw.metal_gpu)
         for model in models.CLEANUP_MODELS:
             add_model_row(self.llm, model.id, model.title, model.subtitle,
                           badge=(models.RECOMMENDED
                                  if model.id == recommended else ""),
-                          warning=models.cleanup_warning(model, hw.ram_gb,
+                          warning=models.cleanup_warning(model, ram_gb,
                                                          hw.physical_cores,
                                                          hw.metal_gpu))
         if models.cleanup_model(configured) is None and configured:
