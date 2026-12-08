@@ -16,18 +16,23 @@ import logging
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Literal
 
 import numpy as np
 
 from . import snippets, vocabulary
+from .inject import InjectionOutcome
+from .stt import SttEngine
 
 log = logging.getLogger(__name__)
+
+Outcome = InjectionOutcome | Literal["empty", "not-ready"]
 
 
 @dataclass
 class DictationReport:
     text: str = ""
-    outcome: str = "empty"
+    outcome: Outcome = "empty"
     on_clipboard: bool = False
     detail: str = ""
     snippet_expanded: bool = False
@@ -39,7 +44,7 @@ class DictationReport:
 
 
 class Pipeline:
-    def __init__(self, stt_supplier: Callable[[], object | None],
+    def __init__(self, stt_supplier: Callable[[], SttEngine | None],
                  injector, history, sample_rate: int = 16_000,
                  history_enabled: bool = True,
                  snippets_path: Path | None = None,
@@ -76,20 +81,8 @@ class Pipeline:
                                    detail="speech model is still loading")
 
         notices: list[str] = []
-        terms: list[vocabulary.Term] = []
-        hotwords = None
-        dropped: list[str] = []
-        if self.vocab_path is not None:
-            terms, vocab_warning = vocabulary.load(self.vocab_path)
-            if vocab_warning:
-                log.warning(vocab_warning)
-                notices.append(vocab_warning)
-            if getattr(engine, "supports_hotwords", True):
-                count = getattr(engine, "count_tokens", None) or (lambda s: len(s) // 4 + 1)
-                hotwords, dropped = vocabulary.pack_hotwords(terms, count)
-                if dropped:
-                    log.warning("vocabulary over the hotwords budget; dropped: %s",
-                                ", ".join(dropped))
+        terms = self._load_vocabulary(notices)
+        hotwords, dropped = self._pack_hotwords(engine, terms)
 
         try:
             raw = engine.transcribe(audio, self.sample_rate, hotwords=hotwords)
@@ -99,40 +92,16 @@ class Pipeline:
         if not raw:
             return DictationReport()
 
-        duration = len(audio) / self.sample_rate
         app_name = self.injector.focused_app_name()
         cleanup = (self.cleanup_supplier()
                    if self.cleanup_supplier is not None else False)
 
-        row_id = None
-        if self.history_enabled:
-            row_id = self.history.add(raw, None, duration, app_name,
-                                      "flow" if cleanup else "raw")
-
-        text, expanded = raw, False
-        if self.snippets_path is not None:
-            table, warning = snippets.load(self.snippets_path)
-            if warning:
-                log.warning(warning)
-                notices.append(warning)
-            replacement = snippets.match(table, raw)
-            if replacement is not None:
-                text, expanded = replacement, True
-
-        if not expanded and terms:
-            text = vocabulary.correct(text, terms, self.vocab_threshold,
-                                      self.vocab_threshold_short)
-
-        if cleanup and not expanded and self.cleaner is not None:
-            try:
-                if self.on_cleanup_start is not None:
-                    self.on_cleanup_start()
-                text = self.cleaner.clean(text)
-            except Exception:
-                log.exception("cleanup crashed; inserting uncleaned text")
-
-        if text != raw and row_id is not None:
-            self.history.set_cleaned(row_id, text)
+        row_id = self._persist_raw(raw, len(audio) / self.sample_rate, app_name, cleanup)
+        text, expanded = self._expand_snippet(raw, notices)
+        if not expanded:
+            text = self._correct(text, terms)
+            text = self._clean_or_passthrough(text, cleanup)
+        self._record_cleaned(row_id, raw, text)
 
         try:
             result = self.injector.insert(text, app_name)
@@ -149,3 +118,62 @@ class Pipeline:
                                app_name=app_name,
                                typing_failed=result.typing_failed,
                                dropped_hotwords=dropped)
+
+    def _load_vocabulary(self, notices: list[str]) -> list[vocabulary.Term]:
+        if self.vocab_path is None:
+            return []
+        terms, warning = vocabulary.load(self.vocab_path)
+        if warning:
+            log.warning(warning)
+            notices.append(warning)
+        return terms
+
+    def _pack_hotwords(self, engine: SttEngine,
+                       terms: list[vocabulary.Term]) -> tuple[str | None, list[str]]:
+        if self.vocab_path is None or not engine.supports_hotwords:
+            return None, []
+        hotwords, dropped = vocabulary.pack_hotwords(terms, engine.count_tokens)
+        if dropped:
+            log.warning("vocabulary over the hotwords budget; dropped: %s",
+                        ", ".join(dropped))
+        return hotwords, dropped
+
+    def _persist_raw(self, raw: str, duration: float, app_name: str,
+                     cleanup: bool) -> int | None:
+        if not self.history_enabled:
+            return None
+        return self.history.add(raw, None, duration, app_name,
+                                "flow" if cleanup else "raw")
+
+    def _expand_snippet(self, raw: str, notices: list[str]) -> tuple[str, bool]:
+        if self.snippets_path is None:
+            return raw, False
+        table, warning = snippets.load(self.snippets_path)
+        if warning:
+            log.warning(warning)
+            notices.append(warning)
+        replacement = snippets.match(table, raw)
+        if replacement is None:
+            return raw, False
+        return replacement, True
+
+    def _correct(self, text: str, terms: list[vocabulary.Term]) -> str:
+        if not terms:
+            return text
+        return vocabulary.correct(text, terms, self.vocab_threshold,
+                                  self.vocab_threshold_short)
+
+    def _clean_or_passthrough(self, text: str, cleanup: bool) -> str:
+        if not cleanup or self.cleaner is None:
+            return text
+        try:
+            if self.on_cleanup_start is not None:
+                self.on_cleanup_start()
+            return self.cleaner.clean(text)
+        except Exception:
+            log.exception("cleanup crashed; inserting uncleaned text")
+            return text
+
+    def _record_cleaned(self, row_id: int | None, raw: str, text: str) -> None:
+        if text != raw and row_id is not None:
+            self.history.set_cleaned(row_id, text)

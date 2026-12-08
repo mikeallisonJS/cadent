@@ -20,7 +20,7 @@ from __future__ import annotations
 import logging
 import time
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal, NamedTuple
 
 from .config import INJECTION_STRATEGIES, AppOverride, canonical_strategy
 
@@ -29,10 +29,19 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
+UNKNOWN_APP = "unknown"
+
+InjectionOutcome = Literal["inserted", "fallback", "notify-only", "failed"]
+
+
+class ParsedChord(NamedTuple):
+    keys: list[int]
+    unrecognised: list[str]
+
 
 @dataclass
 class InjectionResult:
-    outcome: str
+    outcome: InjectionOutcome
     on_clipboard: bool = False
     detail: str = ""
     typing_failed: bool = False
@@ -56,15 +65,13 @@ def learn_override(app_name: str | None, overrides: list[AppOverride]) -> AppOve
     """Auto-learn (#45): after a genuine typing failure where the clipboard
     fallback succeeded, remember clipboard for that app. Any existing entry for
     the process — hand-authored or learned — blocks learning, so hand-authored
-    precedence is automatic. Returns the appended override, or None."""
+    precedence is automatic. Returns the override to add, or None."""
     name = (app_name or "").lower()
-    if not name or name == "unknown":
+    if not name or name == UNKNOWN_APP:
         return None
     if any(o.process.lower() == name for o in overrides):
         return None
-    override = AppOverride(process=name, strategy="clipboard", learned=True)
-    overrides.append(override)
-    return override
+    return AppOverride(process=name, strategy="clipboard", learned=True)
 
 
 class Injector:
@@ -166,8 +173,8 @@ class Injector:
 
         table = self._platform.capabilities.keycode_table
         chord = override.effective_paste_chord(self._platform.capabilities.paste_chord)
-        keys = (parse_paste_chord(chord, table)
-                or parse_paste_chord(self._platform.capabilities.paste_chord, table))
+        keys = (parse_paste_chord(chord, table).keys
+                or parse_paste_chord(self._platform.capabilities.paste_chord, table).keys)
         self._platform.keyboard.send_chord(keys)
         time.sleep(max(override.settle_delay_ms, 0) / 1000)
 
@@ -199,16 +206,18 @@ def utf16_chunks(units: list[int], max_units: int) -> list[list[int]]:
     return chunks
 
 
-def parse_paste_chord(chord: str, table: KeycodeTable | None = None) -> list[int]:
+def parse_paste_chord(chord: str, table: KeycodeTable | None = None) -> ParsedChord:
     """Parse "ctrl+v" into the keycodes a synthetic chord presses, per the
-    platform's table. Unrecognized parts are dropped so a typo can never send
-    a key nobody named. An entirely unparseable chord returns [] — the caller
+    platform's table. Unrecognized parts are dropped from the keys and returned
+    alongside them, so a typo can never send a key nobody named. An entirely
+    unparseable chord has no keys — the caller
     falls back to `Capabilities.paste_chord`, the platform's own spelling."""
     if table is None:
         from . import platform
 
         table = platform.current().capabilities.keycode_table
     keys: list[int] = []
+    unrecognised: list[str] = []
     for part in chord.lower().split("+"):
         part = part.strip()
         if part in table.modifiers:
@@ -217,4 +226,6 @@ def parse_paste_chord(chord: str, table: KeycodeTable | None = None) -> list[int
             keys.append(table.chars[part])
         elif table.ord_fallback and len(part) == 1:
             keys.append(ord(part.upper()))
-    return keys
+        elif part:
+            unrecognised.append(part)
+    return ParsedChord(keys, unrecognised)

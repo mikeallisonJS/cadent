@@ -36,6 +36,8 @@ class SttEngine(Protocol):
     def transcribe(self, audio: np.ndarray, sample_rate: int,
                    hotwords: str | None = None) -> str: ...
 
+    def count_tokens(self, text: str) -> int: ...
+
 
 def _prove_cuda(model) -> None:
     segments, _ = model.transcribe(_PROBE_AUDIO, language="en", beam_size=1)
@@ -171,6 +173,9 @@ class ParakeetEngine:
         if audio.size == 0:
             return ""
         return self.model.recognize(audio, sample_rate=sample_rate).strip()
+
+    def count_tokens(self, text: str) -> int:
+        return len(text) // 4 + 1
 
 
 _WHISPER_PATTERNS = ["config.json", "preprocessor_config.json", "model.bin",
