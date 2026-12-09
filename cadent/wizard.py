@@ -256,7 +256,7 @@ class SetupWizard(QDialog):
         self._render()
         self._probe = _HardwareProbe(self, self._on_probe_result)
 
-    def showEvent(self, event) -> None:  # noqa: N802
+    def showEvent(self, event) -> None:
         self._probe.start()
         super().showEvent(event)
 
@@ -311,7 +311,7 @@ class SetupWizard(QDialog):
         self.finished_setup.emit(self._completed)
         self.accept()
 
-    def keyPressEvent(self, event) -> None:  # noqa: N802
+    def keyPressEvent(self, event) -> None:
         if event.key() == Qt.Key.Key_Escape and not self.state.can_cancel():
             event.ignore()
             return
@@ -325,7 +325,7 @@ class SetupWizard(QDialog):
         if self._mic is not None:
             self._mic.stop()
 
-    def closeEvent(self, event) -> None:  # noqa: N802
+    def closeEvent(self, event) -> None:
         self._stop_monitoring()
         if not self._completed:
             self.finished_setup.emit(False)

@@ -136,7 +136,7 @@ class BlockWatcher(QObject):
         super().__init__()
         self.blocked = False
 
-    def eventFilter(self, obj, event):  # noqa: N802
+    def eventFilter(self, obj, event):
         if event.type() == QEvent.Type.WindowBlocked:
             self.blocked = True
         elif event.type() == QEvent.Type.WindowUnblocked:

@@ -14,8 +14,8 @@ from cadent import platform as platform_pkg
 
 pytest.importorskip("jeepney")
 
-from cadent.platform import linux  # noqa: E402
-from cadent.platform.linux.hardware import ProcHardware  # noqa: E402
+from cadent.platform import linux
+from cadent.platform.linux.hardware import ProcHardware
 
 WHISPER = gpu_pack.EDITIONS["cublas-linux"]
 PARAKEET = gpu_pack.EDITIONS["cuda13-linux"]

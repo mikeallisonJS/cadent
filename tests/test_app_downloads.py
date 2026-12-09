@@ -67,7 +67,7 @@ class FakeSurface:
     def report_progress(self, reading) -> None:
         self.readings.append(reading)
 
-    def isVisible(self) -> bool:  # noqa: N802
+    def isVisible(self) -> bool:
         return True
 
 
@@ -77,7 +77,7 @@ class FakeSettingsWindow:
     def __init__(self) -> None:
         self.speech = FakeSurface()
 
-    def isVisible(self) -> bool:  # noqa: N802
+    def isVisible(self) -> bool:
         return True
 
 

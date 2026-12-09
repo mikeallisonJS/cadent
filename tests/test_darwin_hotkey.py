@@ -21,7 +21,7 @@ import pytest
 if sys.platform != "darwin":
     pytest.skip("darwin adapter internals", allow_module_level=True)
 
-from cadent.platform.darwin import DarwinHotkeyTap, _pynput_vk  # noqa: E402
+from cadent.platform.darwin import DarwinHotkeyTap, _pynput_vk
 
 REAL_INPUT = os.environ.get("CADENT_REAL_INPUT_TESTS") == "1"
 

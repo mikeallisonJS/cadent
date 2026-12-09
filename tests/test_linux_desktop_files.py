@@ -6,8 +6,8 @@ import pytest
 
 pytest.importorskip("jeepney")
 
-from cadent.platform.linux import desktop_files  # noqa: E402
-from cadent.platform.linux.desktop_files import DesktopIndex  # noqa: E402
+from cadent.platform.linux import desktop_files
+from cadent.platform.linux.desktop_files import DesktopIndex
 
 
 def write(root, rel, body):

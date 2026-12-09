@@ -225,7 +225,7 @@ class OverridesPane(QWidget):
         self.table.setColumnWidth(
             1, self.strategy.minimumSizeHint().width() + padding)
 
-    def showEvent(self, event) -> None:  # noqa: N802
+    def showEvent(self, event) -> None:
         if platform.current().capabilities.app_picker:
             self._relist_running_apps()
         super().showEvent(event)

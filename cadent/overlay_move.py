@@ -54,10 +54,10 @@ class StandInPill(QWidget):
         self.resize(int(t["pill_min_w"]), int(t["pill_h"]))
         self._grab_offset = QPoint()
 
-    def mousePressEvent(self, event) -> None:  # noqa: N802
+    def mousePressEvent(self, event) -> None:
         self._grab_offset = event.globalPosition().toPoint() - self.pos()
 
-    def mouseMoveEvent(self, event) -> None:  # noqa: N802
+    def mouseMoveEvent(self, event) -> None:
         target = event.globalPosition().toPoint() - self._grab_offset
         if self.snap:
             target = self._snapped(target)
@@ -87,7 +87,7 @@ class StandInPill(QWidget):
             (centre.y() - available.top()) / max(available.height(), 1),
         )
 
-    def paintEvent(self, _event) -> None:  # noqa: N802
+    def paintEvent(self, _event) -> None:
         t = self._t
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -156,6 +156,6 @@ class MoveOverlayDialog(QDialog):
                              "overlay_anchor_y": round(y, 4)})
         self.accept()
 
-    def closeEvent(self, event) -> None:  # noqa: N802
+    def closeEvent(self, event) -> None:
         self.pill.close()
         super().closeEvent(event)

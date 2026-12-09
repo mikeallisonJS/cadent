@@ -19,8 +19,8 @@ _spec.loader.exec_module(build)
 if sys.platform != "linux":
     pytest.skip("Linux adapter internals", allow_module_level=True)
 
-from cadent.platform.linux import autostart, desktop_files, identity  # noqa: E402
-from cadent.platform.linux.instance import LinuxSingleInstance  # noqa: E402
+from cadent.platform.linux import autostart, desktop_files, identity
+from cadent.platform.linux.instance import LinuxSingleInstance
 
 GOOD = [
     "Cadent",

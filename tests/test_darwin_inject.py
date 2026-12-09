@@ -16,8 +16,8 @@ import pytest
 if sys.platform != "darwin":
     pytest.skip("darwin adapter internals", allow_module_level=True)
 
-from cadent.inject import _utf16_units  # noqa: E402
-from cadent.platform.darwin import (  # noqa: E402
+from cadent.inject import _utf16_units
+from cadent.platform.darwin import (
     DarwinClipboard,
     DarwinFocusedApp,
     DarwinKeyboard,

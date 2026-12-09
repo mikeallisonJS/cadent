@@ -10,7 +10,7 @@ import pytest
 
 winreg = pytest.importorskip("winreg", reason="Win32 autostart adapter internals")
 
-from cadent.platform.win32 import Win32Autostart  # noqa: E402
+from cadent.platform.win32 import Win32Autostart
 
 
 @pytest.fixture

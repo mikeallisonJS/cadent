@@ -7,8 +7,8 @@ import pytest
 
 pytest.importorskip("winreg", reason="Win32 adapter internals")
 
-from cadent import config  # noqa: E402
-from cadent.platform import win32  # noqa: E402
+from cadent import config
+from cadent.platform import win32
 
 
 def test_kernel32_is_a_private_load_with_pointer_sized_handles():

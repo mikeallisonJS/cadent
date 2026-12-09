@@ -9,9 +9,9 @@ import pytest
 
 pytest.importorskip("jeepney")
 
-from cadent import hotkey as hotkey_mod  # noqa: E402
-from cadent.platform.keycodes import LINUX_KEYCODES  # noqa: E402
-from cadent.platform.linux import (  # noqa: E402
+from cadent import hotkey as hotkey_mod
+from cadent.platform.keycodes import LINUX_KEYCODES
+from cadent.platform.linux import (
     capabilities_for,
     create,
     detect_session,
@@ -20,8 +20,8 @@ from cadent.platform.linux import (  # noqa: E402
 from cadent.platform.linux import (
     input as input_mod,
 )
-from cadent.platform.linux import portal as P  # noqa: E402
-from cadent.platform.linux.portal import PortalError  # noqa: E402
+from cadent.platform.linux import portal as P
+from cadent.platform.linux.portal import PortalError
 
 WAYLAND_KDE = {"XDG_SESSION_TYPE": "wayland", "XDG_CURRENT_DESKTOP": "KDE"}
 WAYLAND_SWAY = {"XDG_SESSION_TYPE": "wayland", "XDG_CURRENT_DESKTOP": "sway"}

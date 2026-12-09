@@ -105,18 +105,18 @@ class ChordRecorderButton(QPushButton):
         self.setProperty("recording", recording)
         a11y.repolish(self)
 
-    def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802
+    def keyPressEvent(self, event: QKeyEvent) -> None:
         if not self.recording:
             return super().keyPressEvent(event)
         if event.key() == Qt.Key.Key_Escape:
             self.cancel()
         event.accept()
 
-    def keyReleaseEvent(self, event: QKeyEvent) -> None:  # noqa: N802
+    def keyReleaseEvent(self, event: QKeyEvent) -> None:
         if not self.recording:
             return super().keyReleaseEvent(event)
         event.accept()
 
-    def focusOutEvent(self, event: QFocusEvent) -> None:  # noqa: N802
+    def focusOutEvent(self, event: QFocusEvent) -> None:
         self.cancel()
         super().focusOutEvent(event)

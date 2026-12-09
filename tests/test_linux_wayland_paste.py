@@ -12,9 +12,9 @@ import pytest
 
 pytest.importorskip("jeepney")
 
-from test_linux_portal_input import WAYLAND_KDE, WAYLAND_SWAY, FakePortal  # noqa: E402
+from test_linux_portal_input import WAYLAND_KDE, WAYLAND_SWAY, FakePortal
 
-from cadent.platform.linux import (  # noqa: E402
+from cadent.platform.linux import (
     capabilities_for,
     choose_mechanisms,
     create,
@@ -24,10 +24,10 @@ from cadent.platform.linux import (  # noqa: E402
     wayland,
     wlclient,
 )
-from cadent.platform.linux import portal as P  # noqa: E402
-from cadent.platform.linux.datacontrol import TEXT_MIMES  # noqa: E402
-from cadent.platform.linux.portal import PortalError  # noqa: E402
-from cadent.platform.linux.portalclip import PortalClipboard  # noqa: E402
+from cadent.platform.linux import portal as P
+from cadent.platform.linux.datacontrol import TEXT_MIMES
+from cadent.platform.linux.portal import PortalError
+from cadent.platform.linux.portalclip import PortalClipboard
 
 LIVE = []
 

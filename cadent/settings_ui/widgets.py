@@ -124,11 +124,11 @@ class CappedCombo(QComboBox):
         text = self.currentText()
         self.setToolTip("" if self._elided(text, self._option()) == text else text)
 
-    def resizeEvent(self, event) -> None:  # noqa: N802
+    def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
         self._update_tooltip()
 
-    def paintEvent(self, _event) -> None:  # noqa: N802
+    def paintEvent(self, _event) -> None:
         """Elide rather than let the style cut the text off mid-glyph.
 
         `CE_ComboBoxLabel` *clips* to the edit field and draws no ellipsis, so
@@ -159,7 +159,7 @@ class _HintRow(QHBoxLayout):
         self._hint = hint
         self._combo = combo
 
-    def setGeometry(self, rect: QRect) -> None:  # noqa: N802
+    def setGeometry(self, rect: QRect) -> None:
         super().setGeometry(rect)
         combo, index = self._combo, self.indexOf(self._combo)
         if index < 0:
