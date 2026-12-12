@@ -52,8 +52,13 @@ class Recorder:
     def start(self) -> None:
         with self._lock:
             self._chunks = []
-        self._stream = _open_with_default_fallback(self._open, self.device)
-        self._stream.start()
+        stream = _open_with_default_fallback(self._open, self.device)
+        try:
+            stream.start()
+        except Exception:
+            stream.close()
+            raise
+        self._stream = stream
 
     def _open(self, device: str | None) -> sd.InputStream:
         return sd.InputStream(
