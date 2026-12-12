@@ -192,3 +192,24 @@ def test_the_recorder_raises_when_the_default_device_fails(monkeypatch):
     monkeypatch.setattr(audio.sd, "InputStream", boom)
     with pytest.raises(OSError):
         audio.Recorder().start()
+
+
+class UnstartableStream(FakeStream):
+    def start(self):
+        raise OSError("device unavailable")
+
+
+def test_a_recorder_that_fails_to_start_lets_go_of_the_device(monkeypatch):
+    made = []
+
+    def input_stream(**kwargs):
+        stream = UnstartableStream(**kwargs)
+        made.append(stream)
+        return stream
+
+    monkeypatch.setattr(audio.sd, "InputStream", input_stream)
+    recorder = audio.Recorder()
+    with pytest.raises(OSError):
+        recorder.start()
+    assert made[0].closed
+    assert recorder.stop().size == 0
