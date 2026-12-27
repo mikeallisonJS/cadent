@@ -2,7 +2,10 @@
 name = "cadent"
 version = "0.7.0"
 description = "Fully-local push-to-talk AI dictation for Windows and macOS: transcribe, clean up, insert at the cursor"
-requires-python = ">=3.11"
+# Below 3.15 until onnxruntime, onnxruntime-gpu, onnxruntime-directml and
+# ctranslate2 all publish wheels for it: uv takes any interpreter this range
+# allows, and one without wheels fails the install.
+requires-python = ">=3.11,<3.15"
 # SPDX expression (PEP 639), with the text shipped in the wheel and sdist.
 license = "MIT"
 license-files = ["LICENSE"]

@@ -18,7 +18,7 @@ hotkey (hold) ─▶ mic capture (16 kHz) ─▶ faster-whisper STT (vocab-biase
 
 Everything runs on-device. The only network activity is the explicit first-run model download.
 
-## Setup (Python 3.11+)
+## Setup (Python 3.11–3.14)
 
 Windows and macOS (Apple Silicon) are both supported and both run in CI.
 **Linux is coming**: the platform seam it needs is in place, but there is no
