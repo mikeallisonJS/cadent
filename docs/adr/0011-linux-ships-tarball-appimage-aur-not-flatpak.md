@@ -31,12 +31,14 @@ Flatpak does, and pacman-into-the-rootfs is the option that does not.
 ## What follows from it
 
 **The glibc floor is a stated support fact, not an accident of the runner.**
-Builds run on **`ubuntu-24.04` pinned by name**, mirroring the `macos-14`
-pinning, which puts the floor at glibc 2.39 — "Ubuntu 24.04 LTS or newer, any
-rolling distro." The AppImage project's build-on-the-oldest-supported rule
+Builds run on **`ubuntu-26.04` pinned by name**, mirroring the `macos-14`
+pinning, which puts the floor at glibc 2.43 — "Ubuntu 26.04 LTS or newer, any
+rolling distro at that glibc." The floor was first set at `ubuntu-24.04` /
+glibc 2.39 and moved with the runner. The AppImage project's build-on-the-oldest-supported rule
 argues for a `manylinux_2_28` container instead, reaching back to the Ubuntu
 20.04 era; it was rejected because every named validation target — Arch,
-CachyOS, SteamOS 3, Plasma — is rolling and far above 2.39, and the container
+CachyOS, SteamOS 3, Plasma — is rolling and was far above the original 2.39
+floor, and the container
 trades one line of YAML for a Qt and portal build surface with no desktop
 stack to debug it against. The research's `ubuntu-22.04` recommendation was
 overtaken by events: those runners begin deprecation on 2026-09-17.

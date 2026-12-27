@@ -4,9 +4,9 @@
 # Runs on version-tag push (v*) and by hand, like the other platform legs; the
 # legs are independent, so a failure here still ships Windows and macOS.
 #
-# ubuntu-24.04 is pinned by name, mirroring macos-15 — it is what sets the
-# support floor at glibc 2.39 ("Ubuntu 24.04 LTS or newer, any rolling
-# distro"). `ubuntu-latest` would move the floor by itself.
+# ubuntu-26.04 is pinned by name, mirroring macos-15 — it is what sets the
+# support floor at glibc 2.43 ("Ubuntu 26.04 LTS or newer, any rolling
+# distro at that glibc"). `ubuntu-latest` would move the floor by itself.
 #
 # No signing. The AUR package (packaging/aur/PKGBUILD) repacks the tarball and
 # is pushed to aur.archlinux.org by hand.
@@ -23,7 +23,7 @@ permissions:
 
 jobs:
   linux:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     # Every step that runs uv must leave the environment alone: the GPU
     # onnxruntime is swapped in below, and a syncing `uv run` would put the
     # CPU one back.
