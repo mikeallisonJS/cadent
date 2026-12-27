@@ -127,7 +127,7 @@ ruff check .    # lint
 python scripts/check_comments.py   # no comments outside the four kept kinds (AGENTS.md)
 ```
 
-The suite runs on both OSes — `windows-latest` and `macos-15` — for every PR
+The suite runs on both OSes — `windows-latest` and `macos-26` — for every PR
 and every push to `main`, which is what keeps an OS-specific import from
 escaping a platform adapter. Adapter-internal tests skip themselves on the OS
 they don't belong to.

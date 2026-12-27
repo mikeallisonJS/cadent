@@ -4,7 +4,7 @@
 # Runs on version-tag push (v*) and by hand, like the other platform legs; the
 # legs are independent, so a failure here still ships Windows and macOS.
 #
-# ubuntu-24.04 is pinned by name, mirroring macos-15 — it is what sets the
+# ubuntu-24.04 is pinned by name, mirroring macos-26 — it is what sets the
 # support floor at glibc 2.39 ("Ubuntu 24.04 LTS or newer, any rolling
 # distro"). `ubuntu-latest` would move the floor by itself.
 #
