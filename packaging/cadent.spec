@@ -46,9 +46,8 @@ INFO_PLIST = {
     "LSUIElement": True,
     # Measured, not read off a wheel tag: the highest `minos` among the
     # binaries in the bundle, which build-installer-macos.yml reports on every
-    # build and warns about if it climbs past this. Two things put it at 15 —
-    # the PySide6 6.11 bindings, whatever their `macosx_13_0` wheel tag says,
-    # and the Homebrew Python on the macos-15 runner. Keep it equal to
+    # build and warns about if it climbs past this. The PySide6 bindings put it
+    # at 15, whatever their `macosx_13_0` wheel tag says. Keep it equal to
     # MACOSX_DEPLOYMENT_TARGET in that workflow.
     "LSMinimumSystemVersion": "15.0",
     "NSHighResolutionCapable": True,

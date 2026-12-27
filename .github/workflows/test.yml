@@ -18,8 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macos-15 pinned by name — an Apple-silicon runner, matching the M1
-        # Max the port is benched on. The spec (§1.4) names macos-14, which
+        # macos-26 pinned by name — an Apple-silicon runner. The spec (§1.4) names macos-14, which
         # GitHub retired on 2026-11-02; a retired label doesn't fail, it
         # cancels the leg before a step runs, so the pin has to move when the
         # image does. `macos-latest` would move by itself, and take the suite
@@ -33,14 +32,14 @@ jobs:
         #
         # Python on the macOS leg is pinned because nothing else chooses it:
         # with no pin uv takes the first interpreter the image offers, and
-        # macos-15 offers 3.15, which ctranslate2 publishes no wheel for. 3.14
+        # macos-26 offers 3.15, which ctranslate2 publishes no wheel for. 3.14
         # is what the macos-14 image gave this leg, and what the disk image is
         # built with (build-installer-macos.yml) — keep the two in step. A leg
         # with no `python` key keeps the image's default.
         include:
           - os: windows-latest
             qpa: windows
-          - os: macos-15
+          - os: macos-26
             qpa: offscreen
             python: "3.14"
     runs-on: ${{ matrix.os }}
