@@ -18,7 +18,7 @@ classifiers = [
 ]
 dependencies = [
     "faster-whisper>=1.1",
-    "onnx-asr>=0.12",
+    "onnx-asr>=0.13",
     # The DirectML build of onnxruntime, not the CPU one faster-whisper asks
     # for: same import package, plus the execution provider the Parakeet
     # engine runs on (#72). See docs/research/parakeet-runtime.md — the CUDA
