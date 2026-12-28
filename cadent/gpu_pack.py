@@ -70,7 +70,7 @@ EDITIONS: dict[str, Edition] = {e.key: e for e in (
         key="cuda13-linux", engine="parakeet", size="~1.3 GB",
         what="NVIDIA CUDA 13 and cuDNN",
         wheels=(("nvidia-cuda-runtime", "13.5.37"),
-                ("nvidia-cublas", "13.10.0.20"),
+                ("nvidia-cublas", "13.11.0.59"),
                 ("nvidia-cufft", "12.5.0.14"),
                 ("nvidia-curand", "10.4.5.25"),
                 ("nvidia-cuda-nvrtc", "13.5.37"),
