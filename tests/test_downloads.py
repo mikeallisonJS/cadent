@@ -101,6 +101,18 @@ def test_a_rolled_back_chunk_comes_off_the_count():
     assert download.progress.done == 0
 
 
+def test_progress_bar_does_not_spawn_a_monitor_thread():
+    import threading
+
+    before = set(threading.enumerate())
+    download = downloads.Download()
+    handle = bar(download)
+    handle.update(50)
+
+    spawned = [t for t in threading.enumerate() if t not in before]
+    assert spawned == []
+
+
 class FakeHub:
     """The two hub calls `fetch` makes, with no network behind them."""
 

@@ -152,6 +152,8 @@ class Download:
         download = self
 
         class _Bar(_tqdm()):
+            monitor_interval = 0
+
             def __init__(self, *args, **kwargs) -> None:
                 kwargs["disable"] = True
                 super().__init__(*args, **kwargs)
