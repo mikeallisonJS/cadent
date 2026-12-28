@@ -8,6 +8,13 @@
       "computedHash": "e653ea2535f029528ffbc15f3380a530b860c330dcae274199b4132b2adcd877",
       "commit": "349eb107553f051004ac8fb48323ba4e0e804193"
     },
+    "catch-up": {
+      "source": "t3dotgg/tstack",
+      "sourceType": "github",
+      "skillPath": "skills/catch-up/SKILL.md",
+      "computedHash": "d5e7b97f1280345739aa97b840cdbbaa0c49386b3b1ad0e0975f584bbcdb68c2",
+      "commit": "b4260d887cf22bd26617cdf86847138577d46414"
+    },
     "claude-handoff": {
       "source": "mattpocock/skills",
       "sourceType": "github",
@@ -92,6 +99,13 @@
       "computedHash": "ba3c687d1f7e318ce14494332edac52d2ee8acc79ed5026b2772ee2fbc4212d3",
       "commit": "349eb107553f051004ac8fb48323ba4e0e804193"
     },
+    "leaving-pr-comments": {
+      "source": "t3dotgg/tstack",
+      "sourceType": "github",
+      "skillPath": "skills/leaving-pr-comments/SKILL.md",
+      "computedHash": "9f449a959f0ec725163fe81aba820eb31ef7fd1959e6bbdfe3a176719367b0f5",
+      "commit": "b4260d887cf22bd26617cdf86847138577d46414"
+    },
     "loop-me": {
       "source": "mattpocock/skills",
       "sourceType": "github",
@@ -105,6 +119,13 @@
       "skillPath": "skills/misc/migrate-to-shoehorn/SKILL.md",
       "computedHash": "a63549df6d5b5c6595029f8c504ccf31a12f01312f03db70da4b45cb10ba5ca8",
       "commit": "5863806dd4e15c63174bee4e7515a4256792ecfa"
+    },
+    "modernize": {
+      "source": "t3dotgg/tstack",
+      "sourceType": "github",
+      "skillPath": "skills/modernize/SKILL.md",
+      "computedHash": "0dfcef28bf1f2455748351c498ca3b67fc75e9cdf59524430c909c3965fdcd33",
+      "commit": "b4260d887cf22bd26617cdf86847138577d46414"
     },
     "prototype": {
       "source": "mattpocock/skills",

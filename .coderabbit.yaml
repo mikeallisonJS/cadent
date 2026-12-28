@@ -15,6 +15,7 @@ reviews:
     # re-included). Add a line when a skill is added to skills-lock.json.
     - '!skills-lock.json'
     - '!.claude/skills/ask-matt/**'
+    - '!.claude/skills/catch-up/**'
     - '!.claude/skills/claude-handoff/**'
     - '!.claude/skills/code-review/**'
     - '!.claude/skills/codebase-design/**'
@@ -27,8 +28,10 @@ reviews:
     - '!.claude/skills/handoff/**'
     - '!.claude/skills/implement/**'
     - '!.claude/skills/improve-codebase-architecture/**'
+    - '!.claude/skills/leaving-pr-comments/**'
     - '!.claude/skills/loop-me/**'
     - '!.claude/skills/migrate-to-shoehorn/**'
+    - '!.claude/skills/modernize/**'
     - '!.claude/skills/prototype/**'
     - '!.claude/skills/research/**'
     - '!.claude/skills/resolving-merge-conflicts/**'
