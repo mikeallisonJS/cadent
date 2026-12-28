@@ -1,7 +1,8 @@
 # Build the Windows installer (#48): PyInstaller onedir via scripts/build.py,
-# wrapped by Inno Setup (preinstalled on windows-latest). Runs on version-tag
-# push (v*) and by hand. scripts/smoke_frozen.py stays a local step — the app's
-# first run downloads models, which a CI runner shouldn't do.
+# wrapped by Inno Setup (installed here, since windows-latest preinstalls only
+# 6.x). Runs on version-tag push (v*) and by hand. scripts/smoke_frozen.py
+# stays a local step — the app's first run downloads models, which a CI runner
+# shouldn't do.
 #
 # Signing is optional and secret-gated, the same shape as the macOS leg. With
 # no secrets the build is unsigned: it runs, but SmartScreen warns on first
@@ -175,10 +176,37 @@ jobs:
         # to None here is a bug in the wiring and not a build without secrets.
         run: uv run python scripts/sign_windows.py --require dist/Cadent
 
+      - name: Install Inno Setup
+        id: inno
+        shell: pwsh
+        run: |
+          $version = '7.1.1'
+          $sha256 = '8a5a6711c3766a6e5fb74f280ba0e3551e719ce94538d901fdbd1f8f9920b3f0'
+          $setup = "$env:RUNNER_TEMP\innosetup-$version-x64.exe"
+          $root = "$env:RUNNER_TEMP\innosetup"
+          $tag = "is-$($version -replace '\.', '_')"
+          Invoke-WebRequest -UseBasicParsing -OutFile $setup `
+            "https://github.com/jrsoftware/issrc/releases/download/$tag/innosetup-$version-x64.exe"
+
+          $actual = (Get-FileHash $setup -Algorithm SHA256).Hash
+          if ($actual -ne $sha256) {
+            Write-Host "::error::Inno Setup $version hashes to $actual, expected $sha256"
+            exit 1
+          }
+
+          $process = Start-Process -FilePath $setup -Wait -PassThru `
+            -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=`"$root`""
+          if ($process.ExitCode -ne 0) {
+            Write-Host "::error::Inno Setup install exited $($process.ExitCode)"
+            exit 1
+          }
+
+          "iscc=$root\ISCC.exe" >> $env:GITHUB_OUTPUT
+
       - name: Compile installer (Inno Setup)
         shell: pwsh
         run: |
-          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" `
+          & "${{ steps.inno.outputs.iscc }}" `
             /DAppVersion=${{ steps.version.outputs.version }} `
             packaging\cadent.iss
 
