@@ -75,7 +75,7 @@ EDITIONS: dict[str, Edition] = {e.key: e for e in (
                 ("nvidia-curand", "10.4.5.25"),
                 ("nvidia-cuda-nvrtc", "13.5.79"),
                 ("nvidia-nvjitlink", "13.5.37"),
-                ("nvidia-cudnn-cu13", "9.28.1.4")),
+                ("nvidia-cudnn-cu13", "9.29.0.40")),
         wheel_tags=_LINUX_TAGS,
         required=("libcudart.so.13", "libcublas.so.13", "libcublasLt.so.13",
                   "libnvrtc.so.13", "libcufft.so.12", "libnvJitLink.so.13",
