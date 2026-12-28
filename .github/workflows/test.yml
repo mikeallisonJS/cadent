@@ -23,7 +23,7 @@ jobs:
         include:
           - os: windows-latest
             qpa: windows
-          - os: macos-15
+          - os: macos-26
             qpa: offscreen
             python: "3.14"
     runs-on: ${{ matrix.os }}
