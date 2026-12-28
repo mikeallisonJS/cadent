@@ -71,7 +71,7 @@ EDITIONS: dict[str, Edition] = {e.key: e for e in (
         what="NVIDIA CUDA 13 and cuDNN",
         wheels=(("nvidia-cuda-runtime", "13.5.76"),
                 ("nvidia-cublas", "13.11.0.59"),
-                ("nvidia-cufft", "12.5.0.14"),
+                ("nvidia-cufft", "12.5.0.65"),
                 ("nvidia-curand", "10.4.5.25"),
                 ("nvidia-cuda-nvrtc", "13.5.79"),
                 ("nvidia-nvjitlink", "13.5.37"),
