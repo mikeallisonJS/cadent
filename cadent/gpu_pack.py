@@ -73,7 +73,7 @@ EDITIONS: dict[str, Edition] = {e.key: e for e in (
                 ("nvidia-cublas", "13.11.0.59"),
                 ("nvidia-cufft", "12.5.0.14"),
                 ("nvidia-curand", "10.4.5.25"),
-                ("nvidia-cuda-nvrtc", "13.5.37"),
+                ("nvidia-cuda-nvrtc", "13.5.79"),
                 ("nvidia-nvjitlink", "13.5.37"),
                 ("nvidia-cudnn-cu13", "9.28.1.4")),
         wheel_tags=_LINUX_TAGS,
