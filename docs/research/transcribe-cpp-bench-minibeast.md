@@ -31,7 +31,8 @@ writes (1.4 to 56.9 s).
 
 **Yes, the engine really is slower.** Parakeet v2 at Q8_0 takes 2.0 to 2.3 times as long as ONNX
 Runtime's int8 at the 11 s and 34 s lengths in the table below, and up to 3.4 times in other runs on
-the same cores. At Q4_K_M it is 1.4 to 1.7 times. Against the old
+the same cores (1.92 s against 0.57 s at 34 s and 4 threads, in the export comparison further down,
+pinned the same way). At Q4_K_M it is 1.4 to 1.7 times. Against the old
 export the Q8_0 gap is 1.6 to 2.3 times at those lengths. The 110M model is faster than ONNX
 Runtime's v2.
 
@@ -308,7 +309,7 @@ $PY scripts/bench.py x ort:dml:old --warm 04 --clips 04 --rounds 10
 $PY scripts/load.py cold vulkan parakeet-tdt-0.6b-v2-Q8_0.gguf
 $PY scripts/dmltest.py none speech
 $PY scripts/evict.py <gguf>
-$PY scripts/size.py "%LOCALAPPDATA%\Programs\Cadent"
+$PY scripts/size.py "$LOCALAPPDATA/Programs/Cadent"
 ```
 
 Everything `load.py`, `dmltest.py` and `evict.py` import is in both environments; only the
