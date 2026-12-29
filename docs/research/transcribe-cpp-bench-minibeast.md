@@ -21,7 +21,7 @@ Answers questions 5 (AMD half), 6 and 11 of [`transcribe-cpp-engine.md`](transcr
 **Which ONNX weights.** `istupakov/parakeet-tdt-0.6b-v2-onnx` was re-exported between 2026-12-16
 and 2026-12-23, and the two exports behave differently (§1, §2). "New" is `13288b36` (the current
 head, encoder 636 MB); "old" is `5ac8d5d6` (encoder 652 MB), whose three ONNX files are the same,
-by SHA-256, as the ones the Cadent installed on this machine holds. ONNX Runtime rows are the new
+byte for byte, as the ones the Cadent installed on this machine holds. ONNX Runtime rows are the new
 export unless they say old.
 
 Audio is `samples/jfk.wav` (11.0 s) and the ten SAPI clips `scripts/bench_cpu_stt.py --make-set`
@@ -29,8 +29,9 @@ writes (1.4 to 56.9 s).
 
 ## 1. CPU: Parakeet v2 (question 6)
 
-**Yes, the engine really is slower.** Parakeet v2 at Q8_0 takes 2.1 to 2.5 times as long as ONNX
-Runtime's int8 at the 11 s and 34 s lengths, at Q4_K_M about 1.4 to 1.7 times. Against the old
+**Yes, the engine really is slower.** Parakeet v2 at Q8_0 takes 2.0 to 2.3 times as long as ONNX
+Runtime's int8 at the 11 s and 34 s lengths in the table below, and up to 3.4 times in other runs on
+the same cores. At Q4_K_M it is 1.4 to 1.7 times. Against the old
 export the Q8_0 gap is 1.6 to 2.3 times at those lengths. The 110M model is faster than ONNX
 Runtime's v2.
 
@@ -55,13 +56,13 @@ First pass over the ten clips, same pinning (n = 1 per clip, median over clips):
 
 ### Thread placement moves these numbers by up to 2 times
 
-`pair.py` as §8 has it, with no pinning, gave two different answers within the hour. 11 s clip, 4
+`pair.py` as §8 has it, with no pinning, gave two different answers within a quarter of an hour. 11 s clip, 4
 threads, medians:
 
 | | ONNX Runtime v2 | engine v2 Q8_0 | ratio |
 |---|---|---|---|
 | unpinned, first run | 0.173 s | 0.595 s | 3.4 |
-| unpinned, about an hour later, two runs | 0.266, 0.274 s | 0.586, 0.587 s | 2.2, 2.1 |
+| unpinned, about ten minutes later, two runs | 0.266, 0.274 s | 0.586, 0.587 s | 2.2, 2.1 |
 | pinned, 4 physical cores, die 1 (two runs) | 0.238, 0.247 s | 0.561, 0.624 s | 2.4, 2.5 |
 | pinned, 2 cores and their SMT siblings (two runs) | 0.374, 0.365 s | 1.000, 0.920 s | 2.7, 2.5 |
 | pinned, 4 physical cores, die 2 (two runs) | 0.369, 0.251 s | 1.236, 1.271 s | 3.3, 5.1 |
@@ -69,9 +70,8 @@ threads, medians:
 ONNX Runtime 1.32 alone gave medians from 0.173 to 0.348 s for that clip, unpinned at 4 threads.
 Logical CPUs 16 and up (taken to be the second die) were much worse for the engine; why was not
 established. AMD's power service
-(`amdpmfservice.exe`) reapplied its policy about 1,000 times in the hour, so clocks were moving
-too. At 11 s and 34 s
-**no configuration had the engine ahead or level**, which is why the direction is safe and the exact
+(`amdpmfservice.exe`) reapplied its policy about 1,000 times in the hour, so clocks may have been
+moving too. At 11 s and 34 s **no configuration had the engine ahead or level**, which is why the direction is safe and the exact
 ratio is not.
 
 Two suspicions that did not hold up: ONNX Runtime 1.24.4 was no slower than 1.32.0 when the two
@@ -236,7 +236,7 @@ The speech runtimes are 203.7 MiB of the 440.5 (46%) and about 50 MiB compressed
 
 | Claim in the two notes | Here | |
 |---|---|---|
-| Parakeet v2 is 1.3 to 1.9 times slower than ONNX Runtime on a CPU | 2.1 to 2.5 times at Q8_0 and 1.4 to 1.7 at Q4_K_M, pinned, 11 and 34 s | **Confirmed, and wider.** It was not q's load |
+| Parakeet v2 is 1.3 to 1.9 times slower than ONNX Runtime on a CPU | 2.0 to 3.4 times at Q8_0 and 1.4 to 1.7 at Q4_K_M, pinned to the first die, 11 and 34 s | **Confirmed, and wider.** It was not q's load |
 | The 110M model is 2.4 times faster than ONNX Runtime's v2 | 1.4 to 1.9 times, pinned | Direction confirmed, margin smaller |
 | `whisper-small.en` takes about twice as long as `distil-small.en` on a CPU | 0.5 to 1.5 times, by length and threads | **Contradicted** on this CPU |
 | The engine holds a third of ONNX Runtime's private memory for v2 (393 against 1,130 MiB) | USS 387 against 913 MiB; private bytes 400 against 1,753 | Confirmed |
