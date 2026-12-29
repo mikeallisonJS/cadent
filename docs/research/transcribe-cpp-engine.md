@@ -7,8 +7,10 @@ ships local dictation on it (npm `transcribe-cpp` 0.6.0 plus the catalog package
 `@handy-computer/models` 0.5.0), and the untested hunch was that it could give Cadent GPU
 speech on macOS and streaming transcription.
 
-The second half of the question, which language Cadent should host the engine in, is in
-[`native-host-language.md`](native-host-language.md).
+**The premise the answer is judged on.** A lean application first: memory while idle and with
+a model loaded, CPU while idle, download and installed size, time from launch to ready. The
+companion note, [`native-host-language.md`](native-host-language.md), takes the baseline and
+asks which language and UI a lean Cadent would have; this note is about the engine.
 
 **Stack context.** Cadent 0.7.0 at `a78c197`: faster-whisper on CTranslate2 and Parakeet
 through `onnx-asr` on ONNX Runtime (DirectML on Windows, a CUDA 13 pack on Linux, CPU on macOS),
@@ -19,31 +21,39 @@ macOS), frozen with PyInstaller. The engine was read at tag
 downloading and unzipping the artifacts, as `linux-gpu-runtimes.md` did.
 
 **What was measured, and where.** Everything under "measured here" ran on q: AMD Ryzen
-Embedded V1500B (Zen 1, 4 cores / 8 threads), 31 GB, Arch Linux, glibc 2.44, CPU only. The box
-sat at a load average of 8 to 14 throughout, so the timings are ratios between two things run in
-the same minute, not benchmarks. Commands are in §8. Nothing was measured on Metal, CUDA, Vulkan
-or Windows.
+Embedded V1500B (Zen 1, 4 cores / 8 threads), 31 GB, Arch Linux, glibc 2.44, CPU only. Memory
+figures do not depend on how busy the box was. Timings do: q sat at a load average of 8 to 18
+throughout, so they are ratios between things run in the same minute, not benchmarks. Commands
+are in §8. Nothing was measured on Metal, CUDA, Vulkan or Windows.
 
 **Naming.** Libraries, packages and model publishers are named and linked. Other dictation
 apps are described, not named, following the convention `vocab-biasing.md` records.
 
 ## Verdict
 
-**Build the prototype, as a third engine, on macOS first. Do not replace an engine yet.**
+**Make it Cadent's only speech runtime, with a Parakeet-first model ladder. A third engine
+beside the other two would make Cadent heavier; replacing them is the largest single thing
+that makes it lighter, in any language.**
 
-- The macOS hunch holds on the sources: the default macOS arm64 wheel is 2.8 MB, carries Metal
-  with nothing to install, and the project's own bench has Metal 3 to 5 times faster than its
-  CPU path on Apple silicon (§3, §4). Nothing Cadent ships today reaches the GPU for speech on
-  macOS (ADR 0003).
-- The streaming hunch holds only for other models. The engine has a streaming API, but none of
-  the models Cadent offers streams through it; the ones that do carry different licences (§5).
-- It is not yet a replacement. On the one like-for-like run available here its CPU path was
-  slower than ONNX Runtime's for Parakeet (§4), half of Cadent's listed rows are distil-whisper
-  models its catalog does not carry (§4), it has no beam search (§5), and whether it can share a
-  Windows process with `llama-cpp-python` is unproven (§6).
-- If the measurements in §9 come back well, the replacement worth making is **Parakeet's ONNX
-  Runtime path**, not faster-whisper: that is the one that removes a GPU pack edition, a driver
-  floor and a 335 MB runtime (§7).
+- **Memory.** Parakeet v2 loaded through ONNX Runtime holds 1,130 MiB of private memory. The
+  same model through this engine holds 393 MiB, plus 762 MiB of memory-mapped weights that the
+  OS can reclaim (§4, measured).
+- **Size.** The runtimes it would replace (ONNX Runtime, CTranslate2, PyAV, `tokenizers`) are
+  134 MiB of the 281 MiB macOS app and about 43 MiB of its 114 MiB download. The engine's macOS
+  wheel is 2.8 MB (§6, measured).
+- **GPU.** Metal is in the default macOS wheel with nothing to install, and the project's own
+  bench has it 3 to 5 times faster than its CPU path. Vulkan is in the Windows and Linux wheels
+  for any vendor. The GPU support pack is not needed for either (§3).
+- **What it costs.** Whisper gets worse on a CPU, and the distil-whisper models have no
+  equivalent: on q `whisper-small.en` took 13.5 s for an 11 s clip against 7.2 s for today's
+  `distil-small.en`, and there is no beam search (§4, §5). Parakeet v2 on a CPU was 1.3 to 1.9
+  times slower than ONNX Runtime's. So the ladder has to lead with Parakeet, where a 110M model
+  ran 2.4 times faster than today's Parakeet in a third of the resident memory.
+- **Streaming** exists in the engine but not for any model Cadent offers today (§5).
+- **The risk** is a pre-1.0 engine with one maintainer under the whole speech path (§1).
+
+The replacement is gated on the measurements in §9, chiefly accuracy of the new ladder on
+Cadent's own set and CPU speed on an idle machine.
 
 ## 1. What it is
 
@@ -64,7 +74,7 @@ crate has 323,381 downloads
 ([crates.io API](https://crates.io/api/v1/crates/transcribe-cpp)); the
 `parakeet-unified-en-0.6b` GGUF repo alone shows 2.1 million
 ([HF API](https://huggingface.co/api/models/handy-computer/parakeet-unified-en-0.6b-gguf)).
-The survey is in `native-host-language.md` §3.
+The survey is in `native-host-language.md` §4.
 
 **How mature.** Young and moving fast, with unusually careful release engineering for its age
 and a bus factor of one.
@@ -91,7 +101,7 @@ binding uses.
 | C API through `ctypes`/`cffi` | Yes, a shared `libtranscribe` with a stable-by-hash C surface | What the official binding already is; writing a second one gains nothing |
 | CLI | `transcribe-cli` builds from source; **no prebuilt CLI binary** is among the 13 release assets (`gh api repos/handy-computer/transcribe.cpp/releases/tags/v0.6.0`) | |
 | Server binary | Not documented | |
-| Node, Rust, Swift | Official bindings ([E `README.md` L229](https://github.com/handy-computer/transcribe.cpp/blob/v0.6.0/README.md#L229)) | See `native-host-language.md` §1 |
+| Node, Rust, Swift | Official bindings ([E `README.md` L229](https://github.com/handy-computer/transcribe.cpp/blob/v0.6.0/README.md#L229)) | See `native-host-language.md` §2 |
 
 ### Prebuilt binaries
 
@@ -149,7 +159,8 @@ What each prebuilt binary includes, and what the user has to have:
   measurement. And its preload uses `RTLD_GLOBAL`
   ([E `__init__.py` L46](https://github.com/handy-computer/transcribe.cpp/blob/v0.6.0/bindings/python-native-cu12/transcribe_cpp_native_cu12/__init__.py#L46)),
   which is exactly what ADR 0010 rejected because a global cuBLAS 12 shadows cuBLAS 13's
-  lookups. As a third engine beside Parakeet's CUDA 13 rung that is a conflict to design around.
+  lookups. It matters only while ONNX Runtime's CUDA 13 rung is in the same process; as the
+  only runtime there is no cuBLAS 13 left to shadow.
 - ROCm exists as a source build only (`-DTRANSCRIBE_HIP=ON`), with no prebuilt artifact.
 
 Set against Cadent's ladder today (`cadent/stt.py`, `cadent/gpu_pack.py`, ADRs 0003 and 0010):
@@ -256,17 +267,42 @@ For Whisper the gap is the same shape: `small.en` 0.60 s CPU against 0.12 s Meta
 So Metal is plausibly a 3 to 5 times gain on Apple silicon, on a number that is already under
 Cadent's one-second bar for Parakeet and well over it for the larger Whisper rows.
 
-**Measured here, CPU only, one clip.** The same 11 s clip, four threads each, six alternating
-runs on the loaded box:
+**Measured here, CPU only, one clip.** The same 11 s clip, four threads, on the loaded box.
+First, the like-for-like pair for Parakeet v2, both models in one process, six alternating
+runs:
 
 | | best | median |
 |---|---|---|
 | ONNX Runtime 1.32, Parakeet v2 int8 (Cadent's path, through `onnx-asr` 0.13) | 2.12 s | 3.37 s |
 | transcribe.cpp 0.6.0, Parakeet v2 Q8_0 | 3.80 s | 4.43 s |
 
-Identical transcripts. On this old CPU the engine's CPU path was 1.3 to 1.8 times slower than
-what Cadent ships. One clip on a busy Zen 1 chip does not generalise, but it is the only
-same-machine comparison in this note, and it points away from "replace Parakeet on CPU".
+Then one process per configuration, four runs each, with memory read after the last
+(`RSS` split into the process's own anonymous memory and file-backed pages):
+
+| Runtime and model | best of four | RSS | anonymous | file-backed |
+|---|---|---|---|---|
+| ONNX Runtime, Parakeet v2 int8 (today's recommended) | 2.65 s | 1,172 MiB | **1,130 MiB** | 31 MiB |
+| faster-whisper, `distil-small.en` int8, beam 5 (today's default) | 7.16 s | 420 MiB | 348 MiB | 60 MiB |
+| transcribe.cpp, Parakeet v2 Q8_0 | 5.08 s | 1,168 MiB | **393 MiB** | 762 MiB |
+| transcribe.cpp, Parakeet v2 Q4_K_M | 4.07 s | 913 MiB | 404 MiB | 496 MiB |
+| transcribe.cpp, `parakeet-tdt_ctc-110m` Q8_0 | **1.09 s** | 385 MiB | 168 MiB | 205 MiB |
+| transcribe.cpp, `whisper-small.en` Q8_0 | 13.49 s | 477 MiB | 134 MiB | 331 MiB |
+
+Every transcript was correct, bar `distil-small.en`'s dropped clause noted above. Each row
+includes about 30 MiB of Python and numpy.
+
+- **Memory is the clear result, and it does not depend on load.** The engine memory-maps its
+  weights ([E `README.md` L212](https://github.com/handy-computer/transcribe.cpp/blob/v0.6.0/README.md#L212)),
+  so most of a loaded model is page cache the OS can reclaim and share, not private memory. For
+  Parakeet v2 its private memory is a third of ONNX Runtime's.
+- **Parakeet v2 is slower on this CPU**, by 1.3 to 1.9 times across the two runs. One clip on a
+  busy Zen 1 chip does not generalise (§9, question 6).
+- **The 110M Parakeet is the fast rung.** It ran 2.4 times faster than ONNX Runtime's v2 and
+  6.6 times faster than `distil-small.en`, in a 135 MB file. Its catalog WER is 2.43% against
+  v2's 1.69%.
+- **Whisper on a CPU is this engine's weak spot.** A full `small.en` has a 12-layer decoder
+  where the distilled one has 4, and the engine decodes greedily; it took nearly twice as long
+  as today's default.
 
 ## 5. Features Cadent depends on
 
@@ -313,18 +349,25 @@ On Windows the DLLs import `MSVCP140.dll` and `VCRUNTIME140*.dll`; the freeze ha
 both, and whether it already does for its other native code was not checked. On macOS the five dylibs need signing with the rest, which
 PyInstaller does as it places them.
 
-**Download size.**
+**Download size.** Measured on the shipped macOS build: `Cadent-0.7.0-arm64.dmg` is 114 MiB
+and unpacks to a 281 MiB app (the full table is in `native-host-language.md` §1).
 
-| | Added as a third engine | Removed if it replaced Parakeet's runtime | Removed if it replaced faster-whisper |
-|---|---|---|---|
-| macOS | +9.5 MB unpacked (2.8 MB wheel) | `onnxruntime`, `onnx_asr` | `ctranslate2`, `av`, `tokenizers`, `faster_whisper` |
-| Windows | +55 MB unpacked (18.3 MB wheel) | DirectML `onnxruntime`: 66 MB unpacked, 16 MB compressed (`parakeet-runtime.md` §3) | as above |
-| Linux | +65 MB unpacked (22.9 MB wheel) | `onnxruntime-gpu`: **335 MB installed** (measured in the existing venv) | `ctranslate2` 92 MB, `av` 107 MB, `tokenizers` 12 MB (measured, scratch venv) |
+| In the macOS app today | Unpacked | Compressed (zlib) |
+|---|---|---|
+| ONNX Runtime and `onnx_asr` | 72 MiB | about 18 MiB |
+| PyAV (FFmpeg; a faster-whisper dependency Cadent never uses to decode anything) | 48 MiB | 21 MiB |
+| `tokenizers`, CTranslate2, faster-whisper | 14 MiB | 4 MiB |
+| **Speech runtimes, total** | **134 MiB (48% of the app)** | **about 43 MiB** |
+| transcribe.cpp, which would replace them | 9.5 MiB | 2.8 MiB |
 
-For scale, the v0.7.0 release assets are a 106 MiB Windows installer and a 114 MiB macOS DMG
-(`gh release view v0.7.0`). faster-whisper cannot simply be dropped while Silero VAD comes from
-it, but the engine brings its own. Whether `av` is in Cadent's frozen bundle today was not
-checked; the build decides that, not the venv.
+The Windows installer (106 MiB) could not be unpacked on q, so the same split there is open.
+From the wheels, the engine is 55 MB unpacked on Windows and 65 MB on Linux (18.3 and 22.9 MB
+compressed), most of it the Vulkan backend's 43 MB of shaders. What leaves is the DirectML
+`onnxruntime` on Windows (66 MB unpacked, 16 MB compressed, `parakeet-runtime.md` §3) and
+`onnxruntime-gpu` on Linux (**335 MB installed**, measured in the existing venv), plus
+CTranslate2, PyAV and `tokenizers` (92, 107 and 12 MB installed on Linux, scratch venv).
+
+As a third engine it would add those 9.5 to 65 MB and remove nothing.
 
 **One process with `llama-cpp-python`, or a subprocess?** Both carry their own ggml.
 
@@ -350,7 +393,7 @@ checked; the build decides that, not the venv.
   kills only the worker", with a retry in a CPU-only worker. The coding-agent app does the same
   and notes that teardown during in-flight inference segfaults, so it kills the worker instead.
   Projects that statically link two ggml copies report the linker rejecting or silently merging
-  them (`native-host-language.md` §3).
+  them (`native-host-language.md` §4).
 
 A worker process therefore answers the Windows question and the crash question together, and it
 fits how Cadent already loads speech: off the GUI thread, one transcription at a time. The
@@ -370,38 +413,65 @@ binding enforces one compute call at a time per model in any case
 
 ## 7. Fit
 
-**Behind the seam.** `SttEngine` in `cadent/stt.py` is `transcribe(audio, sample_rate,
-hotwords) -> str`, `count_tokens`, `supports_hotwords` and a `device`, and the glossary derives
-the engine from the model. A third engine fits without bending any of that:
+### Behind the seam
 
-- A third entry in `ENGINES`, and rows in `SPEECH_MODELS` with `engine="transcribe-cpp"`. Model
-  ids are unique across engines, so the GGUF rows need their own ids (Cadent's `tiny.en` and a
-  GGUF `whisper-tiny.en` are different files).
+`SttEngine` in `cadent/stt.py` is `transcribe(audio, sample_rate, hotwords) -> str`,
+`count_tokens`, `supports_hotwords` and a `device`, and the glossary derives the engine from the
+model. The engine fits without bending any of that, in Python today or in whatever replaces it:
+
+- One entry in `ENGINES`, and rows in `SPEECH_MODELS` naming GGUF files. Downloads become one
+  file per model.
 - `hotwords: str` maps to `vocabulary: list[str]`, and `supports_hotwords` becomes true for
-  Parakeet on this engine. That is new behaviour: the Settings copy that says Parakeet cannot be
-  biased would be wrong for these rows.
-- `stt_runtimes` gains the engine's rungs per platform (`auto`, `cpu`, plus `metal`, `vulkan`
-  or `cuda`). The landed rung can be read back from `model.backend` and `model.device`, which is
+  Parakeet. That is new behaviour: the Settings copy that says Parakeet cannot be biased would
+  be wrong.
+- `stt_runtimes` becomes the engine's rungs per platform (`auto`, `cpu`, plus `metal`, `vulkan`
+  or `cuda`). The landed rung is read back from `model.backend` and `model.device`, which is
   what the rule in `linux-gpu-runtimes.md` wants: landed rungs are "read off the runtime and
   never inferred".
 - **The real-encode rule still applies and is not answered by the sources.** Cadent commits to
-  a device only after a real encode (`cadent/stt.py`). The engine documents that a failed GPU *initialisation* falls back to
-  CPU; nothing documents what a GPU that initialises and then fails at first inference does,
-  and the apps that ship it treat that case as a process death. The probe would be a real
-  `run()` on a short buffer, as now.
-- Downloads are single files (`hf_hub_download` of one `.gguf`), simpler than either current
-  engine's pattern lists.
+  a device only after a real encode (`cadent/stt.py`). The engine documents that a failed GPU
+  *initialisation* falls back to CPU; nothing documents what a GPU that initialises and then
+  fails at first inference does, and the apps that ship it treat that case as a process death.
+  The probe would be a real `run()` on a short buffer, in the worker.
 - **Streaming does not fit the seam.** It needs a second method, a session that lives across
   the hold, and an injection path that types `committed` text as it arrives. That is a feature
   with its own design, not part of adopting the engine.
 
-**What a replacement would let Cadent drop.**
+### The ladder it implies
 
-| If it replaced | Dropped | Kept or gained | Blocked by |
-|---|---|---|---|
-| **Parakeet's ONNX Runtime path** | `onnx-asr`; `onnxruntime-directml` and `onnxruntime-gpu` and the `[tool.uv] override-dependencies` that arbitrates them; the Parakeet **CUDA 13 pack edition** (1.3 GB) and its R580 driver floor; the `dx12_gpu_present` probe; probe-then-discard and its ~11 s load; the DirectML per-length plan cost | Vulkan on every vendor; Metal; phrase boosting | CPU speed (§4): most machines without a usable GPU would run it on CPU, where the one comparison here has it behind. Silero VAD currently arrives through faster-whisper's `onnxruntime` requirement, so `onnxruntime` only leaves when faster-whisper does too |
-| **faster-whisper** | `ctranslate2`, `av`, `tokenizers`; the cuBLAS pack on Windows unless CUDA is kept | Metal and Vulkan for Whisper | No distil GGUFs, so the default model and two more rows have no validated equivalent; no beam search |
-| **Both** | every row above, plus the whole GPU support pack if Vulkan is judged enough (otherwise one edition, cuBLAS 12 + cudart 12, for both families) | One runtime, one ggml lineage shared in kind with cleanup | Both blockers, and a single-maintainer pre-1.0 dependency under the entire speech path |
+A lean Cadent cannot keep today's six rows: three are distil-whisper, and Whisper is the family
+this engine serves worst on a CPU. Cadent's own benches already point the same way: Parakeet v2
+beat every Whisper row on speed and accuracy on the M1 Max and on x86
+(`macos-bench-m1max.md`, `linux-parakeet-cpu-bench.md`). A ladder from the catalog, to be
+validated before it ships (§9, question 9):
+
+| Row | Model | File (Q8_0) | Catalog WER, LibriSpeech / FLEURS en | On q: private memory, time for 11 s |
+|---|---|---|---|---|
+| Fastest | `parakeet-tdt_ctc-110m` | 135 MB | 2.43% / 6.11% | 168 MiB, 1.09 s |
+| Fast and accurate (default) | `parakeet-tdt-0.6b-v2` | 730 MB, or 475 MB at Q4_K_M | 1.69% / 4.11% | 393 MiB, 5.08 s (Q4_K_M: 4.07 s) |
+| Multilingual | `parakeet-tdt-0.6b-v3` | 740 MB | 1.94% / 4.83% | not run |
+| Whisper, where a GPU will run it | `whisper-small.en`; `whisper-large-v3-turbo` | 270 MB; 886 MB | 3.09% / 6.14%; 2.01% / 4.38% | 134 MiB, 13.49 s; not run |
+| For comparison, today's default | `distil-small.en` on CTranslate2 | 336 MB | not in the catalog | 348 MiB, 7.16 s |
+| For comparison, today's recommended | Parakeet v2 on ONNX Runtime | 661 MB | | 1,130 MiB, 2.65 s |
+
+A streaming row (`parakeet-unified-en-0.6b`) can follow once its licence has been read and
+streaming has a design.
+
+### What goes, and what is lost
+
+| Goes | |
+|---|---|
+| Python packages | `faster-whisper`, `ctranslate2`, `av`, `tokenizers`, `onnx-asr`, `onnxruntime-directml`, `onnxruntime-gpu`, and the `[tool.uv] override-dependencies` that arbitrates the last two |
+| The GPU support pack | Both editions where Vulkan or Metal serves: the cuBLAS 12 pack (550 to 600 MB) and the Parakeet CUDA 13 pack (1.3 GB) with its R580 driver floor. If CUDA is wanted as a rung, one edition remains: cuBLAS 12 and cudart 12 |
+| Probes and workarounds | `dx12_gpu_present`; probe-then-discard and its ~11 s Parakeet load; the DirectML per-length plan cost; the `RTLD_LOCAL` preload that keeps cuBLAS 12 and 13 apart |
+
+| Lost | |
+|---|---|
+| The distil-whisper rows | Including today's default. The `.bin` route (§4) would keep them, unvalidated and slower |
+| Beam search | Greedy only |
+| DirectML | Windows GPUs go through Vulkan instead, which is unmeasured against it (§9, question 5) |
+| CPU speed on Parakeet v2, perhaps | 1.3 to 1.9 times slower on q; the 110M row is the answer where that matters |
+| Independence from one maintainer | Two mature runtimes are exchanged for one young one |
 
 ## 8. Measured here: the commands
 
@@ -459,6 +529,17 @@ for _ in range(6):
     time(lambda: o.recognize(pcm, sample_rate=16000)); time(lambda: s.run(pcm))
 ```
 
+**Memory and the wider speed table** (§4): one process per configuration, reading
+`/proc/self/smaps_rollup` (`Rss`, `Pss_Anon`, `Pss_File`) after import, after load and after
+four runs. Models as above plus `handy-computer/parakeet-tdt_ctc-110m-gguf` and
+`whisper-small.en-gguf` (Q8_0) and Parakeet v2 at Q4_K_M; `distil-small.en` through
+`WhisperModel(..., device="cpu", compute_type="int8", cpu_threads=4)` with `beam_size=5,
+vad_filter=True`, as `cadent/stt.py` calls it.
+
+**The macOS bundle** (§6): `gh release download v0.7.0`, `7z x Cadent-0.7.0-arm64.dmg`, then
+file sizes under `Cadent.app/Contents` summed by top-level name, with `zlib` level 6 over each
+group.
+
 **Features** (§5):
 
 ```python
@@ -501,35 +582,41 @@ other direction 0 and 2.
 
 ## 9. Recommendation, and what only a measurement can answer
 
-**Recommendation.** Adopt it as a **third engine**, starting with a macOS-only prototype that
-offers Parakeet v2 and one Whisper row on Metal. That is the cheapest place to learn the most:
-the wheel is 2.8 MB, there is no pack and no driver, Cadent has no GPU speech rung there to
-regress, and the Metal build of llama.cpp is already in the process to test coexistence
-against. Decide on replacement only after the Windows and Linux numbers exist. The evidence it
-rests on: §2 (an official Python binding and a glibc floor far under ADR 0011's), §3 (Metal in
-the default wheel), §4 (the project's Metal figures, and the CPU result against it), §5 (greedy
-only, and no streaming for Cadent's models), §6 (Linux coexistence measured, Windows not).
+**Recommendation.** Adopt `transcribe.cpp` as Cadent's **only** speech runtime, with the
+Parakeet-first ladder of §7, in a worker process. Do it in today's app first: it is a small
+change behind the existing seam, it is the largest lever on memory and on size whatever
+language Cadent ends up in, and its gate measurements are needed for the lean rewrite too. Do
+not add it as a third engine; that spends size to gain a GPU rung on one OS.
 
-For the host language: **stay on Python** for this. The binding is the same C ABI the Rust and
-Swift bindings wrap, so nothing about the engine's GPU or streaming paths is out of Python's
-reach. The reasoning is in `native-host-language.md`.
+The evidence it rests on: §4 (a third of the private memory for the same model, and a 110M rung
+that is faster than anything Cadent ships), §6 (the runtimes it replaces are 48% of the macOS
+app), §3 (Metal and Vulkan inside the default wheels, no pack), §2 (an official binding in
+every candidate language, and a glibc floor far under ADR 0011's). Against it: §4 and §5 (Whisper
+on a CPU, no distil models, no beam search) and §1 (one maintainer).
 
-**Already settled; a prototype need not re-ask.** The Python route and its glibc floor; what
+For the host language and the UI, see `native-host-language.md`: a Rust program with no toolkit
+resident, the engine and cleanup each in a worker. This recommendation does not wait on that
+one.
+
+**Already settled; a prototype need not re-ask.** The binding routes and the glibc floor; what
 each wheel contains; that CUDA needs cuBLAS 12 and cudart 12 and no cuDNN; which Cadent models
-have GGUFs; that vocabulary, VAD, tokenisation and streaming are reachable from Python; that the
-two ggml copies coexist in one Linux process on CPU.
+have GGUFs; that vocabulary, VAD, tokenisation and streaming are reachable from the binding;
+that the two ggml copies coexist in one Linux process on CPU; the memory each runtime holds for
+the models in §4; how the macOS download divides.
 
-**Open, each with its machine and smallest experiment.**
+**Open, each with its machine and smallest experiment.** Questions 9, 6 and 1 are the gates on
+the replacement, in that order.
 
 | # | Question | Machine | Smallest experiment |
 |---|---|---|---|
-| 1 | Is Metal faster than Cadent's CPU rungs on Cadent's own clips, and by how much? | `agentx` | `scripts/bench_cpu_stt.py --make-set`, then time Parakeet v2 Q8_0 and `small.en` Q8_0 on `backend="metal"` and `"cpu"` over the same ten clips, beside the script's existing ONNX Runtime and faster-whisper rows. Report median, p95 and load time. Before the engine exists behind the seam this is §8's `pair.py` with a clip loop |
+| 1 | Is Metal faster than Cadent's CPU rungs on Cadent's own clips, and by how much? | `agentx` | `scripts/bench_cpu_stt.py --make-set`, then time the §7 ladder on `backend="metal"` and `"cpu"` over the same ten clips, beside the script's existing ONNX Runtime and faster-whisper rows. Report median, p95, load time and memory |
 | 2 | Does ggml pay a first-run or first-length cost on Metal, the way DirectML does? | `agentx` | In the same run, time the first transcription after load separately, and compare ten distinct lengths against one clip repeated ten times |
-| 3 | Do the engine's Metal and llama.cpp's Metal share a process? | `agentx` | Load the cleanup model as `Cleaner` does, then transcribe on Metal, in both orders, and run each twice. Pass is correct output and no abort |
-| 4 | Does the engine share a **Windows** process with `llama-cpp-python`? | `beast` if it runs Windows; otherwise any Windows box | The 30-line script in §8 (`coexist.py`), both orders. Then inspect which `ggml-base.dll` each of `transcribe.dll` and `llama.dll` resolved (Process Explorer, or `ctypes.windll.kernel32.GetModuleFileNameW` over the loaded modules). A crash or a shared module settles it for a subprocess |
-| 5 | CUDA and Vulkan against Cadent's rungs on a discrete GPU | `beast` | Parakeet v2: engine on `cuda` and on `vulkan` against ONNX Runtime CUDA and DirectML. `small.en`: engine on `cuda` against faster-whisper `small.en` on CUDA. Eight clips of distinct lengths, as `parakeet-runtime.md` §4b. No one has published a discrete-GPU number for this engine |
-| 6 | Is the CPU path really slower than ONNX Runtime, or was that q? | Any idle x86 box; `beast` with `backend="cpu"` will do | Re-run §8's `pair.py` idle, at 4 and 8 threads, with Q8_0 and Q4_K_M, on three clip lengths. `linux-parakeet-cpu-bench.md` §2 is the ONNX Runtime side of the same question |
-| 7 | What does a GPU that initialises and then fails at first inference do: raise, fall back, or abort? | `beast` | Force the failure (`TRANSCRIBE_TEST_DEV_INIT_THROW` covers init only; for inference, request Vulkan with the model larger than free VRAM) and observe. Decides whether Cadent's probe can live in-process |
-| 8 | Does Parakeet phrase boosting rescue real misrecognitions? | q is enough (CPU, correctness only) | The vocabulary set `vocab-biasing.md` planned for hotwords: a list of terms, clips that speak them, recall with and without `vocabulary=` |
-| 9 | Are distil-whisper `.bin` files as accurate here as on CTranslate2, greedy against beam 5? | q is enough, slowly; any box | `scripts/bench_parakeet.py --wer` over the same 73 utterances: faster-whisper `distil-small.en` at beam 5 against the `.bin` on this engine |
-| 10 | Does the frozen app find and load the library? | Any build machine, one per OS | Add the hook from §6 to a scratch branch, build, and run `scripts/smoke_frozen.py` extended to load one GGUF |
+| 3 | Do the engine's Metal and llama.cpp's Metal share a process? | `agentx` | Load the cleanup model as `Cleaner` does, then transcribe on Metal, in both orders, twice each. Only matters while `llama-cpp-python` and the engine are in one process; a worker makes it moot |
+| 4 | Does the engine share a **Windows** process with `llama-cpp-python`? | `beast` if it runs Windows; otherwise any Windows box | The 30-line script in §8 (`coexist.py`), both orders, then check which `ggml-base.dll` each of `transcribe.dll` and `llama.dll` resolved. Same caveat as question 3 |
+| 5 | Vulkan and CUDA against DirectML and Cadent's CUDA rungs on a discrete GPU | `beast` | Parakeet v2 and the 110M model: engine on `vulkan` and `cuda` against ONNX Runtime on DirectML and CUDA. Eight clips of distinct lengths, as `parakeet-runtime.md` §4b. No one has published a discrete-GPU number for this engine |
+| 6 | Is Parakeet v2 really slower than ONNX Runtime on a CPU, or was that q? | Any idle x86 box; `beast` with `backend="cpu"` will do | Re-run §8's `pair.py` idle, at 4 and 8 threads, with Q8_0 and Q4_K_M and the 110M model, on three clip lengths. `linux-parakeet-cpu-bench.md` §2 is the ONNX Runtime side |
+| 7 | What does a GPU that initialises and then fails at first inference do: raise, fall back, or abort? | `beast` | Force the failure (`TRANSCRIBE_TEST_DEV_INIT_THROW` covers init only; for inference, request Vulkan with a model larger than free VRAM) and observe. Decides what the worker's probe has to catch |
+| 8 | Does Parakeet phrase boosting rescue real misrecognitions? | q is enough (correctness only) | A list of terms, clips that speak them, recall with and without `vocabulary=`, at the default boost and at the 1.5 one consumer patched in |
+| 9 | Is the new ladder at least as accurate as today's rows on Cadent's own set? | q is enough, slowly; any box | `scripts/bench_parakeet.py --wer` over the same 73 utterances: the 110M model, Parakeet v2 at Q8_0 and Q4_K_M, and `whisper-small.en`, against today's `distil-small.en` at beam 5 and Parakeet v2 on ONNX Runtime. Add the distil `.bin` if the Whisper rows are to be kept |
+| 10 | Does a frozen build find and load the library? | Any build machine, one per OS | Add the hook from §6 to a scratch branch, build, and run `scripts/smoke_frozen.py` extended to load one GGUF. Only for the Python step |
+| 11 | How long does a model take to load, cold and warm, on each backend? | `agentx`, `beast`, q | Time `Model(...)` plus a first short `run()` after dropping the page cache and again warm. Decides whether an idle worker can unload its model and reload on the next hotkey press |
