@@ -50,6 +50,14 @@
       "computedHash": "e528181cc3ef908ba6267c47ec9877d4ac904fa5e74e7fdd106d4b067a687116",
       "commit": "688f28b1fffc493a91d0d92f4a41ec1a8a853194"
     },
+    "frontend-design": {
+      "source": "anthropics/skills",
+      "sourceType": "github",
+      "skillPath": "skills/frontend-design/SKILL.md",
+      "computedHash": "83485963700bcf11d5bf78118facb301676b69d918fee2e45a95e7f1a2840f6c",
+      "commit": "719bc4d770751e89b8937629f83a2f87bcdef070",
+      "installMode": "copy"
+    },
     "git-guardrails-claude-code": {
       "source": "mattpocock/skills",
       "sourceType": "github",
@@ -84,6 +92,14 @@
       "skillPath": "skills/productivity/handoff/SKILL.md",
       "computedHash": "1b0bcb3a4fc86b2fd3ced50146d519ae7a244097b56c9ae5c806e81654fddafb",
       "commit": "1fffdf0c54d934d4cde43044cdf7477ec5284dfd"
+    },
+    "impeccable": {
+      "source": "pbakaus/impeccable",
+      "sourceType": "github",
+      "skillPath": ".agents/skills/impeccable/SKILL.md",
+      "computedHash": "d62a3e1c2444b2a21e23bb47384fe38b615616cecafe6026aea2fb78f0b8ed1a",
+      "commit": "5b8a57f563a217cdae9328ffe7adaae972be7b5c",
+      "installMode": "copy"
     },
     "implement": {
       "source": "mattpocock/skills",
