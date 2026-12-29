@@ -2,4 +2,6 @@
 # out with CRLF fails in Git Bash on its shebang ($'\r': command not found).
 # scripts/store_setup_wizard.sh is run directly by a human, so pin LF.
 *.sh text eol=lf
-impeccable.cmd -text
+# Impeccable's launchers, stored as upstream stores them: cmd.exe needs CRLF, sh needs LF.
+impeccable.cmd text eol=crlf
+**/skills/impeccable/scripts/impeccable text eol=lf
