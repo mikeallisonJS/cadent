@@ -379,7 +379,7 @@ Runtime and 0.87 s for `distil-small.en`, against 0.30 and 0.78 s then on a shor
 One process per runtime on q, after four transcriptions of an 11 s clip (each figure includes
 about 30 MiB of Python and numpy):
 
-| Runtime and model | RSS | anonymous | file-backed |
+| Runtime and model | RSS | anonymous (`Pss_Anon`) | file-backed (`Pss_File`) |
 |---|---|---|---|
 | ONNX Runtime, Parakeet v2 int8 (today's recommended) | 1,172 MiB | **1,130 MiB** | 31 MiB |
 | faster-whisper, `distil-small.en` int8 (today's default) | 420 MiB | 348 MiB | 60 MiB |
@@ -387,6 +387,12 @@ about 30 MiB of Python and numpy):
 | transcribe.cpp, Parakeet v2 Q4_K_M | 913 MiB | 404 MiB | 496 MiB |
 | transcribe.cpp, `parakeet-tdt_ctc-110m` Q8_0 | 385 MiB | 168 MiB | 205 MiB |
 | transcribe.cpp, `whisper-small.en` Q8_0 | 477 MiB | 134 MiB | 331 MiB |
+
+The columns are the kernel's `Rss`, `Pss_Anon` and `Pss_File` for the process. `Pss_File`
+counts every mapped file, the runtime's libraries as well as the weights: about 75 MiB of it is
+libraries for the engine and 18 to 25 MiB for the other two. Where this note says "private
+memory" of a q figure it means the anonymous column; each runtime ran alone in its process, so
+none of it was shared. The Windows figures further down are true private memory (`uss`).
 
 The engine memory-maps its weights
 ([E `README.md` L212](https://github.com/handy-computer/transcribe.cpp/blob/v0.6.0/README.md#L212)),
@@ -496,7 +502,9 @@ dictation there.
 
 ### Measured: accuracy on Cadent's own set
 
-The 73 utterances and scoring of `scripts/bench_parakeet.py --wer`, 1,150 words ([B]):
+The 73 utterances and scoring of `scripts/bench_parakeet.py --wer`, 1,150 words. `--wer`
+itself only knows today's two engines, so the bench drove each runtime from a separate script
+that reuses that file's samples, normalisation and edit count (`wer.py` in [B]):
 
 | | runtime | errors | WER |
 |---|---|---|---|
@@ -808,7 +816,9 @@ replaces them. Times are for a dictation of 9 to 12 s; CPU is 4 to 8 threads on 
 
 ## 8. Measured here: the commands
 
-These are q's. The Windows commands and scripts are in the two bench notes. All on q (see the
+These are q's, and the fragments that read `/proc` are Linux-only. The Windows and macOS
+commands and scripts, including the Windows check of which `ggml` DLL each library resolved,
+are in the three bench notes. All on q (see the
 top of this note), in a scratch `uv` environment on Python 3.12, outside the repository.
 
 ```sh
@@ -851,15 +861,33 @@ with t.Model("parakeet-tdt-0.6b-v2-Q8_0.gguf", backend="cpu") as m, m.session(n_
 ```
 
 **`pair.py`, the CPU comparison** (§4): both models loaded in one process, one warm-up each,
-then six alternating timed runs.
+then six alternating timed runs. The script as run, less two diagnostic prints, invoked as
+`python pair.py jfk.wav parakeet-tdt-0.6b-v2-Q8_0.gguf <onnx dir> 4`:
 
 ```python
-so = ort.SessionOptions(); so.intra_op_num_threads = 4
+import sys, time, wave
+import numpy as np
+import onnxruntime as ort
+import onnx_asr
+import transcribe_cpp as t
+
+def wav(path):
+    with wave.open(path) as w:
+        return np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float32) / 32768.0
+
+pcm = wav(sys.argv[1]); gguf = sys.argv[2]; onnx_dir = sys.argv[3]; threads = int(sys.argv[4])
+so = ort.SessionOptions(); so.intra_op_num_threads = threads
 o = onnx_asr.load_model("nemo-parakeet-tdt-0.6b-v2", path=onnx_dir, quantization="int8",
                         providers=["CPUExecutionProvider"], sess_options=so)
-s = t.Model(gguf, backend="cpu").session(n_threads=4)
-for _ in range(6):
-    time(lambda: o.recognize(pcm, sample_rate=16000)); time(lambda: s.run(pcm))
+m = t.Model(gguf, backend="cpu"); s = m.session(n_threads=threads)
+o.recognize(pcm, sample_rate=16000); s.run(pcm)
+a, b = [], []
+for i in range(6):
+    t0 = time.perf_counter(); ro = o.recognize(pcm, sample_rate=16000); a.append(time.perf_counter() - t0)
+    t0 = time.perf_counter(); rg = s.run(pcm); b.append(time.perf_counter() - t0)
+print("onnxruntime int8  min/median s:", round(min(a), 3), round(sorted(a)[len(a) // 2], 3))
+print("transcribe.cpp Q8 min/median s:", round(min(b), 3), round(sorted(b)[len(b) // 2], 3))
+print("ort text:", ro); print("tcpp text:", rg.text)
 ```
 
 **Memory and the wider speed table** (§4): one process per configuration, reading
@@ -920,8 +948,9 @@ Windows and Linux, Metal on macOS, CPU beneath both, no CUDA build and no GPU su
 all-Parakeet ladder of §7 with v2 at Q4_K_M as the default on every platform; in a worker
 process that starts at launch, warms up once, unloads when idle and closes its model before it
 exits. Do it in today's app first, ahead of any rewrite: it is the largest lever on memory and
-size in any language, and on Windows it is also a large speed-up for anyone with a GPU. It is
-not a small change, because on Windows the worker is required while `llama-cpp-python` is in
+size in any language, and on the two Windows GPUs measured it is also five to ten times faster
+than today's Parakeet on DirectML (against today's default model on CUDA, 0.054 s against 0.073
+s on the RTX 4090). It is not a small change, because on Windows the worker is required while `llama-cpp-python` is in
 the same app.
 
 The macOS bench did not change this recommendation. It replaced the project's figures with

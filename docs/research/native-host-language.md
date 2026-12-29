@@ -37,9 +37,12 @@ only while it is open.**
 
 - **Most of the weight is not Python and not Qt.** With Parakeet v2 loaded, today's Cadent
   holds 1,015 MiB on Linux, of which about 910 is ONNX Runtime's copy of the model, and commits
-  1,974 MiB on Windows. Swapping the speech runtime for `transcribe.cpp` turns about 740 MiB of
-  that into file-backed pages the OS can reclaim, and removes 47 to 48% of the installed app
-  (§1). That lever is language-independent and is the first thing to pull.
+  1,974 MiB on Windows. Swapping the speech runtime for `transcribe.cpp` cuts the runtime's
+  anonymous memory by about 730 MiB on Linux; the weights then sit in file-backed pages the OS
+  can reclaim, about 500 MiB of them for the default Q4_K_M file. The runtimes it replaces are
+  47 to 48% of the installed app. Net of the engine that takes their place, the app shrinks by
+  about 44% on macOS and 35% on Windows, and the download by about 35% and 30% (§1; companion
+  note §6). That lever is language-independent and is the first thing to pull.
 - **Qt is the second lever, Python the third.** Idle with no model, Cadent holds 105 MiB: about
   13 for the interpreter, 27 for numpy, PortAudio and Cadent's own non-UI code, and 65 for Qt
   and the UI. A Rust process doing the resident job (tray registration, audio host) measured
@@ -71,7 +74,7 @@ adapter, because q has no display. That leaves out the hotkey hook and the porta
 read these as a floor. Each row is the process after it settled, sampled for two minutes or
 more.
 
-| State | RSS | of which anonymous | Idle CPU |
+| State | RSS | of which anonymous (`Pss_Anon`) | Idle CPU |
 |---|---|---|---|
 | Idle, first-run wizard up, no speech model | 105 MiB | 48 MiB | 0.1 to 0.3% of one core |
 | `distil-small.en` loaded (the default model; CTranslate2, CPU) | 583 MiB | 395 MiB | 0.2% |
@@ -93,7 +96,7 @@ speech libraries import lazily and cost nothing until a model loads.
 Where the loaded memory goes, one runtime per process, after four transcriptions of an 11 s
 clip (each figure includes about 30 MiB of Python and numpy):
 
-| Runtime and model | RSS | anonymous | file-backed |
+| Runtime and model | RSS | anonymous (`Pss_Anon`) | file-backed (`Pss_File`) |
 |---|---|---|---|
 | ONNX Runtime, Parakeet v2 int8 (today) | 1,172 MiB | **1,130 MiB** | 31 MiB |
 | transcribe.cpp, Parakeet v2 Q8_0 | 1,168 MiB | **393 MiB** | 762 MiB |
@@ -101,6 +104,12 @@ clip (each figure includes about 30 MiB of Python and numpy):
 | transcribe.cpp, `parakeet-tdt_ctc-110m` Q8_0 | 385 MiB | 168 MiB | 205 MiB |
 | faster-whisper, `distil-small.en` int8 (today's default) | 420 MiB | 348 MiB | 60 MiB |
 | transcribe.cpp, `whisper-small.en` Q8_0 | 477 MiB | 134 MiB | 331 MiB |
+
+The columns are the kernel's `Rss`, `Pss_Anon` and `Pss_File` for the process. `Pss_File`
+counts every mapped file, the runtime's libraries as well as the weights: about 75 MiB of it is
+libraries for the engine and 18 to 25 MiB for the other two. Where this note says "private
+memory" of a q figure it means the anonymous column; each runtime ran alone in its process, so
+none of it was shared.
 
 The engine memory-maps its weights. Anonymous memory is the process's own and cannot be given
 back; file-backed pages are the model file in the page cache, which the OS reclaims under
@@ -189,7 +198,7 @@ compiles shaders once, for 3 to 5 s (companion note §3).
 
 | Criterion | Today | Largest lever | Second | Third |
 |---|---|---|---|---|
-| Memory, model loaded | 1,015 MiB on Linux; 1,974 MiB committed on Windows (Parakeet v2) | the speech runtime: about 740 MiB becomes reclaimable | model choice: the 110M Parakeet holds 385 MiB | unloading an idle model: reload is under a second |
+| Memory, model loaded | 1,015 MiB on Linux; 1,974 MiB committed on Windows (Parakeet v2) | the speech runtime: about 730 MiB less anonymous memory, with the weights (about 500 MiB at Q4_K_M, 760 at Q8_0) in reclaimable file-backed pages instead | model choice: the 110M Parakeet holds 385 MiB | unloading an idle model: reload is under a second |
 | Memory, idle | 105 MiB | Qt and the UI: 65 MiB | Python: up to 34 MiB | |
 | Idle CPU | 0.1 to 0.2% | already low; nothing to win | | |
 | Download | 114 MiB (macOS), 107 MiB (Windows) | the speech runtimes: about 43 and 50 MiB compressed | Qt: about 27 and 25 MiB | Python with numpy: about 21 and 23 MiB |
@@ -440,9 +449,11 @@ moved the reasons around.
   A slow disk is unmeasured.
 - **Starting early.** Both GPU backends compile shaders once: Vulkan at the first run, Metal
   when the library initialises, about 5 s per app ([A]). In the Python binding that is inside
-  `import transcribe_cpp`; in a native host it is the call that initialises the backends. Either
-  way it happens before a model is named, so it belongs in the worker, started in the
-  background at launch and never on the path of a key press.
+  `import transcribe_cpp`; in a native host it is the call that initialises the backends, and
+  it happens before a model is named. Vulkan's cost comes later, at the first transcription.
+  So starting the worker is not enough by itself: at launch, in the background, it initialises
+  the backends, loads the model and runs one short buffer, which covers both, and none of it is
+  on the path of a key press.
 - **Crash containment: weaker than it looked, not gone.** App A's own words: "A GPU driver
   fault, `GGML_ASSERT` abort, or hang then kills only the worker". The failures that could be
   provoked on beast did not need it: a GPU that cannot allocate raises an error from load or
@@ -582,13 +593,16 @@ build and no GPU support pack.
 **Order.**
 
 1. **Swap the speech runtime in today's app.** It is the largest lever on memory and on size,
-   its accuracy gate has passed, and on Windows it is five to ten times faster for anyone with
-   a GPU.
+   its accuracy gate has passed, and on the two Windows GPUs measured it is five to ten times
+   faster than today's Parakeet on DirectML. Against today's default model on CUDA the gain is
+   smaller: 0.054 s against 0.073 s on the RTX 4090. Other GPUs are unmeasured.
    It is not a small change: the engine has to run in a worker process, because it cannot share
    a Windows process with `llama-cpp-python`. That worker's protocol (load, warm up, run,
    unload) is the one the Rust program needs, so the design is not thrown away. If the rewrite
-   never happens, this alone takes Cadent's private memory with Parakeet v2 loaded from about
-   940 MiB to about 400 on Linux.
+   never happens, this alone should take Cadent's anonymous memory with Parakeet v2 loaded from
+   about 940 MiB to about 400 on Linux. The 940 is Cadent itself; the 400 is an estimate, the
+   idle app's 48 MiB plus what the engine held in a process of its own, and has not been
+   measured in the app.
 2. **The prototype below.**
 3. **Port the adapters one target at a time**, each against its ADRs: Windows, macOS, X11,
    then the Wayland portal tier.
