@@ -17,25 +17,30 @@ import math
 from collections.abc import Callable
 from pathlib import Path
 
-from PySide6.QtCore import QRect, Qt
+from PySide6.QtCore import QEvent, QObject, QRect, Qt
 from PySide6.QtGui import QFontMetricsF, QKeySequence, QPalette, QShortcut
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QFrame,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
     QPushButton,
     QStyle,
     QStyleOptionComboBox,
     QStylePainter,
+    QTableView,
     QVBoxLayout,
     QWidget,
 )
 
 from .. import a11y, platform
-from ..theme.manager import tracked_caps
+from ..theme.manager import high_contrast_active, tracked_caps
 
 COMBO_CHARS = 22
+COLUMN_MIN_WIDTH = 72
+WINDOW_BANNER = "WindowBanner"
 
 
 def open_in_explorer(path: Path) -> None:
@@ -69,8 +74,14 @@ def page_title(text: str) -> QLabel:
     Distinct from `caps()`, which names a *card* inside a pane. The sidebar
     already says which group you are in, so repeating the group here — as the
     first cut did — reads as the nav rail leaking into the page.
+
+    The indent is pinned to zero because the stylesheet's padding under the
+    title counts as a frame, and a framed QLabel indents its text by half an
+    "x" — which set every title 7px to the right of the cards beneath it.
     """
-    return label(text, "PageTitle", wrap=False)
+    title = label(text, "PageTitle", wrap=False)
+    title.setIndent(0)
+    return title
 
 
 def caps(text: str, t: dict, name: str = "Caps") -> QLabel:
@@ -200,6 +211,8 @@ def row(t: dict, title: str, control: QWidget | None = None, *,
     layout.addLayout(left, 1)
     layout.addSpacing(int(t["sp_3"]))
     if control is not None:
+        if isinstance(control, QCheckBox) and not control.text():
+            control.setProperty("captionedByRow", True)
         layout.addWidget(control, 0, Qt.AlignmentFlag.AlignVCenter)
         a11y.bind_label(title_label, control)
         description = " ".join(part for part in (desc, hint) if part)
@@ -208,21 +221,81 @@ def row(t: dict, title: str, control: QWidget | None = None, *,
     return frame
 
 
+class _Card(QFrame):
+    def __init__(self, rows: list[QWidget]) -> None:
+        super().__init__()
+        self.setObjectName("Card")
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 4, 0, 4)
+        layout.setSpacing(0)
+        self._rows = rows
+        self._separators: dict[QWidget, QFrame] = {}
+        for i, child in enumerate(rows):
+            if i:
+                separator = QFrame()
+                separator.setObjectName("RowSep")
+                separator.setFixedHeight(1)
+                layout.addWidget(separator)
+                self._separators[child] = separator
+            layout.addWidget(child)
+            child.installEventFilter(self)
+        self._show_separators_between_shown_rows()
+
+    def _show_separators_between_shown_rows(self) -> None:
+        row_above = False
+        for child in self._rows:
+            shown = not child.isHidden()
+            separator = self._separators.get(child)
+            if separator is not None:
+                separator.setVisible(shown and row_above)
+            row_above = row_above or shown
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        if event.type() in (QEvent.Type.ShowToParent,
+                            QEvent.Type.HideToParent):
+            self._show_separators_between_shown_rows()
+        return False
+
+
 def card(rows: list[QWidget]) -> QFrame:
-    """A rounded section card with hairline row separators."""
-    frame = QFrame()
-    frame.setObjectName("Card")
-    layout = QVBoxLayout(frame)
-    layout.setContentsMargins(0, 4, 0, 4)
-    layout.setSpacing(0)
-    for i, child in enumerate(rows):
-        if i:
-            separator = QFrame()
-            separator.setObjectName("RowSep")
-            separator.setFixedHeight(1)
-            layout.addWidget(separator)
-        layout.addWidget(child)
-    return frame
+    """A rounded section card with hairline row separators.
+
+    A separator belongs to the row beneath it and is hidden with it, so a
+    card whose last row is hidden ends on its own border rather than on a
+    stray hairline just above it.
+    """
+    return _Card(rows)
+
+
+def plain_table(table: QTableView, *, fitted: tuple[int, ...] = (),
+                stretched: int | None = None) -> None:
+    """Dress a table the way every table in the app is dressed.
+
+    Rows are divided by the stylesheet's hairline alone — with the grid on as
+    well, every cell wore two lines. Under a contrast theme there is no
+    stylesheet and so no hairline, and the grid stays on to do the dividing.
+    That is decided when the table is built, like the rest of a window's
+    tokens: a table already on screen keeps what it has until its window is
+    next opened.
+
+    Header captions sit left, over the text they name. `fitted` columns take
+    the width of their content, so a timestamp is never elided to make room
+    for nothing, and `stretched` takes whatever is left. No column is narrower
+    than `COLUMN_MIN_WIDTH`, which is what keeps an empty table's headings
+    from bunching up at its left edge.
+    """
+    table.setShowGrid(high_contrast_active())
+    table.verticalHeader().setVisible(False)
+    header = table.horizontalHeader()
+    header.setDefaultAlignment(Qt.AlignmentFlag.AlignLeft
+                               | Qt.AlignmentFlag.AlignVCenter)
+    header.setHighlightSections(False)
+    header.setMinimumSectionSize(COLUMN_MIN_WIDTH)
+    for column in fitted:
+        header.setSectionResizeMode(column,
+                                    QHeaderView.ResizeMode.ResizeToContents)
+    if stretched is not None:
+        header.setSectionResizeMode(stretched, QHeaderView.ResizeMode.Stretch)
 
 
 def link(text: str, on_click: Callable[[], None]) -> QPushButton:
@@ -238,6 +311,10 @@ class Notice(QFrame):
     GLOSSARY.md's "toast, never a prompt" holds throughout: the unreadable
     config, the malformed vocabulary file and the divergence line are all
     inline error states with actions rather than dialogs.
+
+    `kind` is the stylesheet name it wears. The default is a rounded box that
+    sits among a pane's cards; `WINDOW_BANNER` is the full-width strip for a
+    notice about the whole window, whose text starts at the page's own gutter.
     """
 
     def __init__(self, t: dict, text: str, actions: list[tuple[str, Callable]],
@@ -245,9 +322,10 @@ class Notice(QFrame):
         super().__init__()
         self.setObjectName(kind)
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(int(t["sp_3"]), int(t["sp_2"]),
-                                  int(t["sp_3"]), int(t["sp_2"]))
-        layout.setSpacing(int(t["sp_2"]))
+        gutter = int(t["sp_6"] if kind == WINDOW_BANNER else t["sp_3"])
+        layout.setContentsMargins(gutter, int(t["sp_2"]),
+                                  gutter, int(t["sp_2"]))
+        layout.setSpacing(int(t["sp_3"]))
         self.message = label(text, "RowDesc")
         layout.addWidget(self.message, 1)
         for caption, handler in actions:

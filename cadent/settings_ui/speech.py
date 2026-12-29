@@ -22,7 +22,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QSignalBlocker, Signal
+from PySide6.QtCore import QSignalBlocker, Qt, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -101,7 +101,7 @@ class SpeechPane(QWidget):
         self.download_button = QPushButton(DOWNLOAD)
         self.download_button.setObjectName("Accent")
         self.download_button.clicked.connect(self._on_download_clicked)
-        layout.addWidget(self.download_button)
+        layout.addWidget(self.download_button, 0, Qt.AlignmentFlag.AlignLeft)
         self.download_bar = QProgressBar()
         self.download_bar.setRange(0, 100)
         self.download_bar.setTextVisible(False)

@@ -21,7 +21,8 @@ from .pixmaps import PixmapSet
 
 _APP = """
 /* ---- windows and text ------------------------------------------------- */
-QWidget#Root, QDialog#Root { background: ${bg}; }
+QWidget#Root, QDialog#Root, QMessageBox { background: ${bg}; }
+QWidget#Footer { background: ${bg}; border-top: 1px solid ${sidebar_border}; }
 QWidget#Pane { background: transparent; }
 
 QLabel { color: ${text}; font-family: ${font_family}; font-size: ${fs_body}pt; }
@@ -50,7 +51,7 @@ QLabel#ChipMuted  { background: ${input_bg}; border: 1px solid ${field_border};
 /* ---- sidebar (a QListWidget: one tab stop, arrow keys, §8.3) ----------- */
 QListWidget#Sidebar {
     background: ${bg_sidebar}; border: none;
-    border-right: 1px solid ${sidebar_border};
+    border-right: 1px solid ${sidebar_border}; border-radius: 0;
     outline: 0; padding: ${sp_3}px ${sp_2}px; }
 /* Row height is this padding. A QListWidgetItem's default sizeHint is
    QSize(-1, -1) — *invalid* — so building a hint on top of it produces
@@ -89,26 +90,39 @@ QFrame#Banner   { background: ${accent_soft_bg};
                   border-radius: ${r_row}px; }
 QFrame#Undo     { background: ${input_bg}; border: 1px solid ${field_border};
                   border-radius: ${r_row}px; }
+/* A notice about the whole window runs edge to edge above the page, ruled
+   off underneath. Boxed like a pane's own notice it had nowhere to sit: a
+   rounded card pressed into the window's corner with no margin round it. */
+QFrame#WindowBanner { background: ${accent_soft_bg}; border: none;
+                  border-bottom: 1px solid ${accent_soft_border}; }
 
 /* ---- text inputs ------------------------------------------------------- */
 QLineEdit, QSpinBox, QPlainTextEdit, QTextEdit {
     background: ${input_bg}; border: 1px solid ${field_border};
     border-radius: ${r_field}px; padding: 6px 12px; color: ${text};
     selection-background-color: ${selected}; selection-color: ${text};
+    placeholder-text-color: ${text_faint};
     font-family: ${font_family}; font-size: ${fs_body}pt; }
 QLineEdit:hover, QSpinBox:hover { border-color: ${border_strong}; }
 QLineEdit:focus, QSpinBox:focus, QPlainTextEdit:focus, QTextEdit:focus {
     border-color: ${accent_fill_a}; }
 QLineEdit:disabled, QSpinBox:disabled { color: ${text_faint}; }
-QSpinBox::up-button, QSpinBox::down-button { width: 16px; border: none;
-    background: transparent; }
-QSpinBox::up-arrow, QSpinBox::down-arrow { width: 7px; height: 7px;
-    background: ${text_dim}; border-radius: 3px; }
+QSpinBox { padding-right: ${combo_arrow_w}px; }
+QSpinBox::up-button, QSpinBox::down-button {
+    width: ${combo_arrow_w}px; border: none; background: transparent;
+    subcontrol-origin: border; }
+QSpinBox::up-button { subcontrol-position: top right; }
+QSpinBox::down-button { subcontrol-position: bottom right; }
+QSpinBox::up-arrow, QSpinBox::down-arrow {
+    width: ${spin_arrow_w}px; height: ${spin_arrow_h}px; }
+QSpinBox::up-arrow { image: url(${spin_up}); }
+QSpinBox::down-arrow { image: url(${spin_down}); }
 
 /* ---- combo box: all-or-nothing, so every sub-control is here ----------- */
 QComboBox {
     background: ${input_bg}; border: 1px solid ${field_border};
     border-radius: ${r_field}px; padding: 6px 12px; color: ${text};
+    placeholder-text-color: ${text_faint};
     font-family: ${font_family}; font-size: ${fs_body}pt; min-width: 8em; }
 QComboBox:hover { border-color: ${border_strong}; }
 QComboBox:focus { border-color: ${accent_fill_a}; }
@@ -129,6 +143,11 @@ QCheckBox::indicator { width: ${toggle_w}px; height: ${toggle_h}px;
     image: url(${toggle_off}); }
 QCheckBox::indicator:checked { image: url(${toggle_on}); }
 QCheckBox:disabled { color: ${text_faint}; }
+/* A toggle captioned by its row sits at the row's right edge, where the gap
+   reserved for a caption of its own would push it in from the controls
+   around it. `widgets.row()` sets the property: `[text=""]` cannot, because
+   an unset caption is a null string and a null attribute never matches. */
+QCheckBox[captionedByRow="true"] { spacing: 0; }
 
 QRadioButton { color: ${text}; font-family: ${font_family};
                font-size: ${fs_row}pt; spacing: 10px; }
@@ -153,11 +172,12 @@ QPushButton#Accent:hover {
         stop:0 ${accent_fill_hover_a}, stop:1 ${accent_fill_hover_b}); }
 QPushButton#Accent:disabled { background: ${input_bg}; color: ${text_faint}; }
 QPushButton#Danger { border-color: ${danger}; color: ${danger}; }
+QPushButton#Danger:disabled { border-color: ${border}; color: ${text_faint}; }
 /* The chord recorder while it listens (#63): accent border, no hover swap. */
 QPushButton#ChordRecorder[recording="true"],
 QPushButton#ChordRecorder[recording="true"]:hover {
     border-color: ${accent_fill_a}; color: ${accent_text}; }
-QPushButton#Link { border: none; padding: 2px 4px; color: ${accent_text};
+QPushButton#Link { border: none; padding: 2px 0; color: ${accent_text};
     font-size: ${fs_desc}pt; text-align: left; }
 QPushButton#Link:hover { color: ${accent_fill_a}; }
 QPushButton#RowAction { border: none; padding: 4px 8px; color: ${text_dim};
@@ -169,10 +189,11 @@ QPushButton#RowAction:hover { color: ${danger}; }
    Wears the accent gradient the primary button wears: this bar only ever
    appears where that button was, reporting on what pressing it started. */
 QProgressBar { background: ${input_bg}; border: 1px solid ${field_border};
-    border-radius: ${r_field}px; height: 8px; text-align: center;
+    border-radius: ${progress_r}px; min-height: ${progress_h}px;
+    max-height: ${progress_h}px; text-align: center;
     color: ${text_dim}; font-family: ${font_family};
     font-size: ${fs_desc}pt; }
-QProgressBar::chunk { border-radius: ${r_field}px;
+QProgressBar::chunk { border-radius: ${progress_chunk_r}px;
     background: qlineargradient(x1:0,y1:0,x2:1,y2:0,
         stop:0 ${accent_fill_a}, stop:1 ${accent_fill_b}); }
 
@@ -198,10 +219,27 @@ QTableView, QTableWidget {
     font-family: ${font_family}; font-size: ${fs_body}pt; outline: 0; }
 QTableView::item, QTableWidget::item { padding: 6px 8px;
     border-bottom: 1px solid ${border}; }
+/* The header is square and the table is not, so the two end sections carry
+   the table's own corner or they paint over its rounded border. */
+QHeaderView { background: transparent; border: none; }
 QHeaderView::section {
     background: ${bg_sidebar}; color: ${text_faint};
     border: none; border-bottom: 1px solid ${border};
-    padding: 6px 8px; font-size: ${fs_caps}pt; font-weight: ${fw_bold}; }
+    padding: 7px 8px 7px 11px; font-size: ${fs_caps}pt;
+    font-weight: ${fw_bold}; }
+QHeaderView::section:first { border-top-left-radius: ${r_table_inner}px; }
+QHeaderView::section:last { border-top-right-radius: ${r_table_inner}px; }
+QHeaderView::section:only-one {
+    border-top-left-radius: ${r_table_inner}px;
+    border-top-right-radius: ${r_table_inner}px; }
+/* The sort arrow is the spin box's chevron: left to the base style it is a
+   near-black triangle, which the dark column's header all but hides. */
+QHeaderView::up-arrow, QHeaderView::down-arrow {
+    width: ${spin_arrow_w}px; height: ${spin_arrow_h}px;
+    subcontrol-origin: padding; subcontrol-position: center right;
+    right: ${sp_3}px; }
+QHeaderView::up-arrow { image: url(${spin_up}); }
+QHeaderView::down-arrow { image: url(${spin_down}); }
 QTableCornerButton::section { background: ${bg_sidebar}; border: none; }
 
 /* ---- the tray menu is a real widget and follows the theme (§3.2) ------- */
@@ -257,6 +295,8 @@ def render(t: dict, pixmaps: PixmapSet) -> str:
     """The whole stylesheet for one theme."""
     return TEMPLATE.substitute(
         chevron=pixmaps.chevron,
+        spin_up=pixmaps.spin_up,
+        spin_down=pixmaps.spin_down,
         toggle_off=pixmaps.toggle_off,
         toggle_on=pixmaps.toggle_on,
         radio_off=pixmaps.radio_off,

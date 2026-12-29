@@ -9,11 +9,11 @@ from __future__ import annotations
 import sqlite3
 from datetime import datetime
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,
     QHBoxLayout,
-    QLabel,
     QLineEdit,
     QMessageBox,
     QPlainTextEdit,
@@ -26,6 +26,13 @@ from PySide6.QtWidgets import (
 
 from . import a11y, settings
 from .history import History
+from .settings_ui.widgets import label, plain_table
+from .theme.tokens import BASE
+
+_MARGIN = int(BASE["sp_5"])
+_GAP = int(BASE["sp_3"])
+_TIGHT = int(BASE["sp_2"])
+EMPTY_HISTORY = "No dictations yet."
 
 _PREVIEW_CHARS = 120
 
@@ -40,22 +47,27 @@ class DetailDialog(QDialog):
 
     def __init__(self, row: sqlite3.Row, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        self.setObjectName("Root")
         when = datetime.fromtimestamp(row["ts"]).strftime("%Y-%m-%d %H:%M")
         self.setWindowTitle(f"Cadent — Dictation {when}")
-        self.resize(600, 400)
+        self.resize(640, 460)
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(_MARGIN, _MARGIN, _MARGIN, _MARGIN)
+        layout.setSpacing(_GAP)
         app = settings.app_display_name(row["app_name"] or "") or "?"
         meta = f"{when} · {app} · {row['mode'] or '?'} mode"
-        layout.addWidget(QLabel(meta))
-        layout.addLayout(self._text_block("Raw transcript", row["raw_text"]))
+        layout.addWidget(label(meta, "RowDesc"))
+        layout.addLayout(self._text_block("Raw transcript", row["raw_text"]), 1)
         if row["cleaned_text"]:
-            layout.addLayout(self._text_block("Inserted text", row["cleaned_text"]))
+            layout.addLayout(
+                self._text_block("Inserted text", row["cleaned_text"]), 1)
 
     def _text_block(self, title: str, text: str) -> QVBoxLayout:
         block = QVBoxLayout()
+        block.setSpacing(_TIGHT)
         head = QHBoxLayout()
-        label = QLabel(title)
-        head.addWidget(label)
+        heading = label(title, "RowTitle", wrap=False)
+        head.addWidget(heading)
         head.addStretch()
         copy_btn = QPushButton("Copy")
         copy_btn.setAccessibleName(f"Copy {title.lower()}")
@@ -64,7 +76,7 @@ class DetailDialog(QDialog):
         block.addLayout(head)
         view = QPlainTextEdit(text)
         view.setReadOnly(True)
-        a11y.bind_label(label, view)
+        a11y.bind_label(heading, view)
         block.addWidget(view)
         return block
 
@@ -74,8 +86,10 @@ class HistoryWindow(QWidget):
         super().__init__()
         self.history = history
         self._rows: list[sqlite3.Row] = []
+        self.setObjectName("Root")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         self.setWindowTitle("Cadent — History")
-        self.resize(800, 500)
+        self.resize(900, 560)
 
         self.search_box = QLineEdit(placeholderText="Search dictations…")
         self.search_box.setAccessibleName("Search dictations")
@@ -85,27 +99,39 @@ class HistoryWindow(QWidget):
         self.copy_cleaned_btn = QPushButton("Copy cleaned")
         self.copy_cleaned_btn.clicked.connect(lambda: self._copy_selected("cleaned_text"))
         self.delete_btn = QPushButton("Delete")
+        self.delete_btn.setObjectName("Danger")
         self.delete_btn.clicked.connect(self._delete_selected)
         self.delete_all_btn = QPushButton("Delete all…")
+        self.delete_all_btn.setObjectName("Danger")
         self.delete_all_btn.clicked.connect(self._delete_all)
 
         self.table = QTableWidget(0, 4)
         self.table.setAccessibleName("Dictations")
         self.table.setHorizontalHeaderLabels(["When", "App", "Mode", "Text"])
-        self.table.horizontalHeader().setStretchLastSection(True)
+        plain_table(self.table, fitted=(0, 1, 2), stretched=3)
+        self.table.setWordWrap(False)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.itemSelectionChanged.connect(self._refresh_buttons)
         self.table.itemDoubleClicked.connect(self._show_detail)
 
+        self.empty = label(EMPTY_HISTORY, "RowHint")
+
         top = QHBoxLayout()
-        top.addWidget(self.search_box)
-        for btn in (self.copy_raw_btn, self.copy_cleaned_btn,
-                    self.delete_btn, self.delete_all_btn):
-            top.addWidget(btn)
+        top.setSpacing(_TIGHT)
+        top.addWidget(self.search_box, 1)
+        top.addSpacing(_TIGHT)
+        top.addWidget(self.copy_raw_btn)
+        top.addWidget(self.copy_cleaned_btn)
+        top.addSpacing(_GAP)
+        top.addWidget(self.delete_btn)
+        top.addWidget(self.delete_all_btn)
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(_MARGIN, _MARGIN, _MARGIN, _MARGIN)
+        layout.setSpacing(_GAP)
         layout.addLayout(top)
-        layout.addWidget(self.table)
+        layout.addWidget(self.table, 1)
+        layout.addWidget(self.empty)
         self.refresh()
 
     def refresh(self) -> None:
@@ -117,6 +143,7 @@ class HistoryWindow(QWidget):
             app = settings.app_display_name(r["app_name"] or "")
             for col, val in enumerate([when, app, r["mode"] or "", text]):
                 self.table.setItem(i, col, QTableWidgetItem(val))
+        self.empty.setVisible(not self._rows and not self.search_box.text())
         self._refresh_buttons()
 
     def _selected_row(self) -> sqlite3.Row | None:
