@@ -18,14 +18,21 @@ Answers questions 5 (AMD half), 6 and 11 of [`transcribe-cpp-engine.md`](transcr
   Spotify and a remote-desktop service. Everything outside the bench used 1.5 to 7 of the 32
   logical CPUs, usually about 3. LM Studio was running with no model loaded.
 
+**Which ONNX weights.** `istupakov/parakeet-tdt-0.6b-v2-onnx` was re-exported between 2026-12-16
+and 2026-12-23, and the two exports behave differently (§1, §2). "New" is `13288b36` (the current
+head, encoder 636 MB); "old" is `5ac8d5d6` (encoder 652 MB), whose three ONNX files are the same,
+by SHA-256, as the ones the Cadent installed on this machine holds. ONNX Runtime rows are the new
+export unless they say old.
+
 Audio is `samples/jfk.wav` (11.0 s) and the ten SAPI clips `scripts/bench_cpu_stt.py --make-set`
 writes (1.4 to 56.9 s).
 
 ## 1. CPU: Parakeet v2 (question 6)
 
 **Yes, the engine really is slower.** Parakeet v2 at Q8_0 takes 2.1 to 2.5 times as long as ONNX
-Runtime's int8 at the 11 s and 34 s lengths, at Q4_K_M about 1.5 to 1.7 times. The 110M model is
-faster than ONNX Runtime's v2.
+Runtime's int8 at the 11 s and 34 s lengths, at Q4_K_M about 1.4 to 1.7 times. Against the old
+export the Q8_0 gap is 1.6 to 2.3 times at those lengths. The 110M model is faster than ONNX
+Runtime's v2.
 
 All four models in one process, alternating, five rounds, pinned to one logical CPU per physical
 core on the first die. Seconds, median (best):
@@ -59,20 +66,51 @@ threads, medians:
 | pinned, 2 cores and their SMT siblings (two runs) | 0.374, 0.365 s | 1.000, 0.920 s | 2.7, 2.5 |
 | pinned, 4 physical cores, die 2 (two runs) | 0.369, 0.251 s | 1.236, 1.271 s | 3.3, 5.1 |
 
-ONNX Runtime alone went as low as 0.161 s and as high as 0.348 s for that clip, unpinned. The
-second die was much worse for the engine; why was not established. AMD's power service
+ONNX Runtime 1.32 alone gave medians from 0.173 to 0.348 s for that clip, unpinned at 4 threads.
+Logical CPUs 16 and up (taken to be the second die) were much worse for the engine; why was not
+established. AMD's power service
 (`amdpmfservice.exe`) reapplied its policy about 1,000 times in the hour, so clocks were moving
-too. **No configuration had the engine ahead or level**, which is why the direction is safe and the
-exact ratio is not.
+too. At 11 s and 34 s
+**no configuration had the engine ahead or level**, which is why the direction is safe and the exact
+ratio is not.
 
 Two suspicions that did not hold up: ONNX Runtime 1.24.4 was no slower than 1.32.0 when the two
 ran close together early on (0.161 against 0.183 s), and a clip length ONNX Runtime had not seen
 costs nothing extra on the CPU (0.159 s on first sight, 0.166 s after, eight lengths).
 
+### The new export is faster on the CPU
+
+Same process, alternating, five rounds, pinned as in the first table; median (best):
+
+| clip | threads | ONNX Runtime, new | ONNX Runtime, old | engine v2 Q8_0 |
+|---|---|---|---|---|
+| 3.5 s | 4 | 0.136 (0.078) | 0.144 (0.124) | 0.226 (0.202) |
+| 11.0 s | 4 | 0.213 (0.170) | 0.287 (0.253) | 0.604 (0.567) |
+| 33.7 s | 4 | 0.573 (0.548) | 0.819 (0.814) | 1.922 (1.838) |
+| 3.5 s | 8 | 0.134 (0.108) | 0.128 (0.072) | 0.135 (0.132) |
+| 11.0 s | 8 | 0.195 (0.165) | 0.240 (0.204) | 0.389 (0.381) |
+| 33.7 s | 8 | 0.552 (0.535) | 0.638 (0.631) | 1.288 (1.205) |
+
+The one level result is 3.5 s at 8 threads.
+
+### Memory
+
+One process per row, after the 11 s clip six times at 4 threads (`psutil.memory_full_info()`; each
+includes Python and numpy). USS is memory only this process maps; private bytes is what it has
+committed.
+
+| | working set (`rss`) | USS | private bytes |
+|---|---|---|---|
+| ONNX Runtime 1.32, v2 int8 | 938 MiB | **913 MiB** | 1,753 MiB |
+| engine, v2 Q8_0 | 1,105 MiB | **387 MiB** | 400 MiB |
+| engine, v2 Q4_K_M | 862 MiB | 385 MiB | 399 MiB |
+| engine, 110M Q8_0 | 286 MiB | 130 MiB | 145 MiB |
+
 ### Beside the earlier numbers for this chip
 
 `linux-parakeet-cpu-bench.md` §2 emulated a 4-core box by pinning to logical CPUs 0 to 7 with 4
-threads. The same pin here, ONNX Runtime v2:
+threads. The same pin here, ONNX Runtime v2. That note used the old export and this run the new one, which accounts for much of
+the difference:
 
 | clip | that note | here | engine v2 Q8_0 here, same pin |
 |---|---|---|---|
@@ -96,3 +134,361 @@ the engine. Alternating, three rounds, unpinned; median (best):
 
 Near level on short clips; the engine is ahead on the long one. `distil-small.en` also dropped
 text: 78 characters against 108 on the 11 s clip and about 400 against 534 on the 33.7 s one.
+
+## 2. Vulkan against DirectML on the Radeon (question 5, AMD half; question 2 for Vulkan)
+
+**The engine on Vulkan is 5 to 10 times faster than ONNX Runtime on DirectML here**, and does not
+slow down when clip lengths vary. DirectML is the old export: the new one does not run (below).
+
+All four in one process, alternating. The short set is `bench_parakeet.py`'s eight lengths (3.0 to
+5.87 s, cut from one clip), four rounds; the long set is eight separate clips of 3.5 to 56.9 s, two
+rounds. Median over clips:
+
+| | DirectML, v2 int8 (old) | Vulkan, v2 Q8_0 | Vulkan, v2 Q4_K_M | Vulkan, 110M Q8_0 |
+|---|---|---|---|---|
+| eight short lengths, first sight of each | 0.433 s | 0.044 s | 0.043 s | 0.026 s |
+| the same lengths, seen before | 0.414 s | 0.043 s | 0.042 s | 0.024 s |
+| eight long clips | 0.627 s | 0.117 s | 0.117 s | 0.066 s |
+| of which 11.8 s | 0.502 s | 0.078 s | 0.078 s | 0.044 s |
+| of which 56.9 s | 1.517 s | 0.304 s | 0.297 s | 0.158 s |
+| one 9.3 s clip, ten times (separate processes, two runs) | 0.170, 0.196 s | 0.076, 0.069 s | 0.076, 0.072 s | 0.038, 0.038 s |
+| first run after load (3.5 s clip) | 0.504 s | 0.057 s | 0.046 s | 0.027 s |
+
+- **DirectML's length cost is real here, and is not only about new lengths.** Repeating the clip
+  the session first ran gives 0.17 to 0.20 s. The same 9.3 s clip in a session first run on a
+  different length stays at 0.46 to 0.84 s however often it repeats, and lengths already seen are as
+  slow as new ones. That matches `parakeet-runtime.md` §4: the first inference fixes the plan.
+- **ggml's Vulkan has no such cost**: first sight and repeat are the same.
+- **What Vulkan does have is a one-off shader build.** The first Vulkan run ever on this machine took
+  2.68 s for a 3.5 s clip; the next process took 0.08 s. The first Q4_K_M and 110M processes paid
+  0.2 to 0.4 s, and a few new lengths in the first processes 0.4 to 0.7 s. None of it came back in
+  the second pass. Presumably it returns after a driver update; that was not tested.
+- **DirectML drifted by up to 2 times between passes** (long set alone: 1.23 s, then 0.77 s). The
+  table is the interleaved run. Vulkan's own passes were 0.148 and 0.124 s for v2 Q8_0.
+- **DirectML is slower here than the same model on this machine's CPU** for short clips: 0.42 s
+  against 0.16 s (ONNX Runtime 1.32, new export, 4 threads, same eight lengths, separate run).
+  Cadent's `auto` tries DirectML first.
+- **Memory**, one process each after the short set: DirectML 1,194 and 1,204 MiB private (USS 353
+  and 373); Vulkan v2 Q8_0 907 to 1,062 (USS 90 to 138), Q4_K_M 775 and 798, 110M 288 and 353.
+- **Accuracy was only checked for agreement.** Over the eleven clips Vulkan's text is identical to
+  the engine's CPU text for all three models, and DirectML differs from ONNX Runtime's CPU text by
+  one word.
+
+### The current Parakeet v2 export fails on DirectML
+
+With `onnxruntime-directml` 1.24.4, the new export (`13288b36`) builds a session and then fails its
+first encode, on speech and on silence, with default options, with the memory pattern off and with
+basic graph optimisation:
+
+```
+RUNTIME_EXCEPTION : Non-zero status code returned while running Reshape node. Name:'node_view'
+... MLOperatorAuthorImpl.cpp(2597) ... 8007023E
+```
+
+The old export (`5ac8d5d6`) works in the same environment, on the same driver. `cadent/stt.py`
+fetches this repository with no pinned revision, so by reading the code a fresh install on a machine
+like this one would fail its DirectML probe and fall back to the CPU. That was not run through
+Cadent, and only this GPU was tried. The installed Cadent has the old files on disk.
+
+## 3. Load time (question 11)
+
+Seconds from starting the load to the end of a first 3.5 s transcription; median of three processes
+(range), 4 threads, import time excluded. "Cold" evicts the model files from the Windows file cache
+first; the check at the end showed 1 to 5 MB read from disk warm and 732 to 735 MB evicted. The
+runtime's own DLLs stayed cached. ONNX Runtime rows are the old export and include Cadent's
+probe-then-discard second session.
+
+| | cold | warm |
+|---|---|---|
+| engine, CPU, v2 Q8_0 | 0.56 (0.53-0.63) | 0.48 (0.46-0.62) |
+| engine, CPU, 110M | 0.13 (0.13-0.16) | 0.12 (0.12-0.17) |
+| engine, Vulkan, v2 Q8_0 | 0.74 (0.69-0.84) | 0.71 (0.64-1.04) |
+| engine, Vulkan, 110M | 0.22 (0.22-0.25) | 0.23 (0.19-0.33) |
+| ONNX Runtime, CPU, v2 int8 | 2.95 (2.57-2.98) | 3.22 (2.62-3.97) |
+| ONNX Runtime, DirectML, v2 int8 | 7.57 (7.17-10.12) | 7.76 (7.51-12.51) |
+
+The first Vulkan load ever, shaders included, was 3.75 s. On this machine's SSD the file cache hardly
+matters: reading 730 MB took 0.23 s from disk and 0.11 to 0.17 s from memory.
+
+## 4. Windows footprint (language note §9, rows 1 and 2)
+
+**Row 1 was not measured.** Cadent 0.6.0 is installed but was not running, and it was not started.
+
+**Row 2, from the installed 0.6.0 tree, not 0.7.0.** The 0.6.0 installer is 112,046,576 bytes and
+the 0.7.0 one 112,053,120, so the split should carry over. LZMA is preset 6 over each group:
+
+| Component | Unpacked | Share | LZMA |
+|---|---|---|---|
+| Qt and PySide6 | 93.1 MiB | 21% | 24.7 MiB |
+| ONNX Runtime (with DirectML) and `onnx_asr` | 69.7 MiB | 16% | 18.5 MiB |
+| CTranslate2, `tokenizers`, faster-whisper | 67.5 MiB | 15% | 13.1 MiB |
+| PyAV (FFmpeg) | 66.5 MiB | 15% | 18.5 MiB |
+| `llama_cpp` (Vulkan) | 55.0 MiB | 12% | 6.5 MiB |
+| Python: interpreter, standard library, `Cadent.exe` | 41.1 MiB | 9% | 18.9 MiB |
+| numpy | 26.2 MiB | 6% | 5.1 MiB |
+| Everything else | 17.0 MiB | 4% | 4.4 MiB |
+| Uninstaller | 4.5 MiB | 1% | 1.3 MiB |
+| **Total** | **440.5 MiB** | | **110.8 MiB** (the installer is 106.9) |
+
+The speech runtimes are 203.7 MiB of the 440.5 (46%) and about 50 MiB compressed.
+
+## What this changes
+
+| Claim in the two notes | Here | |
+|---|---|---|
+| Parakeet v2 is 1.3 to 1.9 times slower than ONNX Runtime on a CPU | 2.1 to 2.5 times at Q8_0 and 1.4 to 1.7 at Q4_K_M, pinned, 11 and 34 s | **Confirmed, and wider.** It was not q's load |
+| The 110M model is 2.4 times faster than ONNX Runtime's v2 | 1.4 to 1.9 times, pinned | Direction confirmed, margin smaller |
+| `whisper-small.en` takes about twice as long as `distil-small.en` on a CPU | 0.5 to 1.5 times, by length and threads | **Contradicted** on this CPU |
+| The engine holds a third of ONNX Runtime's private memory for v2 (393 against 1,130 MiB) | USS 387 against 913 MiB; private bytes 400 against 1,753 | Confirmed |
+| Vulkan against DirectML: unmeasured | 5 to 10 times faster on this Radeon | New, in the engine's favour |
+| Whether ggml has a first-length cost: unmeasured | None on Vulkan; one shader build per machine | New, in its favour |
+| Whether an idle model can be unloaded and reloaded: open | 0.7 s for v2 on Vulkan, 0.6 s on CPU, 0.2 s or less for the 110M | New; plausible |
+| The speech runtimes are 48% of the macOS app | 46% of the Windows one | Confirmed |
+
+The CPU loss is real but small in absolute terms here: v2 Q8_0 takes 0.57 s for 11 s of speech at 4
+threads. On a slower CPU with no usable GPU it would matter more. This is one integrated GPU and
+says nothing about a discrete AMD card.
+
+**Not done.** Cadent's running memory and CPU (it was not running); the 0.7.0 installer itself;
+DirectML on the new ONNX export (it fails); an ONNX Runtime counterpart for the 110M model (none was
+looked for); any word error rate; a properly idle machine.
+
+## Commands
+
+Scratch directory outside the repository, Python run with `-I`.
+
+```sh
+uv venv --python 3.12 cpu
+uv pip install --python cpu/Scripts/python.exe transcribe-cpp numpy huggingface_hub \
+    "onnx-asr>=0.13" onnxruntime faster-whisper psutil pywin32
+uv venv --python 3.12 dml
+uv pip install --python dml/Scripts/python.exe transcribe-cpp numpy huggingface_hub \
+    "onnx-asr>=0.13" onnxruntime-directml psutil
+cpu/Scripts/python.exe <repo>/scripts/bench_cpu_stt.py --make-set clips
+```
+
+Models by `snapshot_download`, at these revisions: `handy-computer/parakeet-tdt-0.6b-v2-gguf`
+`58239cf6`, `handy-computer/parakeet-tdt_ctc-110m-gguf` `1c3f0d53`,
+`handy-computer/whisper-small.en-gguf` `ab86448a`, `Systran/faster-distil-whisper-small.en`
+`ef77d905`, `istupakov/parakeet-tdt-0.6b-v2-onnx` `13288b36` (new) and `5ac8d5d6` (old).
+
+```sh
+L=04@3.00,04@3.41,04@3.82,04@4.23,04@4.64,04@5.05,04@5.46,04@5.87
+ALL=ort:cpu\ tc:cpu:v2q8\ tc:cpu:v2q4\ tc:cpu:110m
+GPU=ort:dml:old\ tc:vulkan:v2q8\ tc:vulkan:v2q4\ tc:vulkan:110m
+# CPU, in the cpu environment; 8 threads used --pin 0,2,4,6,8,10,12,14
+bench.py x $ALL --threads 4 --pin 0,2,4,6 --clips 03,jfk,08 --rounds 5
+bench.py x $ALL --threads 4 --pin 0,2,4,6 --clips 01,02,03,04,05,06,07,08,09,10 --rounds 1
+bench.py x ort:cpu ort:cpu:old tc:cpu:v2q8 --threads 4 --pin 0,2,4,6 --clips 03,jfk,08 --rounds 5
+bench.py x fw:cpu tc:cpu:small --threads 4 --clips 03,jfk,08 --rounds 3
+# GPU, in the dml environment
+bench.py x $GPU --clips $L --rounds 4
+bench.py x $GPU --clips 03,04,05,06,07,08,09,10 --rounds 2
+bench.py x ort:dml:old --warm 04 --clips 04 --rounds 10
+load.py cold vulkan parakeet-tdt-0.6b-v2-Q8_0.gguf
+dmltest.py none speech
+evict.py <gguf>
+size.py "%LOCALAPPDATA%\Programs\Cadent"
+```
+
+The first CPU runs were made before `--pin` took a list and before the CPU count and first-sight
+lines were added to `bench.py`; the timing loop was otherwise the same.
+
+**`bench.py`**
+
+```python
+"""bench.py {pair|set|repeat} --threads N --clips a.wav,b.wav --rounds R SPEC...
+SPEC: ort:cpu | ort:dml | tc:cpu:v2q8 | tc:vulkan:110m | fw:cpu ..."""
+import argparse, json, statistics as st, sys, time, wave
+from pathlib import Path
+import numpy as np, psutil
+
+ROOT = Path(__file__).resolve().parents[1]; M = ROOT / "models"
+GGUF = {"v2q8": M/"v2/parakeet-tdt-0.6b-v2-Q8_0.gguf", "v2q4": M/"v2/parakeet-tdt-0.6b-v2-Q4_K_M.gguf",
+        "110m": M/"110m/parakeet-tdt_ctc-110m-Q8_0.gguf", "small": M/"small/whisper-small.en-Q8_0.gguf"}
+EP = {"cpu": "CPUExecutionProvider", "dml": "DmlExecutionProvider"}
+
+def clip(name):
+    p = ROOT / ("jfk/jfk.wav" if name == "jfk" else f"clips/{name}.wav")
+    with wave.open(str(p)) as w:
+        assert (w.getframerate(), w.getnchannels(), w.getsampwidth()) == (16000, 1, 2)
+        return np.frombuffer(w.readframes(w.getnframes()), np.int16).astype(np.float32) / 32768
+
+def make(spec, threads):
+    kind, dev, *rest = spec.split(":")
+    if kind == "ort":
+        import onnx_asr, onnxruntime as ort
+        so = ort.SessionOptions(); so.intra_op_num_threads = threads
+        def session():
+            return onnx_asr.load_model("nemo-parakeet-tdt-0.6b-v2", path=str(M/("v2-onnx-old" if rest else "v2-onnx")),
+                                       quantization="int8", providers=[EP[dev]], sess_options=so)
+        m = session()
+        if dev == "dml":
+            m.recognize(np.zeros(1600, np.float32), sample_rate=16000); del m; m = session()
+            got = [v.get_providers()[0] for v in vars(m.asr).values() if hasattr(v, "get_providers")]
+            assert EP["dml"] in got, got
+        return lambda a: m.recognize(a, sample_rate=16000)
+    if kind == "fw":
+        from faster_whisper import WhisperModel
+        m = WhisperModel(str(M/"distil"), device="cpu", compute_type="int8", cpu_threads=threads)
+        return lambda a: " ".join(s.text.strip() for s in m.transcribe(
+            a, language="en", beam_size=5, vad_filter=True)[0])
+    import transcribe_cpp as t
+    m = t.Model(str(GGUF[rest[0]]), backend=dev); s = m.session(n_threads=threads)
+    print("backend", m.backend, file=sys.stderr)
+    return lambda a, _m=m: s.run(a).text
+
+def timed(f, a):
+    t0 = time.perf_counter(); text = f(a); return time.perf_counter() - t0, text
+
+ap = argparse.ArgumentParser(); ap.add_argument("mode"); ap.add_argument("specs", nargs="+")
+ap.add_argument("--threads", type=int, default=4); ap.add_argument("--clips", default="jfk")
+ap.add_argument("--rounds", type=int, default=6); ap.add_argument("--warm", default="00")
+ap.add_argument("--pin")
+a = ap.parse_args(); me = psutil.Process()
+if a.pin: me.cpu_affinity([int(x) for x in a.pin.split(",")])
+clips = {}
+for c in a.clips.split(","):
+    base, _, cut = c.partition("@")
+    clips[c] = clip(base)[: int(float(cut) * 16000)] if cut else clip(base)
+fs, load, first = {}, {}, {}
+for s in a.specs:
+    t0 = time.perf_counter(); fs[s] = make(s, a.threads); load[s] = time.perf_counter() - t0
+    if a.warm != "none": first[s] = timed(fs[s], clip(a.warm))[0]
+c0, p0, w0 = psutil.cpu_times(), me.cpu_times(), time.perf_counter()
+out, text, cpu = {}, {}, {}
+for r in range(a.rounds):
+    for cn, pcm in clips.items():
+        for s, f in fs.items():
+            time.sleep(0.1)
+            q0 = sum(me.cpu_times()[:2]); dt, tx = timed(f, pcm); cpu[s] = cpu.get(s, 0) + sum(me.cpu_times()[:2]) - q0; out.setdefault((s, cn), []).append(dt); text[s, cn] = tx
+c1, p1, wall = psutil.cpu_times(), me.cpu_times(), time.perf_counter() - w0
+busy = sum(c1[i] - c0[i] for i in (0, 1)); own = sum(p1[:2]) - sum(p0[:2])
+print(f"threads={a.threads} wall={wall:.0f}s other_load={(busy-own)/wall:.2f} logical CPUs")
+for s in fs:
+    print(f"{s}: load {load[s]:.2f} first {first.get(s, float('nan')):.3f}")
+    for cn in clips:
+        v = out[s, cn]
+        print(f"  {cn:8} {len(clips[cn])/16000:5.1f}s best {min(v):.3f} median {st.median(v):.3f} max {max(v):.3f}  {text[s,cn][:70]!r} n={len(text[s,cn])}")
+    m1 = [st.median(out[s, c]) for c in clips]
+    if a.rounds > 1:
+        nov = [out[s, c][0] for c in clips]; rep = [st.median(out[s, c][1:]) for c in clips]
+        print(f"  first sight of each length: median {st.median(nov):.3f} ({min(nov):.3f}-{max(nov):.3f}); seen before: median {st.median(rep):.3f} ({min(rep):.3f}-{max(rep):.3f})")
+    print(f"  cpus used {cpu[s]/sum(sum(out[s,c]) for c in clips):.1f}")
+    print(f"  median over clips {st.median(m1):.3f}")
+i = me.memory_full_info(); print(f"rss {i.rss>>20} uss {i.uss>>20} private {i.private>>20} MiB")
+```
+
+**`load.py`**
+
+```python
+"""load.py {cold|warm} backend gguf|ort : evict the model from the file cache, then time import, load, first and second run."""
+import ctypes, psutil, sys, time, wave
+from ctypes import wintypes as w
+from pathlib import Path
+mode, dev, model = sys.argv[1:]; R = Path(__file__).resolve().parents[1]
+files = [p for p in ((R/"models/v2-onnx-old").iterdir() if model == "ort" else [next((R/"models").rglob(model))]) if p.is_file()]
+def evict(p):
+    k = ctypes.WinDLL("kernel32", use_last_error=True); k.CreateFileW.restype = w.HANDLE
+    h = k.CreateFileW(str(p), 0x80000000, 7, None, 3, 0x20000000, None)
+    assert h not in (None, w.HANDLE(-1).value), ctypes.get_last_error()
+    k.CloseHandle(w.HANDLE(h))
+if mode == "check":
+    for label in ("warm", "evicted"):
+        if label == "evicted": [evict(p) for p in files]
+        t = time.perf_counter(); b = bytearray(1<<24); n = 0
+        for p in files:
+            with open(p, "rb", buffering=0) as f:
+                while k := f.readinto(b): n += k
+    label, f"{n/1e9/(time.perf_counter()-t):.1f} GB/s")
+    sys.exit()
+if mode == "cold": [evict(p) for p in files]
+else: [p.read_bytes() for p in files]
+import numpy as np
+with wave.open(str(R/"clips/03.wav")) as f: pcm = np.frombuffer(f.readframes(f.getnframes()), np.int16).astype(np.float32)/32768
+T = [time.perf_counter()]
+if model == "ort":
+    import onnx_asr, onnxruntime as ort; T.append(time.perf_counter())
+    so = ort.SessionOptions(); so.intra_op_num_threads = 4
+    ep = ["DmlExecutionProvider" if dev == "dml" else "CPUExecutionProvider"]
+    mk = lambda: onnx_asr.load_model("nemo-parakeet-tdt-0.6b-v2", path=str(R/"models/v2-onnx-old"), quantization="int8", providers=ep, sess_options=so)
+    m = mk(); m.recognize(np.zeros(1600, np.float32), sample_rate=16000); del m; m = mk()
+    run = lambda: m.recognize(pcm, sample_rate=16000)
+else:
+    import transcribe_cpp as t; T.append(time.perf_counter())
+    m = t.Model(str(files[0]), backend=dev); s = m.session(n_threads=4); run = lambda: s.run(pcm).text
+T.append(time.perf_counter())
+for _ in range(2): x = run(); T.append(time.perf_counter())
+d = [b - a for a, b in zip(T, T[1:])]
+print(f"{mode:4} {dev:6} {model:36} import {d[0]:.2f} load {d[1]:.2f} first {d[2]:.3f} load+first {d[1]+d[2]:.2f} second {d[3]:.3f} {x[:20]!r}")
+```
+
+**`dmltest.py`**
+
+```python
+import sys, time, wave, numpy as np, onnxruntime as ort, onnx_asr
+from pathlib import Path
+R = Path(__file__).resolve().parents[1]; kw = {}
+opts, audio = sys.argv[1:3]
+if opts != "none":
+    so = ort.SessionOptions(); kw["sess_options"] = so
+    if opts == "threads": so.intra_op_num_threads = 4
+    if opts == "nomem": so.enable_mem_pattern = False
+    if opts == "basic": so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_BASIC
+    if opts == "off": so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_DISABLE_ALL
+with wave.open(str(R/"clips/04.wav")) as f: pcm = np.frombuffer(f.readframes(f.getnframes()), np.int16).astype(np.float32)/32768
+prov = [("DmlExecutionProvider", {"device_id": int(sys.argv[3])}) if len(sys.argv) > 3 else "DmlExecutionProvider"]
+try:
+    m = onnx_asr.load_model("nemo-parakeet-tdt-0.6b-v2", path=str(R/"models/v2-onnx"), quantization="int8", providers=prov, **kw)
+    for _ in range(3):
+        t = time.perf_counter(); x = m.recognize(np.zeros(1600, np.float32) if audio == "probe" else pcm, sample_rate=16000); print(sys.argv[1:], f"ok {time.perf_counter()-t:.3f}", repr(x[:40]))
+except Exception as e: print(sys.argv[1:], "FAIL", str(e)[:170].replace("\n", " "), "...", str(e)[-90:].replace("\n"," "))
+```
+
+**`evict.py`**
+
+```python
+import ctypes, sys, time, psutil
+from ctypes import wintypes as w
+p = sys.argv[1]; b = bytearray(1 << 24)
+def evict():
+    k = ctypes.WinDLL("kernel32"); k.CreateFileW.restype = w.HANDLE
+    k.CloseHandle(w.HANDLE(k.CreateFileW(p, 0x80000000, 7, None, 3, 0x20000000, None)))
+for label in ("warm", "evicted", "warm", "evicted"):
+    if label == "evicted": evict()
+    d = psutil.disk_io_counters().read_bytes; t = time.perf_counter(); n = 0
+    with open(p, "rb", buffering=0) as f:
+        while k := f.readinto(b): n += k
+    print(label, f"{n/1e6:.0f} MB in {time.perf_counter()-t:.2f} s, read from disk {(psutil.disk_io_counters().read_bytes-d)/1e6:.0f} MB")
+```
+
+**`size.py`**
+
+```python
+import lzma, sys, collections, datetime
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
+R = Path(sys.argv[1]); I = R/"_internal"
+G = {"PySide6":"Qt and PySide6","shiboken6":"Qt and PySide6","onnxruntime":"ONNX Runtime and onnx_asr","onnx_asr":"ONNX Runtime and onnx_asr",
+ "av":"PyAV (FFmpeg)","av.libs":"PyAV (FFmpeg)","ctranslate2":"CTranslate2, tokenizers, faster-whisper","tokenizers":"CTranslate2, tokenizers, faster-whisper","faster_whisper":"CTranslate2, tokenizers, faster-whisper",
+ "llama_cpp":"llama_cpp (Vulkan)","numpy":"numpy","numpy.libs":"numpy"}
+def group(p):
+    if p.parent == R: return "Python: interpreter, stdlib, Cadent.exe" if p.name == "Cadent.exe" else "(uninstaller)"
+    top = p.relative_to(I).parts[0]
+    if top in G: return G[top]
+    if p.parent == I and p.suffix in (".dll",".pyd",".zip"): return "Python: interpreter, stdlib, Cadent.exe"
+    return "Everything else"
+def pack(a):
+    g, ps = a; c = lzma.LZMACompressor(preset=6)
+    return g, sum(len(c.compress(Path(p).read_bytes())) for p in ps) + len(c.flush())
+if __name__ == "__main__":
+    fs = collections.defaultdict(list); days = collections.defaultdict(int)
+    for p in R.rglob("*"):
+        if p.is_file(): fs[group(p)].append(str(p)); days[str(datetime.date.fromtimestamp(p.stat().st_mtime))] += p.stat().st_size
+    print("bytes by file date", {k: f"{v>>20} MiB" for k, v in sorted(days.items())})
+    size = {g: sum(Path(p).stat().st_size for p in v) for g, v in fs.items()}
+    with ProcessPoolExecutor(8) as ex: z = dict(ex.map(pack, fs.items()))
+    for g in sorted(size, key=size.get, reverse=True): print(f"{g:45} {size[g]/2**20:7.1f} {size[g]/sum(size.values()):5.0%} lzma {z[g]/2**20:6.1f}")
+    print("total", f"{sum(size.values())/2**20:.1f} lzma {sum(z.values())/2**20:.1f}")
+    for p in sorted((p for p in R.rglob('*') if p.is_file()), key=lambda p: -p.stat().st_size)[:16]: print(f"{p.stat().st_size/2**20:6.1f} {datetime.date.fromtimestamp(p.stat().st_mtime)} {p.relative_to(R)}")
+```
