@@ -255,7 +255,25 @@ looked for); any word error rate; a properly idle machine.
 
 ## Commands
 
-Scratch directory outside the repository, Python run with `-I`.
+Scratch directory outside the repository, Python run with `-I`. The scripts sit one directory
+below it, shown here as `scripts/`, because each finds its inputs from
+`Path(__file__).parents[1]`:
+
+```
+<scratch>/
+  cpu/  dml/            the two environments
+  scripts/              bench.py, load.py, dmltest.py, evict.py, size.py
+  clips/                01.wav to 10.wav, written by --make-set below
+  jfk/jfk.wav           the engine's samples/jfk.wav
+  models/v2/            parakeet-tdt-0.6b-v2-Q8_0.gguf and -Q4_K_M.gguf
+  models/110m/          parakeet-tdt_ctc-110m-Q8_0.gguf
+  models/small/         whisper-small.en-Q8_0.gguf
+  models/distil/        Systran/faster-distil-whisper-small.en
+  models/v2-onnx/       the new ONNX export
+  models/v2-onnx-old/   the old ONNX export
+```
+
+Commands are run from the scratch directory.
 
 ```sh
 uv venv --python 3.12 cpu
@@ -277,19 +295,25 @@ L=04@3.00,04@3.41,04@3.82,04@4.23,04@4.64,04@5.05,04@5.46,04@5.87
 ALL=ort:cpu\ tc:cpu:v2q8\ tc:cpu:v2q4\ tc:cpu:110m
 GPU=ort:dml:old\ tc:vulkan:v2q8\ tc:vulkan:v2q4\ tc:vulkan:110m
 # CPU, in the cpu environment; 8 threads used --pin 0,2,4,6,8,10,12,14
-bench.py x $ALL --threads 4 --pin 0,2,4,6 --clips 03,jfk,08 --rounds 5
-bench.py x $ALL --threads 4 --pin 0,2,4,6 --clips 01,02,03,04,05,06,07,08,09,10 --rounds 1
-bench.py x ort:cpu ort:cpu:old tc:cpu:v2q8 --threads 4 --pin 0,2,4,6 --clips 03,jfk,08 --rounds 5
-bench.py x fw:cpu tc:cpu:small --threads 4 --clips 03,jfk,08 --rounds 3
-# GPU, in the dml environment
-bench.py x $GPU --clips $L --rounds 4
-bench.py x $GPU --clips 03,04,05,06,07,08,09,10 --rounds 2
-bench.py x ort:dml:old --warm 04 --clips 04 --rounds 10
-load.py cold vulkan parakeet-tdt-0.6b-v2-Q8_0.gguf
-dmltest.py none speech
-evict.py <gguf>
-size.py "%LOCALAPPDATA%\Programs\Cadent"
+PY="cpu/Scripts/python.exe -I"
+$PY scripts/bench.py x $ALL --threads 4 --pin 0,2,4,6 --clips 03,jfk,08 --rounds 5
+$PY scripts/bench.py x $ALL --threads 4 --pin 0,2,4,6 --clips 01,02,03,04,05,06,07,08,09,10 --rounds 1
+$PY scripts/bench.py x ort:cpu ort:cpu:old tc:cpu:v2q8 --threads 4 --pin 0,2,4,6 --clips 03,jfk,08 --rounds 5
+$PY scripts/bench.py x fw:cpu tc:cpu:small --threads 4 --clips 03,jfk,08 --rounds 3
+# GPU and the supporting scripts, in the dml environment
+PY="dml/Scripts/python.exe -I"
+$PY scripts/bench.py x $GPU --clips $L --rounds 4
+$PY scripts/bench.py x $GPU --clips 03,04,05,06,07,08,09,10 --rounds 2
+$PY scripts/bench.py x ort:dml:old --warm 04 --clips 04 --rounds 10
+$PY scripts/load.py cold vulkan parakeet-tdt-0.6b-v2-Q8_0.gguf
+$PY scripts/dmltest.py none speech
+$PY scripts/evict.py <gguf>
+$PY scripts/size.py "%LOCALAPPDATA%\Programs\Cadent"
 ```
+
+Everything `load.py`, `dmltest.py` and `evict.py` import is in both environments; only the
+DirectML rows need `dml`, for its `onnxruntime-directml`. `size.py` uses the standard library
+alone.
 
 The first CPU runs were made before `--pin` took a list and before the CPU count and first-sight
 lines were added to `bench.py`; the timing loop was otherwise the same.
@@ -400,7 +424,7 @@ if mode == "check":
         for p in files:
             with open(p, "rb", buffering=0) as f:
                 while k := f.readinto(b): n += k
-    label, f"{n/1e9/(time.perf_counter()-t):.1f} GB/s")
+        print(label, f"{n/1e9/(time.perf_counter()-t):.1f} GB/s")
     sys.exit()
 if mode == "cold": [evict(p) for p in files]
 else: [p.read_bytes() for p in files]
