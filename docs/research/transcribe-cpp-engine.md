@@ -20,7 +20,7 @@ macOS), frozen with PyInstaller. The engine was read at tag
 2026-12-07); links below marked **E** are paths under that tag. Wheel contents were inspected by
 downloading and unzipping the artifacts, as `linux-gpu-runtimes.md` did.
 
-**What was measured, and where.** Three machines.
+**What was measured, and where.** Four machines.
 
 - **q**: AMD Ryzen Embedded V1500B (Zen 1, 4 cores / 8 threads), 31 GB, Arch Linux, glibc 2.44,
   CPU only. Everything in §8. Its memory figures stand; its timings were taken at a load average
@@ -29,10 +29,12 @@ downloading and unzipping the artifacts, as `linux-gpu-runtimes.md` did.
   `transcribe-cpp-bench-beast.md` (PR #245), cited below as **[B]**.
 - **minibeast**: AMD Ryzen AI Max+ PRO 395 with its integrated Radeon 8060S, Windows 11, in use
   during the runs. Recorded in `transcribe-cpp-bench-minibeast.md` (PR #243), cited as **[M]**.
+- **agentx**: Apple M1 Max, 32 GB, macOS, on mains power. Recorded in
+  `transcribe-cpp-bench-agentx.md` (PR #246), cited as **[A]**.
 
-The two Windows benches were run to check q's speed numbers and to answer the questions this
-note first left open; their commands are in those notes. Nothing has been measured on Metal, on
-Vulkan under Linux, or on an Intel or a discrete AMD GPU.
+The three follow-up benches were run to check q's speed numbers and to answer the questions
+this note first left open; their commands are in those notes. Nothing has been measured on
+Vulkan under Linux, on an Intel or a discrete AMD GPU, or on any Apple chip but that one.
 
 **Naming.** Libraries, packages and model publishers are named and linked. Other dictation
 apps are described, not named, following the convention `vocab-biasing.md` records.
@@ -41,33 +43,38 @@ apps are described, not named, following the convention `vocab-biasing.md` recor
 
 **Make it Cadent's only speech runtime, on Vulkan and Metal, with an all-Parakeet English
 ladder. A third engine beside the other two would make Cadent heavier; replacing them is the
-largest single thing that makes it lighter, in any language.** The Windows benches turned most
-of the gates this recommendation waited on.
+largest single thing that makes it lighter, in any language.** The three follow-up benches
+turned nearly every gate this recommendation waited on.
 
 - **Accuracy holds.** On Cadent's 73 utterances Parakeet v2 at Q8_0 scores 2.78%, the same as
-  ONNX Runtime; Q4_K_M 2.96%; the 110M Parakeet 4.35%; today's default `distil-small.en` 6.26%
-  (§4, [B]).
-- **Memory.** For the same Parakeet v2 the engine holds a third of ONNX Runtime's private
-  memory, on all three machines: 393 against 1,130 MiB on q, 382 against 1,168 on beast. The
-  installed Cadent 0.7.0 with that model loaded commits 1,974 MiB (§4).
+  ONNX Runtime; Q4_K_M 2.96 to 3.04%; the 110M Parakeet 4.35%; today's default
+  `distil-small.en` 6.26%. Vulkan and Metal score within one error of the CPU (§4).
+- **GPU on Windows.** Through Vulkan it is 5 to 10 times faster than ONNX Runtime on DirectML
+  on both GPUs measured (0.055 s against 0.52 s per dictation on the RTX 4090), and it beat its
+  own CUDA build. So no CUDA wheel and no GPU support pack (§3).
+- **GPU on macOS.** On an M1 Max, Metal runs Parakeet v2 in 0.13 s over Cadent's clips against
+  0.29 s for today's Parakeet and 0.87 s for today's default. That is real and smaller than the
+  project's M4 Max figures suggested, which this chip takes twice as long to match. It replaces
+  ADR 0003's CPU-only rung (§3, §7).
+- **Memory.** For the same Parakeet v2 the engine's process holds a third of ONNX Runtime's
+  private memory or less on all four machines. On a Mac the process shows 161 MiB against
+  1,401, and Metal holds about 0.6 GiB more for the GPU while in use, which it gives back after
+  a few idle minutes (§4).
 - **Size.** The runtimes it replaces are 48% of the macOS app and 47% of the Windows one: 204
   MiB installed and about 50 MiB of the 107 MiB Windows installer, against about 53 MiB
   installed for the engine (§6).
-- **GPU.** Through Vulkan it is 5 to 10 times faster than ONNX Runtime on DirectML on both
-  Windows GPUs (0.055 s against 0.52 s per dictation on the RTX 4090), with no per-length cost,
-  and it beat its own CUDA build. So no CUDA wheel and no GPU support pack (§3). Metal is still
-  the project's own figure.
-- **Load.** Under a second from a cold file on CPU and on Vulkan, against 4.6 to 7.8 s for
-  DirectML. A model can be dropped when idle and reloaded on the next key press (§3).
+- **Load.** Under a second from a cold file on every backend measured, and 0.15 s on Metal,
+  against 4.6 to 7.8 s for DirectML. Each GPU backend compiles shaders once, for 3 to 5 s (§3).
 - **What it costs: Parakeet v2 on a CPU.** At equal thread counts the engine takes 1.3 to 3.4
-  times as long as ONNX Runtime on two modern CPUs, so it was not q's load. In absolute terms
+  times as long as ONNX Runtime on three modern CPUs, so it was not q's load. In absolute terms
   that is 0.3 to 0.6 s for an 11 s dictation there, and the 110M model is faster than ONNX
   Runtime's v2. On an old 4-core CPU it is seconds, and the 110M model is the default (§4, §7).
 - **Whisper loses its place, but not for the reason first given.** q's "twice as slow" did not
   hold on modern CPUs. The 110M Parakeet beats both Whisper models on accuracy, speed, size and
   memory, so the English ladder needs no Whisper row (§7).
-- **It cannot share a Windows process with `llama-cpp-python`** (§6, [B]). A worker process is
-  required for as long as both are in one Python app.
+- **A worker process.** The engine cannot share a Windows process with `llama-cpp-python`. On
+  macOS and Linux it can, but on a Mac a process that exits with a Metal model still open
+  aborts, which is one more reason to keep the model in a process of its own (§6).
 - **Streaming** exists in the engine but not for any model Cadent offers today (§5).
 - **The risk** is a pre-1.0 engine with one maintainer under the whole speech path (§1).
 
@@ -232,10 +239,50 @@ One dictation, seconds, median over clips of distinct lengths, Parakeet v2 unles
   falls back to the CPU only when device initialisation fails. A lost device or a driver reset
   was not provoked ([B]).
 
-So the engine gives Windows a GPU rung for every vendor that is faster than both of Cadent's
-current ones, and by the project's own figures the same on macOS. What is unmeasured is Metal,
-Vulkan under Linux (where ADR 0010 records no GPU rung at all for AMD and Intel), an Intel GPU,
-an older or small NVIDIA card, and a discrete AMD card.
+### Measured on macOS
+
+An M1 Max, Cadent's ten clips of 0.7 to 49.8 s, each runtime at the thread count it picks for
+itself, median of three rounds ([A]):
+
+| Runtime, model | median over the clips | p95 | a 10.2 s clip |
+|---|---|---|---|
+| engine, **Metal**, v2 Q4_K_M | **0.129** | 0.390 | 0.103 |
+| engine, Metal, v2 Q8_0 | 0.124 | 0.378 | |
+| engine, Metal, 110M Parakeet | 0.055 | 0.164 | 0.045 |
+| ONNX Runtime, CPU, v2 int8, as Cadent calls it | **0.285** | 1.034 | 0.222 |
+| the same at 8 threads, its best here | 0.211 | 0.729 | 0.167 |
+| faster-whisper, CPU, `distil-small.en`, as Cadent calls it | **0.865** | 4.863 | 0.784 |
+| engine, CPU, v2 Q8_0 | 0.350 | 1.206 | |
+| engine, CPU, v2 Q4_K_M | 0.480 | 1.611 | |
+| engine, CPU, 110M Parakeet | 0.097 | 0.344 | 0.075 |
+
+- **Metal is 2.2 times faster than today's Parakeet and 6.7 times faster than today's
+  default.** Against ONNX Runtime at its best thread count it is 1.6 times. On a dictation of
+  8 to 10 s that saves 0.1 s against Parakeet and 0.6 to 0.7 s against `distil-small.en`. The
+  gain grows with length and is nothing on a clip under a second.
+- **It is about half of what the project's figures promise.** The same harness and clips the
+  project publishes for an M4 Max give 0.102 s here against its 0.055 s for v2 on Metal, while
+  the CPU figures match (0.280 against 0.278 s). Metal is 2.7 to 3.7 times the engine's own CPU
+  path on this chip, not 5.
+- **It frees the CPU.** The Metal rows use 1.5 to 1.8 cores for that shorter time; ONNX Runtime
+  uses 5.
+- **No per-length cost.** New lengths and repeated ones take the same time. The first run after
+  a load costs 0.02 s more, and a GPU left idle for a few seconds is slower for one clip (0.094
+  s back to back, 0.12 to 0.14 s after 8 s idle), which is how a dictation usually finds it.
+- **Shaders are compiled once per app, for about 5 s, when the library starts.** Initialising
+  Metal compiles 37 shader libraries, and the Python binding does that inside
+  `import transcribe_cpp`, before any model is named. A later process imports in 0.09 s. The
+  cache follows the app: Python inside a throwaway `.app` paid again, and so did a new path to
+  the executable; replacing that app in place, with the same binary, did not. An update that
+  ships a different binary or signature, an engine upgrade and a macOS update were not tested.
+- **A model loads in 0.15 s.** From a cold file, v2 at Q4_K_M loads and runs a clip in 0.15 s on
+  Metal, Q8_0 in 0.19 s, the 110M model in 0.07 s. One ONNX Runtime session takes 0.56 s.
+- **The GPU's memory does not show in the process** (§4).
+
+So the engine gives Windows and macOS a GPU rung that is faster than anything Cadent has there
+now: by ten times on Windows, and by two on a Mac, where today's Parakeet is already quick.
+What is unmeasured is Vulkan under Linux (where ADR 0010 records no GPU rung at all for AMD and
+Intel), an Intel GPU, an older or small NVIDIA card, a discrete AMD card, and a smaller Mac.
 
 ## 4. Models
 
@@ -320,13 +367,12 @@ Against Cadent's benches:
 | Speed, clip choice | Two clips, repeated, warm | Ten clips of distinct lengths, first pass (`macos-bench-m1max.md`) | Partly. Cadent's method exists because ONNX Runtime re-plans per input length; whether ggml has an equivalent first-length cost is unmeasured |
 | Speed, machine | M4, M4 Max, Ryzen 4750U | M1 Max; Ryzen AI MAX+ 395; RTX 4090 | No shared machine |
 
-The one cross-read worth making: Cadent measured Parakeet v2 on an M1 Max CPU at 0.30 s median
-over clips of 1.5 to 30 s. The catalog has the same model at 0.28 s on an M4 Max CPU and
-**0.055 s on Metal** for an 11 s clip, and 0.40 s against 0.13 s on a base M4
-([E `parakeet-tdt-0.6b-v2.md` L76](https://github.com/handy-computer/transcribe.cpp/blob/v0.6.0/docs/models/parakeet-tdt-0.6b-v2.md#L76)).
-For Whisper the gap is the same shape: `small.en` 0.60 s CPU against 0.12 s Metal on the M4 Max.
-So Metal is plausibly a 3 to 5 times gain on Apple silicon, on a number that is already under
-Cadent's one-second bar for Parakeet and well over it for the larger Whisper rows.
+The published figures can now be checked against one of Cadent's machines. On an M1 Max the
+engine's CPU times match the project's M4 Max ones (0.280 against 0.278 s for v2 at Q8_0 on its
+`jfk` clip), and its Metal times are about twice as long (0.102 against 0.055 s) ([A]). So the
+catalog's speeds are sound for the chip they name, and on a GPU they do not carry down to an
+older one. The same run agrees with Cadent's August bench: 0.29 s for Parakeet v2 on ONNX
+Runtime and 0.87 s for `distil-small.en`, against 0.30 and 0.78 s then on a shorter clip set.
 
 ### Measured: memory
 
@@ -349,6 +395,22 @@ Windows agrees: resident private memory for Parakeet v2 is 382 MiB on the engine
 for ONNX Runtime on beast, and 387 against 913 on minibeast; for the 110M model, 126 to 130 MiB
 ([B], [M]).
 
+**On Metal the weights are held differently** ([A]). By process footprint, which is what
+Activity Monitor shows, the engine on Metal holds 161 MiB with v2 at Q4_K_M after a 22 s
+dictation, against 1,401 MiB for ONNX Runtime and 759 for faster-whisper; on its CPU path it
+holds 456. But Metal wires the weights so the GPU can read them, and that memory is charged to
+no process: the system's GPU figure rose by about 615 MiB for v2 at Q4_K_M and 289 for the 110M
+model. So a Metal worker with the default model holds about 0.8 GiB while in use, and unlike
+mapped weights on a CPU, wired memory cannot be reclaimed while it is held. ggml lets go by
+itself: in the one run that waited, the wired memory was back where it started about four
+minutes after the last clip, the process stood at 116 MiB, and its next clip was no slower. The
+GPU figure is a system-wide difference taken with other apps open, so it is approximate.
+
+**ONNX Runtime grows with the longest clip it has seen, and keeps it**: 972 MiB after load,
+1,401 after a 22 s clip, 2,497 after a 50 s one on the M1 Max; the engine grew by about 50
+([A]). q's 1,130 MiB was taken after 11 s clips, so it is the low end of what today's Cadent
+holds.
+
 ### Measured: speed on a CPU
 
 An 11 s clip, seconds, median, on the two Windows machines. Each runtime was given the same
@@ -367,17 +429,32 @@ beast's Parakeet rows are one process per runtime ([B]); minibeast's are one pro
 runtimes alternating, pinned to one die ([M]). The Whisper rows are one process, alternating,
 unpinned, on both.
 
+On the M1 Max, as the median over Cadent's ten clips rather than one clip ([A]):
+
+| | 4 threads | 8 threads | each runtime's default |
+|---|---|---|---|
+| ONNX Runtime, Parakeet v2 int8 | 0.320 | 0.211 | 0.285 |
+| engine, Parakeet v2 Q8_0 | 0.628 | 0.351 | 0.350 |
+| engine, Parakeet v2 Q4_K_M | 0.864 | 0.476 | 0.480 |
+| engine, 110M Parakeet Q8_0 | 0.168 | 0.098 | 0.097 |
+| faster-whisper, `distil-small.en`, beam 5 | 0.895 | 0.870 | 0.865 |
+| engine, `whisper-small.en` Q8_0 | 1.423 | 0.831 | 0.855 |
+
 - **Parakeet v2 really is slower on the engine at equal threads.** Q8_0 takes 1.3 to 2.3 times
-  as long on beast and 2.0 to 3.4 times on minibeast; Q4_K_M 1.1 to 2.1 and 1.4 to 1.7. No
-  configuration at 11 s or longer had the engine level or ahead. q's 1.3 to 1.9 was the same
-  result, not an effect of its load.
-- **Q4_K_M is the faster quantisation on a CPU**, and the smaller one.
-- **The 110M Parakeet is faster than ONNX Runtime's v2**, by 1.4 to 2.5 times.
+  as long on beast, 2.0 to 3.4 times on minibeast and 1.7 to 2.0 on the M1 Max; Q4_K_M 1.1 to
+  2.1, 1.4 to 1.7 and 2.3 to 2.7. No configuration at 11 s or longer had the engine level or
+  ahead. q's 1.3 to 1.9 was the same result, not an effect of its load.
+- **Which quantisation is faster depends on the chip.** On the x86 machines Q4_K_M is: by 1.1
+  to 1.2 times on beast, 1.4 to 1.5 on minibeast and about 1.25 on q. On Apple silicon Q8_0 is,
+  by 1.4 times, and the project's M4 and M4 Max figures agree. x86 is not unanimous either: the
+  project's Ryzen 4750U figures have Q8_0 ahead by a few percent.
+- **The 110M Parakeet is faster than ONNX Runtime's v2**, by 1.4 to 2.9 times.
 - **Whisper is level, not twice as slow.** `whisper-small.en` on the engine takes 0.5 to 1.5
   times as long as `distil-small.en` on faster-whisper, by clip length and thread count, and is
-  ahead on long clips. q's 13.5 s against 7.2 s did not reproduce. `distil-small.en` also
-  dropped text on minibeast's clips (78 characters against 108 on the 11 s one), as it did on
-  `jfk.wav`.
+  ahead on long clips; on the M1 Max the two are level at their defaults (0.855 against 0.865
+  s). q's 13.5 s against 7.2 s did not reproduce. `distil-small.en` also dropped text on
+  minibeast's clips (78 characters against 108 on the 11 s one), as it did on `jfk.wav`, and
+  took 3 to 9 s on the two longest clips on the M1 Max.
 - **Placement moves these numbers.** On minibeast the same pair gave ratios from 2.1 to 5.1
   depending on which cores the threads landed on ([M]). The direction is safe; a single ratio
   is not. The Windows wheel has no Zen 4 or Zen 5 build, and picked its `cascadelake` tier
@@ -404,8 +481,10 @@ Both comparisons are true and they answer different questions. The equal-thread 
 engine's CPU kernels are slower than ONNX Runtime's for this model, and that is the one to plan
 on. The default-thread one says what a user of today's Cadent on that machine would see, and
 there the engine is faster, because ONNX Runtime's default does badly on a 24-core hybrid CPU:
-its own 4-thread and 8-thread rows are at least twice as fast as its default. That is a property of
-beast, not of the engine. On the Ryzen AI Max+ 395, `linux-parakeet-cpu-bench.md` found ONNX
+its own 4-thread and 8-thread rows are at least twice as fast as its default. That is a
+property of beast, not of the engine. On the M1 Max the defaults do not flip it: the engine
+takes 8 threads, ONNX Runtime about 5, and ONNX Runtime is still ahead, 0.285 against 0.350 s
+([A]). On the Ryzen AI Max+ 395, `linux-parakeet-cpu-bench.md` found ONNX
 Runtime's default pool as fast as 8 threads, so there the default comparison is the 8-thread
 column, with ONNX Runtime ahead. It also means today's Cadent would get faster on hybrid CPUs
 from capping ONNX Runtime's threads, whatever is decided here.
@@ -431,6 +510,11 @@ The 73 utterances and scoring of `scripts/bench_parakeet.py --wer`, 1,150 words 
 One error is 0.09 points, so the three Parakeet v2 rows cannot be told apart; the gaps to the
 110M model and to Whisper are real. Two limits: this is clean read speech (LibriSpeech), which
 says nothing about noise, accents or a poor microphone; and it is 73 utterances.
+
+**Metal changes nothing** ([A]). On the M1 Max the same set scores 2.78% for v2 at Q8_0, 3.04%
+at Q4_K_M and 4.35% for the 110M model on Metal, each within one error of that machine's CPU
+path and of beast. Today's two runtimes scored 2.96% (ONNX Runtime) and 6.52%
+(`distil-small.en`) there, two and three errors off beast's.
 
 ### The ONNX files changed under the baseline
 
@@ -540,8 +624,16 @@ As a third engine it would add those 9.5 to 65 MB and remove nothing.
   (`WinError 127`). With the engine first, `llama.dll` is handed the engine's `ggml.dll` and
   `ggml-base.dll`; on CPU it then runs, on another project's build, and on Vulkan the LLM fails
   to load. Whichever loads second breaks.
-- **macOS: not measured.** Cadent builds `llama-cpp-python` from source there, so the answer
-  depends on that build.
+- **macOS: measured, they coexist** ([A]). The engine with Parakeet v2 on Metal and Qwen3-4B
+  loaded by `cadent.cleanup.Cleaner` on Metal ran in one process in both orders, taking turns,
+  neither slowing the other. Two sets of ggml libraries were loaded under different file names
+  (`libggml.dylib` and `libggml.1.dylib`), as on Linux. `llama-cpp-python` was a source build,
+  as Cadent's is there. Both generating at the same moment was not tried.
+- **macOS: a process that exits with a Metal model still open aborts** ([A]).
+  `GGML_ASSERT([rsets->data count] == 0)`, exit 134, from either library by itself; closing the
+  model first exits cleanly in every combination. Sharing a process does not cause it.
+  `Cleaner.unload` only drops its reference, so today's Cadent may already hit this when it
+  quits on a Mac with cleanup loaded. That was not checked.
 
 - **What others do.** The largest dictation app on this engine runs it in a child process, for
   crash isolation rather than for ggml: "A GPU driver fault, `GGML_ASSERT` abort, or hang then
@@ -551,9 +643,13 @@ As a third engine it would add those 9.5 to 65 MB and remove nothing.
   them (`native-host-language.md` §4).
 
 So while `llama-cpp-python` and the engine are both in one Python app, one of them has to be in
-another process on Windows, and the engine is the one whose users already do that. A worker
-also fits how Cadent loads speech today: off the GUI thread, one transcription at a time. The
-binding enforces one compute call at a time per model in any case
+another process on Windows, and the engine is the one whose users already do that. On macOS and
+Linux nothing forces a worker for ggml's sake. What the Mac adds is a different argument:
+whichever process holds a Metal model has to close it before it exits, on every path out, or it
+aborts. In a worker that is one place to get right, and a mistake there is a dead child process
+where in-process it is Cadent ending in a crash report. A worker also fits how Cadent loads
+speech today: off the GUI thread, one transcription at a time. The binding enforces one compute
+call at a time per model in any case
 ([E `docs/bindings.md` L101](https://github.com/handy-computer/transcribe.cpp/blob/v0.6.0/docs/bindings.md#L101)).
 
 **Licence obligations.**
@@ -592,38 +688,91 @@ model. The engine fits without bending any of that, in Python today or in whatev
   `backend="cpu"`. What it cannot catch is unknown: a lost device or a driver reset was not
   provoked, and the apps that ship this engine treat that as a process death.
 - **A thread count, chosen by Cadent.** The engine's default is a thread per core, and its
-  threads spin while they wait. On both Windows machines 8 threads beat 4; one consumer uses
-  half the cores. Physical cores, capped at 8, is the place to start.
-- **A warm-up for Vulkan.** The first run on a machine compiles shaders for 3 to 4 s (§3). It
-  belongs in the disclosed load window, as `Cleaner._warm_up` already does for llama.cpp.
-- **An idle unload.** Load plus a first run is 0.4 to 0.7 s for Parakeet v2 and 0.1 to 0.2 s
-  for the 110M model on the two machines measured (§3), so a worker can drop its model after a
-  spell of disuse and reload when the hotkey goes down. A slow disk and Metal are unmeasured.
+  threads spin while they wait. On all three modern machines 8 threads beat 4; one consumer
+  uses half the cores. Physical or performance cores, capped at 8, is the place to start.
+- **A worker that starts at launch.** Both GPU backends compile shaders once. Vulkan does it at
+  the first run, for 3 to 4 s per machine. Metal does it when the library initialises, for
+  about 5 s per app, before any model is named (§3). A warm-up transcription hides the first and
+  not the second, so the rule that covers both is to start the worker in the background as soon
+  as Cadent launches (initialise, load, run one short buffer) and not at the first key press.
+  On a first launch that sits behind the wizard and a model download, which take far longer.
+  Cadent already spends a disclosed load window this way for cleanup (`Cleaner._warm_up`).
+- **An idle unload, which matters less on a Mac.** Load plus a first run from a cold file is
+  0.4 to 0.7 s for Parakeet v2 on Windows, 0.15 to 0.19 s on Metal, and about 0.2 s or less for
+  the 110M model anywhere (§3). So a worker can drop its model, or exit, after a spell of disuse and
+  be back before the user has finished speaking. On Windows and Linux that returns the model's
+  private and GPU memory. On a Mac ggml has already given the GPU's share back after a few idle
+  minutes, and what unloading adds is the worker's own 120 to 160 MiB. A slow disk is
+  unmeasured.
+- **A worker that closes its model before it exits.** On macOS a process that ends with a
+  Metal model open aborts (§6). The orderly path is close, then exit; the other safe path is to
+  be killed outright, which is what one consumer does.
+
 - **Streaming does not fit the seam.** It needs a second method, a session that lives across
   the hold, and an injection path that types `committed` text as it arrives. That is a feature
   with its own design, not part of adopting the engine.
+
+### What ADR 0003 becomes
+
+ADR 0003 gives macOS one speech rung, the CPU, for two reasons: CTranslate2 has no Metal
+backend, and ONNX Runtime's CoreML provider crashes on Parakeet. Both reasons belong to
+runtimes this recommendation removes. With them gone, macOS gets the ladder every other
+platform has: `auto` tries Metal and proves it with a real encode, and `cpu` sits beneath. What
+the ADR already says about cleanup (Metal underneath, nothing to download, no pack) then
+describes speech as well. Four of its consequences would need revisiting in the ADR that
+replaces it:
+
+- the hidden runtime combo and the sanitising of stray `cuda` and `directml` values;
+- Parakeet's probe-then-discard, which was ONNX Runtime's problem;
+- the Recommended chip for Parakeet v2 at 16 GB of RAM, which was set against a CPU time of
+  0.30 s and against ONNX Runtime's memory. On Metal the time is 0.13 s and the memory is about
+  0.8 GiB in use, so the rule can loosen, but no Mac with 8 GB has been measured;
+- "no row is ever disabled", which still holds.
+
+The gain is real and modest: 0.1 s on a ten-second dictation against today's Parakeet, 0.6 to
+0.7 s against today's default, with three fewer cores busy and a model that reloads in 0.15 s.
 
 ### The ladder it implies
 
 Today's six rows cannot be kept, since three are distil-whisper. The measurements say what
 replaces them. Times are for a dictation of 9 to 12 s; CPU is 4 to 8 threads on beast and minibeast.
 
-| Row | Model and file | WER on Cadent's set | Modern CPU | Vulkan | Old 4-core CPU (q) | Private memory |
-|---|---|---|---|---|---|---|
-| **Default** | `parakeet-tdt-0.6b-v2`, **Q4_K_M**, 475 MB | 2.96% | 0.27 to 0.50 s | 0.06 to 0.08 s | 4.1 s | about 390 MiB |
-| **Fastest; the default where the CPU is slow and no GPU works** | `parakeet-tdt_ctc-110m`, Q8_0, 135 MB | 4.35% | 0.10 to 0.16 s | 0.03 to 0.04 s | 1.1 s | 130 to 170 MiB |
-| Multilingual | `parakeet-tdt-0.6b-v3`, Q4_K_M, 485 MB | not measured (catalog: 1.98% against v2's 1.72%) | not measured | not measured | | |
-| For comparison, today's default | `distil-small.en` on CTranslate2, 336 MB | 6.26% | 1.0 to 1.3 s | 0.06 s on CUDA | 7.2 s | 310 to 350 MiB |
-| For comparison, today's recommended | Parakeet v2 int8 on ONNX Runtime, 661 MB | 2.78% | 0.18 to 0.30 s | 0.45 to 0.50 s on DirectML | 2.1 to 2.7 s | 900 to 1,170 MiB |
+| Row | Model and file | WER on Cadent's set | Modern x86 CPU | Vulkan | Metal (M1 Max) | Old 4-core CPU (q) | Private memory |
+|---|---|---|---|---|---|---|---|
+| **Default** | `parakeet-tdt-0.6b-v2`, **Q4_K_M**, 475 MB | 2.96 to 3.04% | 0.27 to 0.50 s | 0.06 to 0.08 s | 0.10 s | 4.1 s | 160 MiB on Metal; 380 to 460 on a CPU |
+| **Fastest; the default where the CPU is slow and no GPU works** | `parakeet-tdt_ctc-110m`, Q8_0, 135 MB | 4.35% | 0.10 to 0.16 s | 0.03 to 0.04 s | 0.05 s | 1.1 s | 130 to 190 MiB |
+| Multilingual | `parakeet-tdt-0.6b-v3`, Q4_K_M, 485 MB | not measured (catalog: 1.98% against v2's 1.72%) | not measured | not measured | not measured | | |
+| For comparison, today's default | `distil-small.en` on CTranslate2, 336 MB | 6.26 to 6.52% | 1.0 to 1.3 s | 0.06 s on CUDA | 0.78 s on its CPU | 7.2 s | 310 to 760 MiB |
+| For comparison, today's recommended | Parakeet v2 int8 on ONNX Runtime, 661 MB | 2.78 to 2.96% | 0.18 to 0.30 s | 0.45 to 0.50 s on DirectML | 0.22 s on its CPU | 2.1 to 2.7 s | 900 to 1,400 MiB, more after long clips |
 
-- **Q4_K_M, not Q8_0, is the default file.** On a CPU it is the faster of the two on both
-  machines. On Vulkan they take the same time and Q4_K_M uses a third less GPU memory. It is
-  255 MB smaller. Its two or three extra errors in 1,150 words are inside the noise, and the
-  catalog has it at 1.72% against 1.69% on 2,620 utterances.
+- **Q4_K_M stays the default file, on every platform.** The M1 Max run reopened this, so here
+  is the whole of it.
+  - *Speed on a GPU.* The two are level on Vulkan on both GPUs and on Metal (0.129 against
+    0.124 s). That is the path `auto` takes on every Mac and on any PC with a working GPU.
+  - *Speed on a CPU.* Q4_K_M is faster on the three x86 machines, by 1.1 to 1.5 times. Q8_0 is
+    faster on Apple silicon, by 1.4 times. So the CPU argues for Q4_K_M where a CPU-only user
+    actually is, on a PC with no usable GPU, and for Q8_0 only on a Mac whose Metal rung has
+    failed.
+  - *Accuracy.* Q8_0 made 32 errors in 1,150 words on every backend and machine; Q4_K_M made
+    34 or 35. The sign is consistent and the size cannot be resolved: the project's figures on
+    2,620 utterances are 1.69% and 1.72%, with overlapping intervals.
+  - *What Q8_0 costs.* 255 MB more to download (730 against 475). About 240 MiB more GPU
+    memory on Vulkan (734 against 494), and by file size the same again wired on Metal, where
+    the system-wide reading was too noisy to show it (650 to 828 MiB against 615). No
+    difference in the process's private memory.
+
+  A split by platform would give macOS a download half as large again for no speed on the path
+  it takes by default and for two or three errors per thousand words that the evidence cannot
+  confirm, and it would put a platform fact into the model registry. Q8_0 everywhere would
+  also slow the x86 CPU path by 1.1 to 1.5 times. Neither is worth it on these numbers. What
+  the evidence does not settle is whether the accuracy step matters in use. On clean read
+  speech it is 0.03 points over 2,620 utterances, which nobody would notice; whether it widens
+  on real dictation is unmeasured, and only a set recorded that way would show it.
+
 - **On a GPU the default is always v2.** At under 0.1 s there is nothing left for the 110M
   model to save.
-- **On a CPU the default depends on the CPU.** On a modern one v2 at Q4_K_M costs 0.3 to 0.5 s
-  for an 11 s dictation, about twice ONNX Runtime's time and well inside Cadent's one-second
+- **On a CPU the default depends on the CPU.** On a modern x86 one v2 at Q4_K_M costs 0.3 to
+  0.5 s for an 11 s dictation, about twice ONNX Runtime's time and well inside Cadent's one-second
   bar. On q it costs 4 s, and only the 110M model stays near a second. Where the line between
   them falls (cores, and which generation) is the one thing `hardware.suggest_for_this_machine`
   would need that nobody has measured: there is no data point between a 2018 embedded 4-core
@@ -768,56 +917,62 @@ other direction 0 and 2.
 
 **Recommendation.** Adopt `transcribe.cpp` as Cadent's **only** speech runtime: Vulkan on
 Windows and Linux, Metal on macOS, CPU beneath both, no CUDA build and no GPU support pack; the
-all-Parakeet ladder of §7 with v2 at Q4_K_M as the default; in a worker process that warms up
-once and unloads when idle. Do it in today's app first, ahead of any rewrite: it is the largest
-lever on memory and size in any language, and on Windows it is also a large speed-up for anyone
-with a GPU. It is no longer a small change, because on Windows the worker is required while
-`llama-cpp-python` is in the same app.
+all-Parakeet ladder of §7 with v2 at Q4_K_M as the default on every platform; in a worker
+process that starts at launch, warms up once, unloads when idle and closes its model before it
+exits. Do it in today's app first, ahead of any rewrite: it is the largest lever on memory and
+size in any language, and on Windows it is also a large speed-up for anyone with a GPU. It is
+not a small change, because on Windows the worker is required while `llama-cpp-python` is in
+the same app.
+
+The macOS bench did not change this recommendation. It replaced the project's figures with
+Cadent's own, halved the speed-up to expect on a Mac, and added two things the worker has to
+do: start early, and close its model.
 
 What now supports it:
 
 - **Accuracy** (§4): the new default matches today's recommended model and the new fast row
-  beats today's default, on Cadent's own set.
-- **Memory** (§4): a third of the private memory for the same model, on three machines.
+  beats today's default, on Cadent's own set, on CPU, Vulkan and Metal.
+- **Memory** (§4): a third of the private memory for the same model or less, on four machines.
 - **Size** (§6): the runtimes it replaces are 47 to 48% of the app on both OSes measured.
-- **GPU** (§3): 5 to 10 times faster than DirectML on an NVIDIA and an AMD GPU, faster than
-  CUDA, with nothing to download.
-- **Load** (§3): under a second, against 5 s or more on DirectML today.
+- **GPU** (§3): 5 to 10 times faster than DirectML on an NVIDIA and an AMD GPU and faster than
+  CUDA; 2.2 times faster than today's Parakeet on an M1 Max; nothing to download on either.
+- **Load** (§3): under a second everywhere, against 5 s or more on DirectML today.
 - **Reach** (§2): an official binding in every candidate language, and a glibc floor far under
   ADR 0011's.
 
 What still stands against it: Parakeet v2 is slower on a CPU, which on an old machine means the
-default has to be the smaller model (§4, §7); one maintainer (§1); and nothing has been measured
-on macOS or Linux, where the case rests on the project's own Metal figures and on Vulkan
-behaving as it does on Windows.
+default has to be the smaller model (§4, §7); one maintainer (§1); and nothing has run on
+Vulkan under Linux. On a Mac the speed case is modest against today's Parakeet; the larger
+gains there are against today's default model, in memory and in the CPU left free.
 
 For the host language and the UI, see `native-host-language.md`. This recommendation does not
 wait on that one.
 
-**The questions this note first left open.** "B" and "M" are the two bench notes.
+**The questions this note first left open.** "B", "M" and "A" are the three bench notes.
 
 | # | Question | Status | Answer, or what is left |
 |---|---|---|---|
-| 1 | Is Metal faster than Cadent's CPU rungs on Cadent's own clips? | **Open** | `agentx`. The largest gap left: every macOS claim here is the project's bench |
-| 2 | Does ggml pay a first-length cost on a GPU, as DirectML does? | **Answered for Vulkan** (B, M) | None. One shader build per machine, 2.7 to 4.2 s. Metal: open, `agentx` |
-| 3 | Do the engine's Metal and llama.cpp's Metal share a process? | **Open**, and moot with a worker | `agentx`, if in-process is ever wanted there |
+| 1 | Is Metal faster than Cadent's CPU rungs on Cadent's own clips? | **Answered: yes** (A) | v2 0.129 s against 0.285 s (ONNX Runtime) and 0.865 s (`distil-small.en`) on an M1 Max; about half the speed the project publishes for an M4 Max. Left: another Apple chip, battery and Low Power Mode |
+| 2 | Does ggml pay a first-length cost on a GPU, as DirectML does? | **Answered** (B, M, A) | None on Vulkan or Metal. One shader build: 2.7 to 4.2 s per machine at the first run on Vulkan, about 5 s per app at library start on Metal. Left: whether an app update, an engine upgrade or an OS or driver update pays it again |
+| 3 | Do the engine's Metal and llama.cpp's Metal share a process? | **Answered: yes, taking turns** (A) | Both orders, full speed. Either library aborts if the process exits with its model open. Left: both generating at once |
 | 4 | Does the engine share a Windows process with `llama-cpp-python`? | **Answered: no** (B) | Whichever loads second breaks. The worker is required for the Python step |
 | 5 | Vulkan and CUDA against Cadent's GPU rungs | **Answered for two GPUs** (B, M) | Vulkan 0.055 s, engine CUDA 0.083 s, DirectML 0.52 s on the 4090; Vulkan 0.044 s against 0.43 s on the Radeon. Left: an Intel GPU, an older or 4 GB NVIDIA card, a discrete AMD card, any GPU under Linux |
-| 6 | Is Parakeet v2 slower than ONNX Runtime on a CPU, or was that q? | **Answered: slower** (B, M) | 1.3 to 3.4 times at equal threads; faster on beast at Cadent's defaults, for a reason that is beast's. Left: a mid-range CPU (below) |
-| 7 | What does a GPU that fails at first inference do? | **Partly answered** (B) | Allocation failures raise at load or at `run()`; no fallback, no abort. Left: device loss and a driver reset |
+| 6 | Is Parakeet v2 slower than ONNX Runtime on a CPU, or was that q? | **Answered: slower** (B, M, A) | 1.3 to 3.4 times at equal threads on three modern CPUs. At Cadent's defaults: faster on beast for a reason that is beast's, slower on the M1 Max. Left: a mid-range CPU (below) |
+| 7 | What does a GPU that fails at first inference do? | **Partly answered** (B) | Allocation failures raise at load or at `run()`; no fallback, no abort. Left: device loss and a driver reset; any failure on Metal |
 | 8 | Does Parakeet phrase boosting rescue real misrecognitions? | **Open** | q is enough. Terms, clips that speak them, recall with and without `vocabulary=`, at boosts of 3.0 and 1.5 |
-| 9 | Is the new ladder as accurate as today's rows on Cadent's set? | **Answered: yes** (B) | 2.78%, 2.96% and 4.35% against 2.78% and 6.26%. Left: speech that is not clean and read (below) |
+| 9 | Is the new ladder as accurate as today's rows on Cadent's set? | **Answered: yes** (B, A) | 2.78%, 2.96 to 3.04% and 4.35% against 2.78 to 2.96% and 6.26 to 6.52%, on CPU, Vulkan and Metal. Left: speech that is not clean and read; whether Q8_0's two or three fewer errors are real |
 | 10 | Does a frozen build find and load the library? | **Open** | Any build machine, one per OS; `scripts/smoke_frozen.py` extended to load one GGUF from the worker |
-| 11 | How long does a model take to load? | **Answered on Windows** (B, M) | 0.4 to 0.7 s for v2 and 0.1 to 0.2 s for 110M, cold file, CPU and Vulkan. Left: Metal, a slow disk, a driver update |
+| 11 | How long does a model take to load? | **Answered on Windows and macOS** (B, M, A) | Cold file, load plus a clip: 0.4 to 0.7 s for v2 on CPU and Vulkan, 0.15 s on Metal; 0.2 s or less for 110M. Left: a slow disk; Linux |
 
 **Still unmeasured, by machine,** so the next dispatch can be written from this table:
 
 | Machine | What to measure | Why it matters |
 |---|---|---|
-| `agentx` (Apple silicon) | The §7 ladder on Metal and on CPU over Cadent's ten clips, beside today's ONNX Runtime and faster-whisper rows: median, p95, first run after load, load time cold and warm, memory | Questions 1, 2 and 11 for macOS. Until then "GPU speech on macOS" is a hunch with someone else's numbers behind it |
-| `agentx` | Cadent 0.7.0's own memory and idle CPU, and its cold launch time | The macOS half of the baseline in `native-host-language.md` |
-| A Linux desktop with a GPU: one NVIDIA, one AMD or Intel | The same ladder on Vulkan against Cadent's CUDA rungs, the first-run shader cost, and whether a missing `libvulkan.so.1` degrades quietly | Nothing has run on Vulkan under Linux, and ADR 0010's two pack editions are only retired if it works there |
+| A Linux desktop with a GPU: one NVIDIA, one AMD or Intel | The §7 ladder on Vulkan against Cadent's CUDA rungs, the first-run shader cost, and whether a missing `libvulkan.so.1` degrades quietly | The largest gap left. Nothing has run on Vulkan under Linux, and ADR 0010's two pack editions are only retired if it works there |
 | A mid-range CPU with no usable GPU, such as a 4 to 6 core laptop of 2019 to 2022 | v2 at Q4_K_M and the 110M model, at physical-core threads, on three clip lengths | Sets the line in §7 between the two default rungs. The only old-CPU numbers are q's, taken under load |
 | A machine with an Intel GPU; one with an older or 4 GB NVIDIA card | Vulkan against that machine's CPU for v2 and 110M | Whether `auto` should take the GPU there at all |
-| q | Phrase boosting (question 8). The ladder's accuracy on speech that is not LibriSpeech: Cadent's own recordings, with noise and a laptop microphone if any exist | q is enough for correctness. The accuracy gate passed on clean read speech only |
+| `agentx`, with Cadent installed | Cadent 0.7.0's own memory, idle CPU and cold launch; whether quitting it with cleanup loaded aborts | The macOS half of the baseline in `native-host-language.md`. Cadent was not installed there for the bench |
+| `agentx`, with a frozen build | The shader cost in a real app bundle: at first launch, after an update that ships a new binary and signature, and after a macOS update. The engine and cleanup generating at once. Battery and Low Power Mode | The bench measured Python in a throwaway `.app` and an in-place replacement with the same binary; Cadent's updates change the binary |
+| A Mac with 8 GB, or any Apple chip other than an M1 Max | v2 and the 110M model on Metal, with the system's wired memory read alongside | Metal holds about 0.8 GiB for v2 while in use. Sets the Recommended rule that replaces ADR 0003's 16 GB |
+| q | Phrase boosting (question 8). The ladder's accuracy on speech that is not LibriSpeech, Q8_0 beside Q4_K_M | q is enough for correctness. The accuracy gate passed on 73 clean read utterances |
 | Any Windows box | A frozen build with the worker (question 10); a forced device loss in the worker (question 7) | The last two unknowns of the Python step |

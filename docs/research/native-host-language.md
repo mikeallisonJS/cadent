@@ -18,10 +18,12 @@ from the crates.io API on 2026-12-28.
 
 **What was measured, and where.** Everything in §1 and §3 marked "q" ran on q: AMD Ryzen
 Embedded V1500B (4 cores / 8 threads), 31 GB, Arch Linux, no display; commands in §7. Its
-memory figures do not depend on how busy the box was. The Windows figures are from two follow-up
-benches, `transcribe-cpp-bench-beast.md` (PR #245; an i9-13900KS with an RTX 4090) and
-`transcribe-cpp-bench-minibeast.md` (PR #243; a Ryzen AI Max+ 395 laptop), cited as **[B]** and
-**[M]**. Nothing here was measured on macOS except the contents of the shipped DMG.
+memory figures do not depend on how busy the box was. The Windows and macOS figures are from
+three follow-up benches: `transcribe-cpp-bench-beast.md` (PR #245; an i9-13900KS with an RTX
+4090), `transcribe-cpp-bench-minibeast.md` (PR #243; a Ryzen AI Max+ 395 laptop) and
+`transcribe-cpp-bench-agentx.md` (PR #246; an M1 Max), cited as **[B]**, **[M]** and **[A]**.
+Cadent itself has been measured running on Linux and Windows only; it was not installed on the
+Mac.
 
 **Naming.** Other dictation apps are described, not named, as in `vocab-biasing.md`; §4 gives
 the commit and file each claim was read from.
@@ -120,6 +122,21 @@ model on DirectML shows 2,015 MiB, so nearly all of it is the speech runtime her
 engine process commits 394 MiB with that model on the CPU and 1,141 MiB on Vulkan. Cadent on
 Windows with no model loaded was not measured.
 
+**On macOS** ([A]). Cadent was not installed on the M1 Max, so these are bare runtime
+processes, by the footprint Activity Monitor shows, after a 22 s dictation:
+
+| | Process footprint | Held for the GPU, outside the process |
+|---|---|---|
+| ONNX Runtime, Parakeet v2 (today's recommended) | 1,401 MiB, and 2,497 after a 50 s clip | none |
+| faster-whisper, `distil-small.en` (today's default) | 759 MiB | none |
+| engine on Metal, Parakeet v2 Q4_K_M | **161 MiB** | about 615 MiB while in use |
+| engine on Metal, 110M Parakeet | 126 MiB | about 290 MiB while in use |
+
+Metal wires the weights for the GPU and charges them to no process, so the honest figure for
+the default model in use is about 0.8 GiB, against 1.4 GiB or more today. ggml releases the
+GPU's share by itself after a few idle minutes, leaving 116 MiB. The GPU column is a
+system-wide difference read with other apps open, so it is approximate.
+
 ### Size (measured from the shipped macOS build)
 
 `Cadent-0.7.0-arm64.dmg` is 114 MiB and unpacks to a 281 MiB app. By component, with a zlib
@@ -164,7 +181,9 @@ warm and a compile was running on the box. A cold start of the frozen app on Win
 which is what a user feels, has not been measured on any machine (§9). Model load is separate
 and belongs to the speech runtime. On Windows it is 4.7 s for one DirectML session on beast and
 7.6 s for Cadent's probe-then-discard pair on minibeast; the engine loads Parakeet v2 and runs a
-first clip in 0.4 to 0.7 s from a cold file, on CPU or Vulkan ([B], [M]).
+first clip in 0.4 to 0.7 s from a cold file, on CPU or Vulkan ([B], [M]). On the M1 Max it
+takes 0.15 s on Metal, against 0.56 s for one ONNX Runtime session ([A]). Each GPU backend also
+compiles shaders once, for 3 to 5 s (companion note §3).
 
 ### What the baseline says
 
@@ -396,20 +415,34 @@ Reading it:
 
 ## 6. Workers, and cleanup without `llama-cpp-python`
 
-**The engine still belongs in a worker process in a native host,** though the Windows benches
+**The engine still belongs in a worker process in a native host,** though the three benches
 moved the reasons around.
 
-- **Keeping ggml copies apart: now measured.** On Windows the engine and `llama-cpp-python`
-  cannot share a process; whichever loads second breaks, because both ship DLLs of the same
-  names ([B]; companion note §6). A static native build does not have that particular problem,
-  and has the linker's version of it instead (below). Either way the two ggml users end up in
-  different processes.
-- **Giving memory back: now cheap enough to rely on.** A worker "lives exactly as long as that
-  model, so unloading returns all of its CPU and GPU memory to the OS" (App A). Load plus a
-  first run is 0.4 to 0.7 s for Parakeet v2 and 0.1 to 0.2 s for the 110M model from a cold
-  file, on CPU and on Vulkan ([B], [M]). So the resident process can drop the model after a
-  spell of disuse, fall back to under 15 MiB, and reload when the hotkey goes down, before the
-  user has finished speaking. A slow disk and Metal are unmeasured.
+- **Keeping ggml copies apart: required on Windows only.** There the engine and
+  `llama-cpp-python` cannot share a process; whichever loads second breaks, because both ship
+  DLLs of the same names ([B]). On macOS with both on Metal, and on Linux on the CPU, they share
+  one without trouble ([A]; companion note §6). A static native build has the linker's version
+  of the Windows problem instead (below), so in the lean design the two ggml users end up in
+  different processes on every OS anyway.
+- **Ending cleanly: new, from the Mac.** A process that exits with a Metal model still open
+  aborts, in the engine or in llama.cpp, whether or not they share a process ([A]). Something
+  has to close the model on every path out. A worker makes that one small program's job, and
+  makes a mistake there the loss of a child process and not Cadent itself going down with a
+  crash report. It does not make a worker necessary: an in-process host that always closes its
+  models is also correct. It makes the worker the cheaper thing to get right.
+- **Giving memory back: cheap enough to rely on, and less needed on a Mac.** A worker "lives
+  exactly as long as that model, so unloading returns all of its CPU and GPU memory to the OS"
+  (App A). Load plus a first run from a cold file is 0.4 to 0.7 s for Parakeet v2 on CPU and
+  Vulkan, 0.15 s on Metal, and about 0.2 s or less for the 110M model ([B], [M], [A]). So the
+  resident process can drop the model after a spell of disuse, fall back to under 15 MiB, and
+  reload when the hotkey goes down, before the user has finished speaking. On a Mac ggml has
+  already released the GPU's share by then, so unloading saves the worker's own 120 to 160 MiB.
+  A slow disk is unmeasured.
+- **Starting early.** Both GPU backends compile shaders once: Vulkan at the first run, Metal
+  when the library initialises, about 5 s per app ([A]). In the Python binding that is inside
+  `import transcribe_cpp`; in a native host it is the call that initialises the backends. Either
+  way it happens before a model is named, so it belongs in the worker, started in the
+  background at launch and never on the path of a key press.
 - **Crash containment: weaker than it looked, not gone.** App A's own words: "A GPU driver
   fault, `GGML_ASSERT` abort, or hang then kills only the worker". The failures that could be
   provoked on beast did not need it: a GPU that cannot allocate raises an error from load or
@@ -501,8 +534,9 @@ as the settings window, chosen by a flag; a second small executable for cleanup,
 a platform seam of the same shape as today's. Settings, the wizard and history are one window in
 a software-drawn toolkit, opened on demand in its own process and gone when closed.
 
-**Speech.** `transcribe.cpp` as the only runtime, in a worker that warms up once and unloads
-when idle, on Vulkan and Metal with the CPU beneath them. Two English rows, both Parakeet: v2
+**Speech.** `transcribe.cpp` as the only runtime, in a worker that starts at launch, warms up
+once, unloads when idle and closes its model before it exits, on Vulkan and Metal with the CPU
+beneath them. Two English rows, both Parakeet: v2
 at Q4_K_M as the default, the 110M model as the fast row and as the default where the CPU is
 slow and no GPU works (companion note §7). No CTranslate2, no ONNX Runtime, no PyAV, no CUDA
 build and no GPU support pack.
@@ -536,9 +570,12 @@ build and no GPU support pack.
   faster ([B]).
 - DirectML and the GPU support pack go. Vulkan was 5 to 10 times faster than DirectML on both
   Windows GPUs measured and faster than CUDA on the RTX 4090 ([B], [M]), so on Windows this is
-  a gain. Under Linux and on macOS it is unmeasured.
-- The first dictation after an install waits 3 to 4 s once while the GPU driver compiles
-  shaders, unless a warm-up hides it.
+  a gain. Under Linux it is unmeasured.
+- A Mac gets GPU speech. ADR 0003's single CPU rung gives way to Metal with the CPU beneath: on
+  an M1 Max, 0.13 s against 0.29 s for today's Parakeet over Cadent's clips, and against 0.87 s
+  for today's default ([A]).
+- The first start after an install spends 3 to 5 s compiling GPU shaders, once. Started at
+  launch, that hides behind the wizard and the model download.
 - Accessibility has to be earned again. `a11y.py`, the high-contrast path and the theme rest on
   Qt today, and the replacement toolkit's support needs checking before it is chosen.
 
@@ -577,19 +614,19 @@ hold, and kills it if any fails:
 
 ## 9. What is settled, and what is still unmeasured
 
-"B" and "M" are the two Windows bench notes.
+"B", "M" and "A" are the three bench notes.
 
 | # | Question | Status | Answer, or what is left |
 |---|---|---|---|
-| 1 | Cadent's memory and idle CPU on Windows and macOS | **Partly answered** (B) | Windows, Parakeet v2 loaded: 1,974 MiB committed, 0.12% CPU. Left: Windows with no model loaded (any Windows box); all of macOS (`agentx`) |
+| 1 | Cadent's memory and idle CPU on Windows and macOS | **Partly answered** (B, A) | Windows, Parakeet v2 loaded: 1,974 MiB committed, 0.12% CPU. macOS: bare runtimes only (§1). Left: Windows with no model loaded (any Windows box); Cadent itself on a Mac (`agentx`, once it is installed there) |
 | 2 | How the Windows installer divides | **Answered** (B, M) | Speech runtimes 47%, Qt 21%, Python with numpy 15%, llama.cpp 13% |
 | 3 | Cold launch-to-ready of the frozen app | **Open** | One Windows box; `agentx`. After a reboot, time from launch to the tray icon, three times, then warm; beside App A and a trivial native tray program on the same machine |
 | 4 | What a webview shell holds on Windows and macOS | **Open** | One Windows box; `agentx`. App A's release build idle in the tray, all its processes summed. Decides whether a webview is as heavy off Linux as on it |
 | 5 | Which software-drawn toolkit for the settings window | **Open**; a design question | The General page in each candidate, by eye, by screen reader and by §7's memory sampler |
 | 6 | Whether a Rust resident process stays under 20 MiB with a real hotkey hook and pill | **Open** | The prototype in §8: a Linux desktop with KDE and one with GNOME; q for the sampler |
-| 7 | Whether idle-unloading the model is acceptable | **Answered on Windows** (B, M) | Yes: 0.4 to 0.7 s for Parakeet v2 and 0.1 to 0.2 s for the 110M model from a cold file. Left: Metal (`agentx`), Linux, a slow disk |
+| 7 | Whether idle-unloading the model is acceptable | **Answered on Windows and macOS** (B, M, A) | Yes: from a cold file, 0.4 to 0.7 s for Parakeet v2 on CPU and Vulkan and 0.15 s on Metal; about 0.2 s or less for the 110M model. Left: Linux, a slow disk |
 | 8 | Whether the engine can share a Windows process with llama.cpp | **Answered: no** (B) | The worker is required for step 1 of §8 |
 
-Also still unmeasured, and bearing on the plan: everything about the engine on macOS and under
-Linux, and a mid-range CPU with no GPU. Those are listed by machine at the end of the companion
-note.
+Also still unmeasured, and bearing on the plan: the engine on Vulkan under Linux, a mid-range
+CPU with no GPU, and on a Mac the shader cost in a real app bundle across an update. Those are
+listed by machine at the end of the companion note.
