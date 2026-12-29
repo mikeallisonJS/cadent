@@ -2074,3 +2074,137 @@ def test_a_model_change_across_engines_writes_engine_device_and_model_together(
     config = win.store.config
     assert (config.stt_engine, config.stt_model) == ("parakeet", "parakeet-tdt-0.6b-v2")
     assert config.stt_device in ("auto", "cuda")
+
+
+def separators(frame):
+    from PySide6.QtWidgets import QFrame
+
+    return [not line.isHidden() for line in frame.findChildren(QFrame)
+            if line.objectName() == "RowSep"]
+
+
+def test_a_hidden_row_takes_its_separator_with_it(qt_app):
+    """General's System tray row is hidden whenever a tray exists, which is
+    nearly always — and its separator stayed behind, so the Basics card ended
+    on a hairline a few pixels above its own border."""
+    from cadent.settings_ui.widgets import card, row
+
+    t = tokens("dark")
+    rows = [row(t, "One"), row(t, "Two"), row(t, "Three")]
+    rows[2].setVisible(False)
+    frame = card(rows)
+    assert separators(frame) == [True, False]
+    rows[2].setVisible(True)
+    assert separators(frame) == [True, True]
+
+
+def test_a_card_never_opens_on_a_separator(qt_app):
+    from cadent.settings_ui.widgets import card, row
+
+    t = tokens("dark")
+    rows = [row(t, "One"), row(t, "Two"), row(t, "Three")]
+    frame = card(rows)
+    rows[0].setVisible(False)
+    assert separators(frame) == [False, True]
+
+
+def test_the_basics_card_ends_on_its_border_when_a_tray_exists(general_pane):
+    win = general_pane(["Rode NT-USB Mini"], show=True)
+    win.general.set_tray_missing(False)
+    basics = ancestor_named(win.general.tray_row, "Card")
+    assert separators(basics)[-1] is False
+    win.general.set_tray_missing(True)
+    assert separators(basics)[-1] is True
+
+
+def test_a_page_title_starts_where_its_cards_do(styled):
+    """The stylesheet pads the title's bottom edge, Qt counts padding as a
+    frame, and a framed label indents its text by half an "x" unless told
+    otherwise — 7px at this size, on every page."""
+    from cadent.settings_ui.widgets import page_title
+
+    title = page_title("General")
+    title.ensurePolished()
+    assert title.frameWidth() > 0
+    assert title.indent() == 0
+
+
+def test_a_row_toggle_reaches_the_same_right_edge_as_a_row_combo(general_pane):
+    """A toggle named by its row reserved a caption gap it has no caption for,
+    which set it 10px in from every combo and button in the same card."""
+    pane = general_pane(["Rode NT-USB Mini"], show=True).general
+
+    def right_edge(control):
+        return control.mapTo(pane, control.rect().topRight()).x()
+
+    assert right_edge(pane.autostart) == right_edge(pane.theme)
+
+
+def test_the_model_popup_opens_wide_enough_to_read_both_lines(speech_pane,
+                                                              gpu_box):
+    """The closed combo is capped, and Qt opens a popup no wider than the
+    control unless its items' plain text asks for more — which is the title
+    alone. The second line is the one that says what a model costs."""
+    from cadent.settings_ui.model_picker import POPUP_MAX_WIDTH
+
+    combo = speech_pane().speech.stt
+    combo.showPopup()
+    view = combo.view()
+    wanted = view.sizeHintForColumn(0)
+    assert wanted > combo.sizeHint().width()
+    assert view.minimumWidth() >= min(wanted, POPUP_MAX_WIDTH)
+    combo.hidePopup()
+
+
+def test_every_settings_table_is_dressed_alike(window):
+    from PySide6.QtCore import Qt
+
+    for table in (window.vocabulary.table, window.overrides.table,
+                  window.history.table):
+        assert not table.showGrid()
+        assert (table.horizontalHeader().defaultAlignment()
+                & Qt.AlignmentFlag.AlignLeft)
+
+
+def test_a_window_notice_is_a_strip_and_a_pane_notice_is_a_box(window):
+    """The unreadable-config and permission notices are about the whole
+    window and run its full width; a pane's own notice sits among its cards.
+    Boxed, the window's had no margin to sit in and pressed into the corner."""
+    from cadent.settings_ui.widgets import WINDOW_BANNER
+
+    assert window.banner.objectName() == WINDOW_BANNER
+    assert window.permission_banner.objectName() == WINDOW_BANNER
+    assert window.general.notice.objectName() == "Banner"
+
+
+def test_a_window_notice_starts_at_the_page_gutter(window):
+    gutter = window.general.layout().contentsMargins().left()
+    assert window.banner.layout().contentsMargins().left() == gutter
+
+
+def test_the_download_button_is_as_wide_as_its_caption_needs(general_pane):
+    win = general_pane(["Rode NT-USB Mini"], show=True)
+    win.show_pane("speech")
+    win.speech.mark_download_started()
+    button = win.speech.download_button
+    assert button.width() == button.sizeHint().width()
+    assert button.width() < win.speech.download_bar.width()
+
+
+def test_a_table_keeps_its_grid_under_a_contrast_theme(qt_app):
+    """A contrast theme drops the stylesheet, and the hairline between rows is
+    the stylesheet's. Without the grid there would be nothing dividing them."""
+    from conftest import FakeDesktop, make_platform
+    from PySide6.QtWidgets import QTableWidget
+
+    from cadent import platform as platform_pkg
+    from cadent.settings_ui.widgets import plain_table
+
+    class ContrastDesktop(FakeDesktop):
+        def high_contrast(self):
+            return True
+
+    platform_pkg.pin(make_platform(desktop=ContrastDesktop()))
+    table = QTableWidget(0, 2)
+    plain_table(table)
+    assert table.showGrid()

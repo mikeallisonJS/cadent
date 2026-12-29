@@ -43,7 +43,7 @@ from .hotkeys import HotkeysPane
 from .overrides import OverridesPane
 from .speech import SpeechPane
 from .vocab import VocabularyPane
-from .widgets import Notice, open_in_explorer
+from .widgets import WINDOW_BANNER, Notice, open_in_explorer
 
 FIELD_PANES: dict[str, str] = {
     "autostart": "general", "input_device": "general", "theme": "general",
@@ -205,7 +205,8 @@ class SettingsWindow(QDialog):
         self.banner = Notice(
             tokens, UNREADABLE_CONFIG,
             [("Open the file", self._open_config),
-             ("Back it up and start fresh", self._start_fresh)])
+             ("Back it up and start fresh", self._start_fresh)],
+            kind=WINDOW_BANNER)
         self.banner.setVisible(not store.readable)
         body.addWidget(self.banner)
         plat = platform.current()
@@ -213,7 +214,7 @@ class SettingsWindow(QDialog):
         self.permission_banner = Notice(
             tokens, permission.banner if permission else "",
             [(permission.action_label, plat.desktop.request_permission)]
-            if permission else [])
+            if permission else [], kind=WINDOW_BANNER)
         body.addWidget(self.permission_banner)
         self.set_permission_missing(
             permission is not None and not plat.focused_app.permission_granted())
@@ -222,6 +223,7 @@ class SettingsWindow(QDialog):
         self._tray_available = tray_available or QSystemTrayIcon.isSystemTrayAvailable
         self.footer = QWidget()
         self.footer.setObjectName("Footer")
+        self.footer.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         self.footer.setSizePolicy(QSizePolicy.Policy.Ignored,
                                   QSizePolicy.Policy.Preferred)
         footer_row = QHBoxLayout(self.footer)

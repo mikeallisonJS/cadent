@@ -44,6 +44,7 @@ from .widgets import (
     link,
     open_in_explorer,
     page_title,
+    plain_table,
     preview,
 )
 
@@ -84,6 +85,7 @@ class VocabularyPane(QWidget):
         layout.addWidget(self.notice)
 
         layout.addWidget(page_title("Vocabulary & snippets"))
+        layout.addSpacing(int(t["sp_1"]))
 
         layout.addWidget(caps("Vocabulary", t))
         self.error = Notice(t, "", [("Open file", self._open_vocab),
@@ -105,7 +107,7 @@ class VocabularyPane(QWidget):
             QHeaderView.ResizeMode.Stretch)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setAccessibleName("Vocabulary terms")
-        self.table.verticalHeader().setVisible(False)
+        plain_table(self.table)
         self.table.itemChanged.connect(self._on_item_changed)
         layout.addWidget(self.table, 1)
 
@@ -148,7 +150,7 @@ class VocabularyPane(QWidget):
         footer.addWidget(link("Open vocabulary.json", self._open_vocab))
         layout.addLayout(footer)
 
-        layout.addSpacing(int(t["sp_3"]))
+        layout.addSpacing(int(t["sp_3"]) + int(t["sp_1"]))
         layout.addWidget(caps("Snippets", t))
         self.snippet_error = Notice(t, "", [("Open file", self._open_snippets),
                                             ("Reload", self.reload)])
@@ -182,6 +184,7 @@ class VocabularyPane(QWidget):
         snippet_footer.addStretch()
         self.snippet_count = label("", "RowHint", wrap=False)
         snippet_footer.addWidget(self.snippet_count)
+        snippet_footer.addSpacing(int(t["sp_2"]))
         snippet_footer.addWidget(link("Open snippets.json", self._open_snippets))
         layout.addLayout(snippet_footer)
 

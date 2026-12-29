@@ -50,6 +50,7 @@ from .widgets import (
     link,
     open_in_explorer,
     page_title,
+    plain_table,
     row,
 )
 
@@ -94,6 +95,7 @@ class OverridesPane(QWidget):
         self.notice.setVisible(False)
         layout.addWidget(self.notice)
         layout.addWidget(page_title("App overrides"))
+        layout.addSpacing(int(t["sp_1"]))
         layout.addWidget(label(
             "How Cadent inserts text into each app. Overrides Cadent "
             "ships, ones it learned, and ones you wrote all look alike here.",
@@ -115,7 +117,7 @@ class OverridesPane(QWidget):
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setAccessibleName("App overrides")
-        self.table.verticalHeader().setVisible(False)
+        plain_table(self.table)
         self.table.currentCellChanged.connect(lambda *_: self._show_detail())
         layout.addWidget(self.table, 1)
 
@@ -198,6 +200,7 @@ class OverridesPane(QWidget):
         layout.addLayout(actions)
 
         footer = QHBoxLayout()
+        footer.setSpacing(int(t["sp_3"]))
         self.count = label("", "RowHint", wrap=False)
         footer.addWidget(self.count)
         footer.addStretch()

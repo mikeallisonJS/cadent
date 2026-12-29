@@ -9,7 +9,6 @@ from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
     QHBoxLayout,
-    QHeaderView,
     QPushButton,
     QTableWidget,
     QTableWidgetItem,
@@ -19,7 +18,16 @@ from PySide6.QtWidgets import (
 
 from .. import settings
 from .context import PaneContext
-from .widgets import Notice, caps, card, label, page_title, preview, row
+from .widgets import (
+    Notice,
+    caps,
+    card,
+    label,
+    page_title,
+    plain_table,
+    preview,
+    row,
+)
 
 _RECENT_ROWS = 25
 
@@ -51,22 +59,21 @@ class HistoryPane(QWidget):
         self.notice.setVisible(False)
         layout.addWidget(self.notice)
         layout.addWidget(page_title("History"))
+        layout.addSpacing(int(t["sp_1"]))
         layout.addWidget(card([
             row(t, "Keep dictations for", self.retention,
                 desc="Older transcripts are deleted the next time Cadent "
                      "starts, and now"),
         ]))
 
-        layout.addSpacing(int(t["sp_3"]))
+        layout.addSpacing(int(t["sp_3"]) + int(t["sp_1"]))
         layout.addWidget(caps("Recent dictations", t))
         self.table = QTableWidget(0, 3)
         self.table.setHorizontalHeaderLabels(["When", "App", "Text"])
-        self.table.horizontalHeader().setSectionResizeMode(
-            2, QHeaderView.ResizeMode.Stretch)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setAccessibleName("Recent dictations")
-        self.table.verticalHeader().setVisible(False)
+        plain_table(self.table, fitted=(0, 1), stretched=2)
         layout.addWidget(self.table, 1)
 
         self.empty = label("No dictations yet.", "RowHint")

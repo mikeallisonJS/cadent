@@ -2,8 +2,10 @@
 
 QSS can draw a toggle's *track* but not a knob offset inside it; the ring
 radio's border-width trick renders as a crescent; and there is no chevron
-primitive. All three are painted into PNGs at startup and referenced as
-`image: url(...)` — derived from the tokens, never a parallel palette.
+primitive — not for a combo's drop-down, and not for the smaller pair a spin
+box steps with and a table header sorts by. All three are painted into PNGs
+at startup and referenced as `image: url(...)` — derived from the tokens,
+never a parallel palette.
 
 **The DPI trap and how this module avoids it.** `QSS image:` draws a pixmap at
 its natural pixel size and *clips* to the indicator box; it does not scale. A
@@ -35,6 +37,8 @@ class PixmapSet:
     """Filesystem paths for one theme's indicators, ready for `url(...)`."""
 
     chevron: str
+    spin_up: str
+    spin_down: str
     toggle_off: str
     toggle_on: str
     radio_off: str
@@ -67,15 +71,16 @@ def _write(name: str, paint, w: float, h: float) -> str:
     return str(base).replace("\\", "/")
 
 
-def _paint_chevron(t: dict, colour: str):
-    w, h = float(t["chevron_w"]), float(t["chevron_h"])
-
+def _paint_chevron(w: float, h: float, colour: str, *, inset: float = 2.5,
+                   stroke: float = 1.6, up: bool = False):
     def paint(p: QPainter) -> None:
         pen = QPen(QColor(colour))
-        pen.setWidthF(1.6)
+        pen.setWidthF(stroke)
         pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
         p.setPen(pen)
-        p.drawPolyline([QPointF(2, 2.5), QPointF(w / 2, h - 2.5), QPointF(w - 2, 2.5)])
+        ends, tip = (h - inset, inset) if up else (inset, h - inset)
+        p.drawPolyline([QPointF(2, ends), QPointF(w / 2, tip), QPointF(w - 2, ends)])
 
     return paint
 
@@ -132,9 +137,17 @@ def generate(theme: str, t: dict) -> PixmapSet:
     chev_w, chev_h = float(t["chevron_w"]), float(t["chevron_h"])
     tog_w, tog_h = float(t["toggle_w"]), float(t["toggle_h"])
     radio = float(t["radio_outer"])
+    spin_w, spin_h = float(t["spin_arrow_w"]), float(t["spin_arrow_h"])
+    ink = str(t["text_dim"])
     result = PixmapSet(
-        chevron=_write(f"chevron-{theme}", _paint_chevron(t, str(t["text_dim"])),
+        chevron=_write(f"chevron-{theme}", _paint_chevron(chev_w, chev_h, ink),
                        chev_w, chev_h),
+        spin_up=_write(f"spin-up-{theme}",
+                       _paint_chevron(spin_w, spin_h, ink, inset=1.25,
+                                      stroke=1.4, up=True), spin_w, spin_h),
+        spin_down=_write(f"spin-down-{theme}",
+                         _paint_chevron(spin_w, spin_h, ink, inset=1.25,
+                                        stroke=1.4), spin_w, spin_h),
         toggle_off=_write(f"toggle-off-{theme}", _paint_toggle(t, False), tog_w, tog_h),
         toggle_on=_write(f"toggle-on-{theme}", _paint_toggle(t, True), tog_w, tog_h),
         radio_off=_write(f"radio-off-{theme}", _paint_radio(t, False), radio, radio),

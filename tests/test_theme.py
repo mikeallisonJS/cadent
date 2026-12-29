@@ -50,6 +50,17 @@ def test_generated_indicators_cover_the_set_qss_cannot_draw(qt_app):
     assert QPixmap(generated.radio_on).size().width() == t["radio_outer"]
 
 
+def test_the_spin_box_steps_with_chevrons_not_dots(qt_app):
+    """QSS has no arrow primitive either, and the stand-in — a round blob per
+    button — said nothing about which way it stepped."""
+    t = tokens("dark")
+    generated = pixmaps.generate("dark", t)
+    for path in (generated.spin_up, generated.spin_down):
+        assert QPixmap(path).size().width() == t["spin_arrow_w"]
+        assert QPixmap(path).size().height() == t["spin_arrow_h"]
+    assert generated.spin_up != generated.spin_down
+
+
 def test_each_indicator_ships_its_at_nx_ladder(qt_app):
     """QSS `image:` clips rather than scales, so a 2x pixmap in a 1x box is a
     smear. Qt's @Nx convention is what keeps that from happening at any DPI."""

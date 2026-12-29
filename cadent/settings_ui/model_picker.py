@@ -32,6 +32,8 @@ CHIP_TONE_ROLE = Qt.ItemDataRole.UserRole + 4
 
 GOOD, WARN = "good", "warn"
 
+POPUP_MAX_WIDTH = 580
+
 
 def spoken_row(title: str, subtitle: str, chip: str = "") -> str:
     """One string carrying everything the eye gets (§8.4).
@@ -91,11 +93,39 @@ class TwoLineDelegate(QStyledItemDelegate):
         font.setPointSizeF(float(self._t["fs_desc"]))
         return font
 
+    def _title_font(self, base: QFont) -> QFont:
+        font = QFont(base)
+        font.setWeight(QFont.Weight.DemiBold)
+        return font
+
+    def _chip_font(self, base: QFont) -> QFont:
+        font = QFont(base)
+        font.setPointSizeF(float(self._t["fs_caps"]))
+        font.setWeight(QFont.Weight.DemiBold)
+        return font
+
+    def _chip_room(self, base: QFont, text: str) -> int:
+        if not text:
+            return 0
+        chip = QFontMetrics(self._chip_font(base)).horizontalAdvance(text)
+        return chip + 2 * int(self._t["sp_3"])
+
     def sizeHint(self, option: QStyleOptionViewItem, index) -> QSize:
-        title_h = option.fontMetrics.height()
-        subtitle_h = QFontMetrics(self._subtitle_font(option.font)).height()
-        width = super().sizeHint(option, index).width()
-        return QSize(width, self._pad_y * 2 + title_h + self._gap + subtitle_h)
+        """Tall enough for both lines, and as wide as the longer of them.
+
+        The width is what lets the popup open wide enough to read: Qt sizes a
+        combo's popup from each item's plain text, which here is the title
+        alone, so the second line — what the model is like and what it costs —
+        was elided to a few words in a popup no wider than the closed control.
+        """
+        subtitle = QFontMetrics(self._subtitle_font(option.font))
+        title = QFontMetrics(self._title_font(option.font))
+        first = (title.horizontalAdvance(index.data(TITLE_ROLE) or "")
+                 + self._chip_room(option.font, index.data(CHIP_ROLE) or ""))
+        second = subtitle.horizontalAdvance(index.data(SUBTITLE_ROLE) or "")
+        return QSize(max(first, second) + self._pad_x * 2,
+                     self._pad_y * 2 + option.fontMetrics.height() + self._gap
+                     + subtitle.height())
 
     def paint(self, painter, option: QStyleOptionViewItem, index) -> None:
         painter.save()
@@ -112,8 +142,7 @@ class TwoLineDelegate(QStyledItemDelegate):
 
         area = opt.rect.adjusted(self._pad_x, self._pad_y,
                                  -self._pad_x, -self._pad_y)
-        title_font = QFont(opt.font)
-        title_font.setWeight(QFont.Weight.DemiBold)
+        title_font = self._title_font(opt.font)
         painter.setFont(title_font)
         metrics = painter.fontMetrics()
         line = QRect(area.left(), area.top(), area.width(), metrics.height())
@@ -145,10 +174,7 @@ class TwoLineDelegate(QStyledItemDelegate):
     def _paint_chip(self, painter, line: QRect, text: str, tone: str,
                     enabled: bool) -> int:
         t = self._t
-        font = QFont(painter.font())
-        font.setPointSizeF(float(t["fs_caps"]))
-        font.setWeight(QFont.Weight.DemiBold)
-        painter.setFont(font)
+        painter.setFont(self._chip_font(painter.font()))
         metrics = painter.fontMetrics()
         width = metrics.horizontalAdvance(text) + int(t["sp_3"])
         height = metrics.height() + int(t["sp_1"])
@@ -168,6 +194,15 @@ class TwoLineDelegate(QStyledItemDelegate):
         return width + int(t["sp_3"])
 
 
+class _ModelCombo(CappedCombo):
+    def showPopup(self) -> None:
+        view = self.view()
+        scrollbar = view.verticalScrollBar().sizeHint().width()
+        wanted = view.sizeHintForColumn(0) + 2 * view.frameWidth() + scrollbar
+        view.setMinimumWidth(min(wanted, POPUP_MAX_WIDTH))
+        super().showPopup()
+
+
 def model_combo(t: dict) -> QComboBox:
     """A combo whose rows are two lines and a chip.
 
@@ -177,10 +212,11 @@ def model_combo(t: dict) -> QComboBox:
 
     Capped and eliding for the same reason the microphone combo is (#106): a
     bring-your-own row is titled with a filename, and a filename is as long as
-    it likes. The cap is on the *closed* control only — the popup still sizes
-    to the delegate, which is where the two lines and the chip are read.
+    it likes. The cap is on the *closed* control only — the popup opens as
+    wide as the delegate's two lines ask for, up to `POPUP_MAX_WIDTH`, which
+    is where the two lines and the chip are read.
     """
-    combo = CappedCombo()
+    combo = _ModelCombo()
     combo.setItemDelegate(TwoLineDelegate(t, combo))
     return combo
 
