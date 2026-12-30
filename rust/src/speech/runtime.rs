@@ -11,10 +11,33 @@ const COOPMAT2_SWITCH: &str = "GGML_VK_DISABLE_COOPMAT2";
 
 static INIT: Once = Once::new();
 
+/// Set a variable where the engine's `getenv` will find it.
+#[cfg(not(windows))]
+fn set_for_engine(name: &str, value: &str) {
+    std::env::set_var(name, value);
+}
+
+/// On Windows the C runtime answers `getenv` from its own copy of the
+/// environment, made when the process started. `std::env::set_var` changes
+/// the process's environment and leaves that copy as it was, so the engine
+/// would never see the switch; `_putenv_s` changes both.
+#[cfg(windows)]
+fn set_for_engine(name: &str, value: &str) {
+    extern "C" {
+        fn _putenv_s(name: *const std::ffi::c_char, value: *const std::ffi::c_char) -> std::ffi::c_int;
+    }
+    let (Ok(name), Ok(value)) = (std::ffi::CString::new(name), std::ffi::CString::new(value)) else {
+        return;
+    };
+    if unsafe { _putenv_s(name.as_ptr(), value.as_ptr()) } != 0 {
+        crate::warn!("speech: could not set {name:?} for the engine");
+    }
+}
+
 fn init_backends() {
     INIT.call_once(|| {
         if std::env::var_os(COOPMAT2_SWITCH).is_none() {
-            std::env::set_var(COOPMAT2_SWITCH, "1");
+            set_for_engine(COOPMAT2_SWITCH, "1");
         }
         if std::env::var_os("CADENT_ENGINE_LOG").is_none() {
             transcribe_cpp::disable_logging();
@@ -84,5 +107,29 @@ impl Runtime {
 
     pub fn close(&mut self) {
         self.loaded = None;
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::set_for_engine;
+
+    #[test]
+    fn the_c_runtime_sees_a_switch_set_for_the_engine() {
+        let name = c"CADENT_TEST_SWITCH_FOR_THE_ENGINE";
+        assert!(unsafe { libc::getenv(name.as_ptr()) }.is_null());
+        std::env::set_var("CADENT_TEST_SWITCH_SET_BY_RUST", "1");
+        assert!(
+            unsafe { libc::getenv(c"CADENT_TEST_SWITCH_SET_BY_RUST".as_ptr()) }.is_null(),
+            "the C runtime now follows std::env::set_var; set_for_engine can go"
+        );
+        set_for_engine("CADENT_TEST_SWITCH_FOR_THE_ENGINE", "1");
+        let seen = unsafe { libc::getenv(name.as_ptr()) };
+        assert!(!seen.is_null());
+        assert_eq!(unsafe { std::ffi::CStr::from_ptr(seen) }.to_bytes(), b"1");
+        assert_eq!(
+            std::env::var("CADENT_TEST_SWITCH_FOR_THE_ENGINE").as_deref(),
+            Ok("1")
+        );
     }
 }

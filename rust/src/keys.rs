@@ -1,5 +1,6 @@
-//! The Linux keycode table: chord parts as X keysyms (`LINUX_KEYCODES` in
-//! `cadent/platform/keycodes.py`), and the freedesktop spelling of a chord.
+//! The keycode table: chord parts as X keysyms (`LINUX_KEYCODES` in
+//! `cadent/platform/keycodes.py`), the freedesktop spelling of a chord, and
+//! the Windows virtual-key codes those keysyms stand for (`WIN32_KEYCODES`).
 
 pub const XK_F1: u32 = 0xFFBE;
 pub const XK_SHIFT_L: u32 = 0xFFE1;
@@ -143,6 +144,50 @@ pub fn trigger_for(combo: &str) -> String {
     parts.join("+")
 }
 
+const VK_F1: u32 = 0x70;
+const UNNAMED_VK_BASE: u32 = 0x0200_0000;
+
+/// A Windows virtual-key code as the keysym the chord grammar names it by.
+/// A key no chord can name still gets a value of its own, so that pressing it
+/// during a hold counts as another key.
+pub fn keysym_for_vk(vk: u32) -> u32 {
+    match vk {
+        0x10 | 0xA0 => XK_SHIFT_L,
+        0xA1 => XK_SHIFT_R,
+        0x11 | 0xA2 => XK_CONTROL_L,
+        0xA3 => XK_CONTROL_R,
+        0x12 | 0xA4 => XK_ALT_L,
+        0xA5 => XK_ALT_R,
+        0x5B => XK_SUPER_L,
+        0x5C => XK_SUPER_R,
+        0x20 | 0x30..=0x39 => vk,
+        0x41..=0x5A => vk + 0x20,
+        0x70..=0x87 => XK_F1 + (vk - VK_F1),
+        _ => UNNAMED_VK_BASE | vk,
+    }
+}
+
+/// The virtual-key code a synthetic chord presses for a keysym. `sided` keeps
+/// left and right modifiers apart, as a keyboard reports them; otherwise a
+/// modifier is the either-side key, as `WIN32_KEYCODES` has it.
+pub fn vk_for_keysym(keysym: u32, sided: bool) -> Option<u16> {
+    let vk = match keysym {
+        XK_SHIFT_L => [0x10, 0xA0],
+        XK_SHIFT_R => [0x10, 0xA1],
+        XK_CONTROL_L => [0x11, 0xA2],
+        XK_CONTROL_R => [0x11, 0xA3],
+        XK_ALT_L => [0x12, 0xA4],
+        XK_ALT_R => [0x12, 0xA5],
+        XK_SUPER_L => [0x5B, 0x5B],
+        XK_SUPER_R => [0x5B, 0x5C],
+        0x20 | 0x30..=0x39 => [keysym; 2],
+        0x61..=0x7A => [keysym - 0x20; 2],
+        k if (XK_F1..XK_F1 + 24).contains(&k) => [VK_F1 + (k - XK_F1); 2],
+        _ => return None,
+    };
+    Some(vk[sided as usize] as u16)
+}
+
 pub fn keysym_for_char(c: char) -> u32 {
     match c {
         '\n' | '\r' => XK_RETURN,
@@ -204,6 +249,44 @@ mod tests {
             vec![XK_CONTROL_L, XK_SHIFT_L, 'v' as u32]
         );
         assert_eq!(parse_paste_chord("ctlr+v"), vec!['v' as u32]);
+    }
+
+    #[test]
+    fn windows_keys_map_onto_the_chord_grammar() {
+        let default_chord = parse_combo("<ctrl>+<cmd>").unwrap();
+        for (ctrl, win) in [(0xA2, 0x5B), (0xA3, 0x5C), (0x11, 0x5B)] {
+            assert!(default_chord[0].contains(&keysym_for_vk(ctrl)));
+            assert!(default_chord[1].contains(&keysym_for_vk(win)));
+        }
+        assert_eq!(
+            parse_combo("<rctrl>+f9+a+7").unwrap(),
+            vec![
+                vec![keysym_for_vk(0xA3)],
+                vec![keysym_for_vk(0x78)],
+                vec![keysym_for_vk(0x41)],
+                vec![keysym_for_vk(0x37)],
+            ]
+        );
+        assert_eq!(keysym_for_vk(0x20), 0x20);
+        let escape = keysym_for_vk(0x1B);
+        assert!(!default_chord.iter().flatten().any(|k| *k == escape));
+        assert_ne!(escape, keysym_for_vk(0x0D));
+    }
+
+    #[test]
+    fn a_paste_chord_presses_the_keys_todays_adapter_presses() {
+        let vks = |chord: &str| -> Vec<u16> {
+            parse_paste_chord(chord)
+                .into_iter()
+                .filter_map(|k| vk_for_keysym(k, false))
+                .collect()
+        };
+        assert_eq!(vks("ctrl+v"), vec![0x11, 0x56]);
+        assert_eq!(vks("ctrl+shift+v"), vec![0x11, 0x10, 0x56]);
+        assert_eq!(vks("win+alt+7"), vec![0x5B, 0x12, 0x37]);
+        assert_eq!(vk_for_keysym(XK_CONTROL_R, true), Some(0xA3));
+        assert_eq!(vk_for_keysym(XK_F1 + 8, true), Some(0x78));
+        assert_eq!(vk_for_keysym(keysym_for_char('€'), false), None);
     }
 
     #[test]

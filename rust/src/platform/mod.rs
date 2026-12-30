@@ -1,15 +1,27 @@
-//! The platform seam, Linux side: tier detection and assembly.
+//! The platform seam: the traits every OS fills, and the assembly per OS.
 //!
-//! The session type and desktop are read once at start and fix the support
-//! tier (ADR 0007, ADR 0008). X11 is Whole: XRecord, XTEST and X selections.
-//! Wayland is Portal, or Reduced on GNOME: the GlobalShortcuts portal for the
-//! hotkey, and for paste whichever mechanism the compositor offers.
+//! On Linux the session type and desktop are read once at start and fix the
+//! support tier (ADR 0007, ADR 0008). X11 is Whole: XRecord, XTEST and X
+//! selections. Wayland is Portal, or Reduced on GNOME: the GlobalShortcuts
+//! portal for the hotkey, and for paste whichever mechanism the compositor
+//! offers. Windows is Whole: a low-level keyboard hook, `SendInput` and the
+//! Win32 clipboard (ADR 0001).
+//!
+//! Keys cross the seam as X keysyms on every OS. An adapter whose OS names
+//! keys differently translates at its own edge.
 
+#[cfg(target_os = "linux")]
 pub mod datacontrol;
+#[cfg(target_os = "linux")]
 pub mod portal;
+#[cfg(target_os = "linux")]
 pub mod portal_input;
+#[cfg(windows)]
+pub mod win32;
+#[cfg(target_os = "linux")]
 pub mod x11;
 
+#[cfg(target_os = "linux")]
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -18,6 +30,10 @@ pub trait Keyboard: Send + Sync {
     fn send_text(&self, text: &str) -> Result<bool, String>;
     fn send_chord(&self, keys: &[u32]) -> Result<(), String>;
     fn modifiers_down(&self) -> bool;
+    /// Keep a held chord from opening a menu when it is let go. Only Windows
+    /// needs it, for the Start menu. Called from the hotkey tap's own thread,
+    /// so it must return at once.
+    fn send_mask_key(&self) {}
 }
 
 pub trait Clipboard: Send + Sync {
@@ -30,6 +46,11 @@ pub trait Clipboard: Send + Sync {
 pub trait FocusedApp: Send + Sync {
     fn name(&self) -> String;
     fn permission_granted(&self) -> bool;
+    /// Why input sent to the focused window would be silently dropped, where
+    /// the OS can tell: an elevated window on Windows.
+    fn injection_blocked(&self) -> Option<String> {
+        None
+    }
 }
 
 pub type KeyEvent = Arc<dyn Fn(u32, bool, bool) + Send + Sync>;
@@ -66,12 +87,14 @@ pub enum Paste {
     Portal,
 }
 
+#[cfg(target_os = "linux")]
 #[derive(Debug, Clone)]
 pub struct Session {
     pub wayland: bool,
     pub desktops: Vec<String>,
 }
 
+#[cfg(target_os = "linux")]
 impl Session {
     pub fn tier(&self) -> Tier {
         if !self.wayland {
@@ -86,6 +109,7 @@ impl Session {
 
 /// Session type and desktop from the environment. An unset or unknown
 /// `XDG_SESSION_TYPE` falls back to which display variable exists, then X11.
+#[cfg(target_os = "linux")]
 pub fn detect_session(env: &HashMap<String, String>) -> Session {
     let get = |k: &str| env.get(k).map(String::as_str).unwrap_or("");
     let wayland = match get("XDG_SESSION_TYPE").to_lowercase().as_str() {
@@ -170,6 +194,18 @@ pub struct Platform {
     pub tray_ink_is_dark: bool,
 }
 
+#[cfg(windows)]
+pub fn create(_data_dir: &std::path::Path) -> Result<Platform, String> {
+    win32::create()
+}
+
+/// Ask the OS not to slow this process down for being in the background.
+pub fn keep_full_speed() {
+    #[cfg(windows)]
+    win32::keep_full_speed();
+}
+
+#[cfg(target_os = "linux")]
 pub fn create(data_dir: &std::path::Path) -> Result<Platform, String> {
     let env: HashMap<String, String> = std::env::vars().collect();
     let session = detect_session(&env);
@@ -196,6 +232,7 @@ pub fn create(data_dir: &std::path::Path) -> Result<Platform, String> {
 mod tests {
     use super::*;
 
+    #[cfg(target_os = "linux")]
     fn env(pairs: &[(&str, &str)]) -> HashMap<String, String> {
         pairs
             .iter()
@@ -203,6 +240,7 @@ mod tests {
             .collect()
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn the_tier_follows_session_type_and_desktop() {
         let cases = [

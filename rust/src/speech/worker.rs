@@ -1,4 +1,4 @@
-//! The worker process: this executable started with `--speech-worker`.
+//! The worker process: `cadent-speech --worker`.
 //!
 //! It answers load, warm up and run on its standard streams, and ends when told
 //! to unload or when the other end is gone. Either way the model is closed
@@ -8,17 +8,46 @@ use super::protocol::{read_frame, read_samples, write_frame, Reply, Request};
 use super::runtime::Runtime;
 use std::fs::File;
 use std::io::{BufReader, BufWriter};
-use std::os::fd::FromRawFd;
 use std::path::Path;
 use std::time::Instant;
 
+/// The reply stream, moved off descriptor 1 so that nothing the runtime
+/// prints to standard output can land in the middle of a frame.
+#[cfg(unix)]
 fn private_stdout() -> File {
+    use std::os::fd::FromRawFd;
     unsafe {
         let private = libc::dup(1);
         libc::dup2(2, 1);
         File::from_raw_fd(private)
     }
 }
+
+#[cfg(windows)]
+fn private_stdout() -> File {
+    use std::os::windows::io::FromRawHandle;
+    unsafe {
+        let private = libc::dup(1);
+        if libc::dup2(2, 1) != 0 {
+            let nul = libc::open(c"NUL".as_ptr(), libc::O_WRONLY);
+            libc::dup2(nul, 1);
+        }
+        File::from_raw_handle(libc::get_osfhandle(private) as _)
+    }
+}
+
+#[cfg(unix)]
+fn settle_signals() {
+    unsafe {
+        let mut none: libc::sigset_t = std::mem::zeroed();
+        libc::sigemptyset(&mut none);
+        libc::pthread_sigmask(libc::SIG_SETMASK, &none, std::ptr::null_mut());
+        libc::signal(libc::SIGINT, libc::SIG_IGN);
+    }
+}
+
+#[cfg(not(unix))]
+fn settle_signals() {}
 
 fn answer(runtime: &mut Runtime, request: Request, input: &mut impl std::io::Read) -> Reply {
     let started = Instant::now();
@@ -60,12 +89,8 @@ fn answer(runtime: &mut Runtime, request: Request, input: &mut impl std::io::Rea
 }
 
 pub fn serve() -> i32 {
-    unsafe {
-        let mut none: libc::sigset_t = std::mem::zeroed();
-        libc::sigemptyset(&mut none);
-        libc::pthread_sigmask(libc::SIG_SETMASK, &none, std::ptr::null_mut());
-        libc::signal(libc::SIGINT, libc::SIG_IGN);
-    }
+    settle_signals();
+    crate::platform::keep_full_speed();
     let mut output = BufWriter::new(private_stdout());
     let mut input = BufReader::new(std::io::stdin().lock());
     let mut runtime = Runtime::default();

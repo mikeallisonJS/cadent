@@ -1,7 +1,8 @@
 //! Microphone capture: open on press, close on release, hand back 16 kHz mono.
 //!
-//! As today's app does it: the system's default ALSA route (PipeWire or
-//! PulseAudio behind it), nothing open while no dictation is in progress.
+//! As today's app does it: the system's default input (the ALSA route on
+//! Linux, with PipeWire or PulseAudio behind it; WASAPI on Windows), and
+//! nothing open while no dictation is in progress.
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use std::sync::mpsc::{channel, Sender};

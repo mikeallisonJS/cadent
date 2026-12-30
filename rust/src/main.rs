@@ -1,21 +1,58 @@
-//! `cadent`: the resident process. `cadent press-keys` is a test driver.
+//! `cadent`: the resident process. The other arguments are test drivers.
 
-use cadent::platform;
+#![cfg_attr(windows, windows_subsystem = "windows")]
 
-fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let code = match args.first().map(String::as_str) {
-        Some("press-keys") => platform::portal_input::press_keys(
+#[cfg(target_os = "linux")]
+fn driver(args: &[String]) -> Option<i32> {
+    use cadent::platform;
+    match args.first().map(String::as_str) {
+        Some("press-keys") => Some(platform::portal_input::press_keys(
             args.get(1)
                 .map(String::as_str)
                 .unwrap_or(platform::WAYLAND_DEFAULT_COMBO),
             std::time::Duration::from_millis(args.get(2).and_then(|v| v.parse().ok()).unwrap_or(1500)),
-        ),
-        Some(other) => {
+        )),
+        _ => None,
+    }
+}
+
+#[cfg(windows)]
+fn driver(args: &[String]) -> Option<i32> {
+    use cadent::platform::win32::testing;
+    use std::time::Duration;
+    let number = |index: usize| args.get(index).and_then(|v| v.parse::<u64>().ok());
+    match (args.first().map(String::as_str), args.get(1)) {
+        (Some("signal"), Some(pid)) => Some(testing::raise(
+            pid.parse().unwrap_or(0),
+            args.get(2).map(String::as_str).unwrap_or(""),
+        )),
+        (Some("press-keys"), Some(combo)) => Some(testing::press_keys(
+            combo,
+            Duration::from_millis(number(2).unwrap_or(1500)),
+            number(3).unwrap_or(0) as u32,
+        )),
+        (Some("text-target"), Some(log)) => Some(testing::text_target(
+            log.into(),
+            Duration::from_secs(number(2).unwrap_or(30)),
+            number(3).unwrap_or(120) as f64,
+        )),
+        (Some("idle-seconds"), _) => {
+            println!("{:.1}", testing::idle_seconds());
+            Some(0)
+        }
+        _ => None,
+    }
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let code = match (driver(&args), args.first()) {
+        (Some(code), _) => code,
+        (None, Some(other)) => {
             eprintln!("cadent: unknown argument {other:?}");
             2
         }
-        None => cadent::resident::run(),
+        (None, None) => cadent::resident::run(),
     };
     std::process::exit(code);
 }

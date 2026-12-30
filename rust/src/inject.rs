@@ -84,6 +84,12 @@ impl Injector {
                 ..InjectionResult::of(Outcome::NotifyOnly)
             };
         }
+        if let Some(blocked) = self.focused_app.injection_blocked() {
+            return InjectionResult {
+                detail: blocked,
+                ..InjectionResult::of(Outcome::NotifyOnly)
+            };
+        }
         let released = self.wait_modifiers_released();
         if strategy == "type" {
             let fall_through = self
@@ -205,6 +211,7 @@ mod tests {
         clipboard: Mutex<(Option<String>, u64)>,
         typing_fails: bool,
         foreign_copy_on_paste: bool,
+        elevated: bool,
     }
 
     impl Keyboard for Fake {
@@ -260,6 +267,11 @@ mod tests {
 
         fn permission_granted(&self) -> bool {
             true
+        }
+
+        fn injection_blocked(&self) -> Option<String> {
+            self.elevated
+                .then(|| "focused window is elevated (admin)".to_string())
         }
     }
 
@@ -374,6 +386,18 @@ mod tests {
             vec![AppOverride::new("KeePassXC", "notify-only")],
         );
         assert_eq!(inj.insert("hello", "keepassxc").outcome, Outcome::NotifyOnly);
+        assert!(fake.log.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_window_that_would_drop_the_input_is_left_alone() {
+        let fake = Arc::new(Fake {
+            elevated: true,
+            ..Fake::default()
+        });
+        let result = injector(&fake, Tier::Whole, None, vec![]).insert("hello", "taskmgr.exe");
+        assert_eq!(result.outcome, Outcome::NotifyOnly);
+        assert_eq!(result.detail, "focused window is elevated (admin)");
         assert!(fake.log.lock().unwrap().is_empty());
     }
 

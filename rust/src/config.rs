@@ -9,11 +9,22 @@ use std::path::{Path, PathBuf};
 
 pub const APP_NAME: &str = "Cadent";
 
-pub fn data_dir() -> PathBuf {
-    let base = std::env::var_os("XDG_DATA_HOME")
+fn set(name: &str) -> Option<PathBuf> {
+    std::env::var_os(name)
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/share"));
+}
+
+/// Where today's Cadent keeps its files, or `CADENT_DATA_DIR` when that is set.
+pub fn data_dir() -> PathBuf {
+    if let Some(dir) = set("CADENT_DATA_DIR") {
+        return dir;
+    }
+    let base = if cfg!(windows) {
+        set("LOCALAPPDATA").unwrap_or_else(|| set("USERPROFILE").unwrap_or_default().join("AppData/Local"))
+    } else {
+        set("XDG_DATA_HOME").unwrap_or_else(|| set("HOME").unwrap_or_default().join(".local/share"))
+    };
     base.join(APP_NAME)
 }
 
@@ -86,7 +97,7 @@ impl Default for Config {
             stt_model: "distil-small.en".into(),
             stt_device: "auto".into(),
             injection_method: None,
-            app_overrides: Vec::new(),
+            app_overrides: default_overrides(),
         }
     }
 }
@@ -103,9 +114,47 @@ fn unsigned(raw: &Value, key: &str) -> Option<u64> {
     value.as_u64()
 }
 
+const WINDOWS_TERMINALS: [&str; 7] = [
+    "windowsterminal.exe",
+    "wt.exe",
+    "conhost.exe",
+    "openconsole.exe",
+    "mintty.exe",
+    "alacritty.exe",
+    "wezterm-gui.exe",
+];
+
+/// The rules Cadent ships for Windows, each from a measured sweep: terminals
+/// do not bind Ctrl+V, Remote Desktop drops synthetic keystrokes, and Notepad
+/// scrambles typed text.
+pub fn windows_default_overrides() -> Vec<AppOverride> {
+    let mut overrides: Vec<AppOverride> = WINDOWS_TERMINALS
+        .iter()
+        .map(|process| AppOverride {
+            paste_chord: "ctrl+shift+v".into(),
+            ..AppOverride::new(process, "clipboard")
+        })
+        .collect();
+    overrides.push(AppOverride::new("mstsc.exe", "clipboard"));
+    overrides.push(AppOverride {
+        settle_delay_ms: 500,
+        ..AppOverride::new("notepad.exe", "clipboard")
+    });
+    overrides
+}
+
+/// What a config file with no usable `app_overrides` list gets.
+fn default_overrides() -> Vec<AppOverride> {
+    if cfg!(windows) {
+        windows_default_overrides()
+    } else {
+        Vec::new()
+    }
+}
+
 fn parse_overrides(raw: Option<&Value>) -> Vec<AppOverride> {
     let Some(entries) = raw.and_then(Value::as_array) else {
-        return Vec::new();
+        return default_overrides();
     };
     let mut out = Vec::new();
     for entry in entries {
@@ -213,6 +262,23 @@ mod tests {
         assert_eq!(cfg.injection_method.as_deref(), Some("type"));
         assert_eq!(cfg.app_overrides.len(), 1);
         assert_eq!(cfg.app_overrides[0].paste_chord, "ctrl+shift+v");
+    }
+
+    #[test]
+    fn windows_ships_its_measured_rules() {
+        let rules = windows_default_overrides();
+        assert_eq!(rules.len(), 9);
+        let terminal = rules.iter().find(|r| r.process == "windowsterminal.exe").unwrap();
+        assert_eq!(
+            (terminal.strategy.as_str(), terminal.paste_chord.as_str()),
+            ("clipboard", "ctrl+shift+v")
+        );
+        let notepad = rules.iter().find(|r| r.process == "notepad.exe").unwrap();
+        assert_eq!(notepad.settle_delay_ms, 500);
+        let parsed = parse(&serde_json::json!({"app_overrides": []}));
+        assert!(parsed.app_overrides.is_empty());
+        let absent = parse(&serde_json::json!({}));
+        assert_eq!(absent.app_overrides.len(), if cfg!(windows) { 9 } else { 0 });
     }
 
     #[test]

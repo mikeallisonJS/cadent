@@ -31,7 +31,22 @@ fn worker_executable() -> Result<std::path::PathBuf, String> {
         return Ok(path.into());
     }
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    Ok(exe.with_file_name(WORKER_NAME))
+    Ok(exe.with_file_name(format!("{WORKER_NAME}{}", std::env::consts::EXE_SUFFIX)))
+}
+
+/// The worker is a console program. Started detached it gets no console at
+/// all: no window, and no console host process kept alive beside it.
+#[cfg(windows)]
+const DETACHED_PROCESS: u32 = 0x0000_0008;
+
+#[cfg(unix)]
+fn kill(pid: u32) {
+    unsafe { libc::kill(pid as libc::pid_t, libc::SIGKILL) };
+}
+
+#[cfg(windows)]
+fn kill(pid: u32) {
+    crate::platform::win32::terminate_process(pid);
 }
 
 struct Worker {
@@ -42,11 +57,15 @@ struct Worker {
 
 impl Worker {
     fn spawn() -> Result<Worker, String> {
-        let mut child = Command::new(worker_executable()?)
+        let mut command = Command::new(worker_executable()?);
+        command
             .arg("--worker")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::inherit())
+            .stderr(Stdio::inherit());
+        #[cfg(windows)]
+        std::os::windows::process::CommandExt::creation_flags(&mut command, DETACHED_PROCESS);
+        let mut child = command
             .spawn()
             .map_err(|e| format!("could not start the speech worker: {e}"))?;
         let input = BufWriter::new(child.stdin.take().expect("piped"));
@@ -58,14 +77,14 @@ impl Worker {
     /// is killed, which turns a hang into the same error as a death.
     fn ask(&mut self, request: &Request, pcm: Option<&[f32]>, timeout: Duration) -> Result<Reply, String> {
         let done = Arc::new(AtomicBool::new(false));
-        let pid = self.child.id() as libc::pid_t;
+        let pid = self.child.id();
         let watchdog = {
             let done = done.clone();
             std::thread::spawn(move || {
                 let deadline = Instant::now() + timeout;
                 while !done.load(Ordering::Relaxed) {
                     if Instant::now() >= deadline {
-                        unsafe { libc::kill(pid, libc::SIGKILL) };
+                        kill(pid);
                         return;
                     }
                     std::thread::park_timeout(Duration::from_millis(200));

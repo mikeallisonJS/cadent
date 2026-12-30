@@ -5,7 +5,7 @@
 use crate::audio::Recorder;
 use crate::chord::{Action, ChordStateMachine, Mode};
 use crate::config;
-use crate::inject::{Injector, Outcome};
+use crate::inject::{InjectionResult, Injector, Outcome};
 use crate::platform::{self, PillState, Tier};
 use crate::speech::session::{WorkerEngine, IDLE};
 use crate::speech::{self, SpeechEngine, SAMPLE_RATE};
@@ -23,6 +23,7 @@ enum Event {
 
 const HEALTH_POLL: Duration = Duration::from_secs(10);
 
+#[cfg(unix)]
 fn block_signals(signals: &[libc::c_int]) -> libc::sigset_t {
     unsafe {
         let mut set: libc::sigset_t = std::mem::zeroed();
@@ -38,6 +39,7 @@ fn block_signals(signals: &[libc::c_int]) -> libc::sigset_t {
 /// SIGTERM and SIGINT end the loop cleanly, so the worker closes its model.
 /// With `CADENT_TEST_SIGNALS` set, SIGUSR1 and SIGUSR2 stand in for the
 /// hotkey going down and up, which is how the bench drives a dictation.
+#[cfg(unix)]
 fn watch_signals(events: Sender<Event>) {
     let test_signals = std::env::var_os("CADENT_TEST_SIGNALS").is_some();
     let mut wanted = vec![libc::SIGTERM, libc::SIGINT];
@@ -59,6 +61,29 @@ fn watch_signals(events: Sender<Event>) {
             };
             if events.send(event).is_err() {
                 return;
+            }
+        });
+}
+
+/// Windows has no signals to send a process without a console. A named event
+/// ends the loop cleanly instead, and with `CADENT_TEST_SIGNALS` set two more
+/// stand in for the hotkey; `cadent signal <pid> quit|down|up` raises them.
+#[cfg(windows)]
+fn watch_signals(events: Sender<Event>) {
+    use platform::win32::testing::{Signal, Signals};
+    let signals = Signals::create(std::env::var_os("CADENT_TEST_SIGNALS").is_some());
+    let _ = std::thread::Builder::new()
+        .name("cadent-signals".into())
+        .spawn(move || {
+            while let Some(signal) = signals.wait() {
+                let event = match signal {
+                    Signal::Down => Event::Chord(Action::Start, Instant::now()),
+                    Signal::Up => Event::Chord(Action::Stop, Instant::now()),
+                    Signal::Quit => Event::Quit,
+                };
+                if events.send(event).is_err() {
+                    return;
+                }
             }
         });
 }
@@ -115,6 +140,7 @@ pub fn run() -> i32 {
     let _ = std::fs::create_dir_all(&data_dir);
     crate::log::init(&data_dir.join("cadent-rs.log"));
     let cfg = config::load(&data_dir.join("config.json"));
+    platform::keep_full_speed();
     let (events, inbox) = channel::<Event>();
     watch_signals(events.clone());
 
@@ -189,6 +215,7 @@ pub fn run() -> i32 {
     };
     let epoch = Instant::now();
     let chord_events = Mutex::new(events.clone());
+    let chord_keyboard = platform.keyboard.clone();
     let started = platform.hotkey_tap.start(
         &combo,
         Arc::new(move |key, down, injected| {
@@ -199,6 +226,9 @@ pub fn run() -> i32 {
                 .on_event(key, down, injected, (now - epoch).as_secs_f64());
             let events = chord_events.lock().unwrap();
             for action in actions {
+                if action == Action::MaskMenu {
+                    chord_keyboard.send_mask_key();
+                }
                 let _ = events.send(Event::Chord(action, now));
             }
         }),
@@ -234,6 +264,7 @@ pub fn run() -> i32 {
         modifier_timeout: Duration::from_secs(2),
     };
 
+    let only_app = std::env::var("CADENT_ONLY_APP").ok();
     let mut paused = cfg.paused;
     let mut recording = false;
     let mut last_view = None;
@@ -346,7 +377,15 @@ pub fn run() -> i32 {
                     }
                     Ok(text) => {
                         let app = injector.focused_app_name();
-                        let result = injector.insert(&text, &app);
+                        let result = match &only_app {
+                            Some(only) if !only.eq_ignore_ascii_case(&app) => InjectionResult {
+                                outcome: Outcome::NotifyOnly,
+                                on_clipboard: false,
+                                detail: format!("CADENT_ONLY_APP is {only}"),
+                                typing_failed: false,
+                            },
+                            _ => injector.insert(&text, &app),
+                        };
                         crate::info!(
                             "dictation: audio_s={seconds:.2} level={:.4} capture_stop_ms={} engine_ms={} release_to_text_ms={} inject_ms={} outcome={:?} app={app} chars={} detail={:?}",
                             level(&audio),
