@@ -1,6 +1,8 @@
 """Win32 adapter internals — platform-skipped per ADR 0005; they run on Windows CI."""
 
 import ctypes
+import subprocess
+import sys
 from ctypes import wintypes
 
 import pytest
@@ -85,3 +87,31 @@ def test_a_live_watcher_is_kept_and_stops_cleanly():
     assert desktop._ink_watcher is watcher
     desktop.stop_watching_tray_ink()
     assert not watcher.alive()
+
+
+def test_a_process_can_opt_out_of_power_throttling():
+    """Run in a child: the setting belongs to a process, and pytest's is not
+    this test's to change."""
+    script = (
+        "import ctypes\n"
+        "from cadent.platform import win32\n"
+        "win32.Win32Desktop().keep_full_speed()\n"
+        "state = win32._PowerThrottlingState(win32._THROTTLING_VERSION, 0, 0)\n"
+        "k = ctypes.WinDLL('kernel32')\n"
+        "k.GetCurrentProcess.restype = ctypes.c_void_p\n"
+        "k.GetProcessInformation.argtypes = [ctypes.c_void_p, ctypes.c_int,"
+        " ctypes.c_void_p, ctypes.c_ulong]\n"
+        "assert k.GetProcessInformation(k.GetCurrentProcess(),"
+        " win32._PROCESS_POWER_THROTTLING, ctypes.byref(state), ctypes.sizeof(state))\n"
+        "print(state.ControlMask, state.StateMask)\n")
+    out = subprocess.run([sys.executable, "-c", script], capture_output=True,
+                         text=True, check=True)
+    assert out.stdout.split() == ["1", "0"]
+
+
+def test_a_refused_opt_out_does_not_stop_the_app(monkeypatch):
+    def refuse():
+        raise PermissionError(5, "Access is denied")
+
+    monkeypatch.setattr(win32, "_refuse_power_throttling", refuse)
+    win32.Win32Desktop().keep_full_speed()
