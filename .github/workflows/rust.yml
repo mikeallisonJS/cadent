@@ -1,0 +1,83 @@
+# Build, test and lint the Rust app in rust/ on the three systems it targets.
+#
+# The branch is written on three machines that cannot run each other's code,
+# so this is the one place where every platform layer is compiled together.
+#
+# Kept cheap on purpose:
+#
+#   - No GPU backend on Windows and Linux. The `vulkan` feature changes no
+#     Rust code, only how the speech engine's C++ is built, and building it
+#     needs the Vulkan SDK. macOS builds Metal, which needs nothing but Xcode
+#     and is the only arrangement the macOS layer is built with.
+#   - No model is downloaded and nothing is run against one. The tests that
+#     need a model, a microphone, a desktop or the keyboard live in rust/bench
+#     and are run by hand.
+#   - Build output is cached per system, so a push that leaves Cargo.lock
+#     alone recompiles only this crate.
+#
+# Not watched by rerun-unacquired.yml, which names the workflows it re-runs
+# and is read from the default branch. A macOS job that GitHub never gives a
+# runner ends cancelled with no step run; re-run it by hand.
+
+name: rust
+
+on:
+  pull_request:
+    paths:
+      - "rust/**"
+      - "packaging/icons/png/**"
+      - ".github/workflows/rust.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: rust-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            features: --no-default-features
+          - os: windows-latest
+            features: --no-default-features
+          - os: macos-26
+            features: --no-default-features --features metal
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: rust
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install the Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake pkg-config libasound2-dev libdbus-1-dev
+
+      - name: Install the toolchain's lint and format components
+        run: rustup component add clippy rustfmt
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+          key: ${{ matrix.features }}
+
+      - name: Format
+        run: cargo fmt --check
+
+      - name: Lint
+        run: cargo clippy --locked --all-targets ${{ matrix.features }} -- -D warnings
+
+      - name: Test
+        run: cargo test --locked ${{ matrix.features }}
