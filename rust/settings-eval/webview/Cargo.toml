@@ -1,0 +1,17 @@
+[package]
+name = "cadent-settings-webview"
+version = "0.0.0"
+edition = "2021"
+publish = false
+description = "Toolkit evidence: Cadent's General settings page as a page in the system webview"
+
+[workspace]
+
+[dependencies]
+wry = "0.55"
+tao = "0.35"
+
+[profile.release]
+opt-level = 2
+lto = "thin"
+strip = true

@@ -649,6 +649,15 @@ log is `try\data\cadent-rs.log`. It writes nothing outside `try\data` unless "St
 Windows" is ticked, which adds the `Cadent (Rust prototype)` value under the user's `Run`
 key; untick it to take the value out.
 
+#### The settings window's toolkit
+
+Not built. Open question 5 of the research note is answered with evidence instead: the
+General page three ways (`slint` in software, `egui`, the system webview), each as a program
+of its own under `settings-eval/`, with captures, memory, size and the UI Automation tree in
+`docs/research/settings-window-toolkit.md`. In short, while open: `slint` holds 11 MiB,
+`egui` 105 MiB, the webview 70 MiB across seven processes. The note recommends `slint` and
+says what it would still need.
+
 ## macOS
 
 The third platform layer, behind the same traits: the same resident process does the

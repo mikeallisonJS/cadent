@@ -1,0 +1,16 @@
+[package]
+name = "cadent-settings-egui"
+version = "0.0.0"
+edition = "2021"
+publish = false
+description = "Toolkit evidence: Cadent's General settings page in egui"
+
+[workspace]
+
+[dependencies]
+eframe = "0.38"
+
+[profile.release]
+opt-level = 2
+lto = "thin"
+strip = true
