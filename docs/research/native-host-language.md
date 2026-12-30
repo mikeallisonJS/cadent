@@ -19,7 +19,7 @@ from the crates.io API on 2026-12-28.
 **What was measured, and where.** Everything in §1 and §3 marked "q" ran on q: AMD Ryzen
 Embedded V1500B (4 cores / 8 threads), 31 GB, Arch Linux, no display; commands in §7. Its
 memory figures do not depend on how busy the box was. The Windows and macOS figures are from
-three follow-up benches: `transcribe-cpp-bench-beast.md` (PR #245; an i9-13900KS with an RTX
+three follow-up benches: `transcribe-cpp-bench-beast.md` (PRs #245 and #248; an i9-13900KS with an RTX
 4090), `transcribe-cpp-bench-minibeast.md` (PR #243; a Ryzen AI Max+ 395 laptop) and
 `transcribe-cpp-bench-agentx.md` (PR #246; an M1 Max), cited as **[B]**, **[M]** and **[A]**.
 Cadent itself has been measured running on Linux and Windows only; it was not installed on the
@@ -58,6 +58,12 @@ only while it is open.**
   (§9).
 - **C++ loses its reason.** Its case was keeping the Qt UI. Without that it offers the same
   hand work as Rust, with one four-star app as prior art instead of a field of them.
+- **A pure-Rust speech engine exists, was measured on four machines, and is not in the plan.**
+  `wavo` reads the same Parakeet file as `transcribe.cpp` and builds with cargo alone. It is
+  faster on an x86 CPU with VNNI and on an NVIDIA GPU, slower on a Radeon, level on Metal, and
+  holds two to five times the memory, which is the first criterion here. `transcribe.cpp`
+  stays the engine. What the exercise leaves behind is one rule: the speech seam should not
+  assume ggml or a worker, which costs nothing to honour (§2, §6, §8).
 - The evidence separates Rust from C++ and from a webview design. Between **Rust** and
   **Python with Qt removed** it gives a measured gap rather than a verdict: about 34 MiB of idle
   memory, about 19 MiB of download and about 0.7 s of start-up, for the price of porting 10,000
@@ -117,19 +123,20 @@ pressure and shares between processes. For the same Parakeet v2, the engine's pr
 a third of ONNX Runtime's. Both Windows machines agree: 382 against 1,168 MiB on beast, 387
 against 913 on minibeast ([B], [M]).
 
-**On Windows** ([B]). The installed Cadent 0.7.0, up for 7.7 hours with Parakeet v2 on
-DirectML:
+**On Windows** ([B]). The installed Cadent 0.7.0 with Parakeet v2 on DirectML, sampled on two
+days:
 
-| | |
-|---|---|
-| Private bytes (committed) | **1,974 MiB** |
-| Working set | 146 MiB after Windows trimmed it; peak 1,140 MiB |
-| Idle CPU | 0.12% of one core |
+| | first run, up 7.7 hours | re-run, up 2.6 hours |
+|---|---|---|
+| Private bytes (committed) | **1,974 MiB** | 1,988 MiB |
+| Working set | 146 MiB after Windows trimmed it; peak 1,140 MiB | 461 MiB |
+| Idle CPU | 0.12% of one core | 0.06% |
 
-Private bytes include what the graphics driver commits, and a bare script holding the same
-model on DirectML shows 2,015 MiB, so nearly all of it is the speech runtime here too. A bare
-engine process commits 394 MiB with that model on the CPU and 1,141 MiB on Vulkan. Cadent on
-Windows with no model loaded was not measured.
+The committed figure is the stable one; the working set is whatever Windows has left an idle
+program at that moment. Private bytes include what the graphics driver commits, and a bare
+script holding the same model on DirectML shows 2,015 MiB, so nearly all of it is the speech
+runtime here too. A bare engine process commits 394 MiB with that model on the CPU and 1,141
+to 1,194 MiB on Vulkan. Cadent on Windows with no model loaded was not measured.
 
 **On macOS** ([A]). Cadent was not installed on the M1 Max, so these are bare runtime
 processes, by the footprint Activity Monitor shows, after a 22 s dictation:
@@ -188,7 +195,8 @@ From process spawn to the first turn of the Qt event loop: 0.76 to 0.97 s over f
 which 0.63 to 0.84 s is Python imports and under 0.1 s is building the app. The disk cache was
 warm and a compile was running on the box. A cold start of the frozen app on Windows or macOS,
 which is what a user feels, has not been measured on any machine (§9). Model load is separate
-and belongs to the speech runtime. On Windows it is 4.7 s for one DirectML session on beast and
+and belongs to the speech runtime. On Windows it is 4.7 s for one DirectML session on beast
+(6.6 to 7.0 s when Windows throttles the process; companion note §4) and
 7.6 s for Cadent's probe-then-discard pair on minibeast; the engine loads Parakeet v2 and runs a
 first clip in 0.4 to 0.7 s from a cold file, on CPU or Vulkan ([B], [M]). On the M1 Max it
 takes 0.15 s on Metal, against 0.56 s for one ONNX Runtime session ([A]). Each GPU backend also
@@ -200,7 +208,7 @@ compiles shaders once, for 3 to 5 s (companion note §3).
 |---|---|---|---|---|
 | Memory, model loaded | 1,015 MiB on Linux; 1,974 MiB committed on Windows (Parakeet v2) | the speech runtime: about 730 MiB less anonymous memory, with the weights (about 500 MiB at Q4_K_M, 760 at Q8_0) in reclaimable file-backed pages instead | model choice: the 110M Parakeet holds 385 MiB | unloading an idle model: reload is under a second |
 | Memory, idle | 105 MiB | Qt and the UI: 65 MiB | Python: up to 34 MiB | |
-| Idle CPU | 0.1 to 0.2% | already low; nothing to win | | |
+| Idle CPU | 0.06 to 0.2% | already low; nothing to win | | |
 | Download | 114 MiB (macOS), 107 MiB (Windows) | the speech runtimes: about 43 and 50 MiB compressed | Qt: about 27 and 25 MiB | Python with numpy: about 21 and 23 MiB |
 | Launch to ready | 0.8 s warm on q, cold unmeasured | Python imports: about 0.7 s | | |
 | Model ready after launch | 5 s or more on DirectML | the speech runtime: under a second | | |
@@ -218,6 +226,27 @@ No route is second-class in what it can call.
 | How the native code arrives | Prebuilt wheels per OS | Build with CMake ≥ 3.16 and C++17, or link the prebuilt `transcribe-native-<platform>.tar.gz` from GitHub Releases against the tagged header. No CMake package config is installed | A source build by default: the `-sys` crate carries the C++ tree and compiles it with the `cmake` crate ([E `Cargo.toml`](https://github.com/handy-computer/transcribe.cpp/blob/v0.6.0/Cargo.toml)). `TRANSCRIBE_DIR` links a prebuilt install instead |
 | Backends | Whatever the wheel carries | CMake options | Cargo features: `metal` (default), `vulkan`, `cuda`, `rocm`; `dynamic-backends` makes each a module loaded at run time, as in the wheels |
 | Linux glibc floor | 2.27, from the wheel | the build machine's, unless the prebuilt bundle is used | same as C++ |
+
+**A fourth route exists only in Rust: an engine with no C or C++ in it.**
+`pure-rust-speech-engines.md` surveyed them on beast, and the companion note §7 reviews that
+survey. The one that passes Cadent's accuracy gate on the model Cadent uses is
+[`wavo`](https://crates.io/crates/wavo) 0.11.1 (MIT):
+
+| | `transcribe-cpp` crate | `wavo` crate |
+|---|---|---|
+| What builds it | cargo, CMake and a C++ compiler; the Vulkan SDK's shader compiler for Vulkan | cargo alone; 38 s to under 3 minutes across the four machines |
+| What it adds to a binary | 3.9 MiB for the CPU; its prebuilt Vulkan library is 41 MiB more | 7.5 MiB with Vulkan and DX12 |
+| CPU code | chosen at build time for the Rust crate (AVX2 by default); per-chip modules in the prebuilt wheels | chosen at run time, so one binary serves old CPUs |
+| Model files | GGUF, every quantisation; 16 model families | the same GGUF files at F32, F16 and Q8_0; not the 110M Parakeet |
+| ggml in the process | yes, its own copy | none |
+| Record | 203 days, 331,031 downloads, one maintainer | 80 days, 577 downloads, one main author |
+
+This is something Python and C++ cannot offer, and it is a real point for Rust: a speech engine
+that is an ordinary dependency, with no second toolchain in CI. It is not a reason to depend on
+this one. Measured on beast, minibeast, agentx and q, `wavo` is faster where it has a kernel
+written for the hardware (VNNI on x86, NVIDIA on Vulkan) and level or slower elsewhere, and it
+holds about twice `transcribe.cpp`'s private memory on a CPU and five times on Metal. The
+table and the decision are in the companion note §7.
 
 In C++ and Rust, Cadent's CI compiles the engine and its Vulkan shaders on each OS or consumes
 the release tarballs, and ADR 0011's `ubuntu-24.04` runner sets the glibc floor again.
@@ -454,11 +483,36 @@ moved the reasons around.
   So starting the worker is not enough by itself: at launch, in the background, it initialises
   the backends, loads the model and runs one short buffer, which covers both, and none of it is
   on the path of a key press.
+- **Windows throttles it, and the engine does not mind.** Windows lowers the power priority of
+  background processes, and on beast that made ONNX Runtime and faster-whisper 2 to 7 times
+  slower ([B]; companion note §4). A windowless worker is the kind of process it applies to.
+  The engine's threads opt out and its times did not change, which was measured; that the same
+  holds for a llama.cpp cleanup worker was not. Each worker should opt its process out when it
+  starts, which is one call. Whether today's Cadent, a tray app, is throttled is not known.
 - **Crash containment: weaker than it looked, not gone.** App A's own words: "A GPU driver
   fault, `GGML_ASSERT` abort, or hang then kills only the worker". The failures that could be
   provoked on beast did not need it: a GPU that cannot allocate raises an error from load or
   from `run()`, and the session carries on ([B]). A lost device or a driver reset was not
   provoked, and an abort in the resident process would take the hotkey and the tray with it.
+
+**What the pure-Rust engine showed about this argument.** `wavo` has no ggml, and it shared a
+process with llama.cpp on Windows and on macOS, both running at once, with
+every output correct (`pure-rust-speech-engines.md` §3; [A]; [M]). So a worker is not something
+speech needs in principle: it is something this engine needs on Windows, and something the plan
+wants anyway. `wavo` is not in the plan (companion note §7), and the two findings from
+measuring it that bear on the worker are these:
+
+- **The exit-time abort is narrower than first reported.** [A] found that a process ends
+  cleanly when the binding or the language closes the model on the way out, which Python's
+  binding and Rust's ownership both do. The abort needs a model deliberately left open. What
+  still aborts on a Mac is llama.cpp with cleanup loaded and not closed. So the rule "close,
+  then exit" matters most for the cleanup worker.
+- **A single process is not the lean arrangement.** One process holding a copied model is
+  heavier than two holding a mapped one, and it gives nothing back while idle: 764 MiB after
+  five idle minutes for `wavo` on Metal, against 116 for this engine ([A]).
+
+The seam should still be written so that it does not care where the engine runs: load, warm
+up, run, unload, across a pipe or in the same address space.
 
 In Rust the worker is the same executable started with a flag, which is how App A does it; it
 costs no second artifact.
@@ -545,12 +599,14 @@ as the settings window, chosen by a flag; a second small executable for cleanup,
 a platform seam of the same shape as today's. Settings, the wizard and history are one window in
 a software-drawn toolkit, opened on demand in its own process and gone when closed.
 
-**Speech.** `transcribe.cpp` as the only runtime, in a worker that starts at launch, warms up
-once, unloads when idle and closes its model before it exits, on Vulkan and Metal with the CPU
-beneath them. Two English rows, both Parakeet: v2
+**Speech.** `transcribe.cpp` as the only runtime, in a worker that starts at launch, opts out
+of Windows' throttling, warms up once, unloads when idle and closes its model before it exits,
+on Vulkan and Metal with the CPU beneath them. Two English rows, both Parakeet: v2
 at Q4_K_M as the default, the 110M model as the fast row and as the default where the CPU is
 slow and no GPU works (companion note §7). No CTranslate2, no ONNX Runtime, no PyAV, no CUDA
-build and no GPU support pack.
+build and no GPU support pack. The engine sits behind a seam that does not assume ggml or a
+worker, so that another engine reading the same file could sit behind it later; none does
+now.
 
 **Carries over unchanged** (behaviour and data, reimplemented against the same spec):
 
@@ -616,8 +672,11 @@ The Python app keeps shipping until step 6.
 KDE Wayland), reading Cadent's existing `config.json`, that does the whole loop with no settings
 UI: tray, hold-to-talk through XRecord and through the GlobalShortcuts portal, capture, the
 engine in a worker, and injection as ADR 0007 has it (typing through XTEST on X11; paste through
-data-control or the portals, with a restore token, on Wayland). Linux first because it is the hardest platform layer, because App B shows each piece is
-possible, and because it is the OS the baseline was taken on. It proves the plan if all three
+data-control or the portals, with a restore token, on Wayland). Linux first because it is the
+hardest platform layer, because App B shows each piece is possible, and because it is the OS
+the baseline was taken on. It carries one speech engine, `transcribe.cpp` in a worker; the
+pure-Rust engine it was once going to carry as well has been measured on four machines and
+dropped (companion note §7). It proves the plan if all three
 hold, and kills it if any fails:
 
 - **Idle under 20 MiB** with the worker unloaded, measured as in §7. The Python-without-Qt
@@ -632,7 +691,7 @@ hold, and kills it if any fails:
 
 | # | Question | Status | Answer, or what is left |
 |---|---|---|---|
-| 1 | Cadent's memory and idle CPU on Windows and macOS | **Partly answered** (B, A) | Windows, Parakeet v2 loaded: 1,974 MiB committed, 0.12% CPU. macOS: bare runtimes only (§1). Left: Windows with no model loaded (any Windows box); Cadent itself on a Mac (`agentx`, once it is installed there) |
+| 1 | Cadent's memory and idle CPU on Windows and macOS | **Partly answered** (B, A) | Windows, Parakeet v2 loaded: 1,974 and 1,988 MiB committed on two days, 0.06 to 0.12% CPU. macOS: bare runtimes only (§1). Left: Windows with no model loaded (any Windows box); Cadent itself on a Mac (`agentx`, once it is installed there) |
 | 2 | How the Windows installer divides | **Answered** (B, M) | Speech runtimes 47%, Qt 21%, Python with numpy 15%, llama.cpp 13% |
 | 3 | Cold launch-to-ready of the frozen app | **Open** | One Windows box; `agentx`. After a reboot, time from launch to the tray icon, three times, then warm; beside App A and a trivial native tray program on the same machine |
 | 4 | What a webview shell holds on Windows and macOS | **Open** | One Windows box; `agentx`. App A's release build idle in the tray, all its processes summed. Decides whether a webview is as heavy off Linux as on it |
@@ -640,7 +699,9 @@ hold, and kills it if any fails:
 | 6 | Whether a Rust resident process stays under 20 MiB with a real hotkey hook and pill | **Open** | The prototype in §8: a Linux desktop with KDE and one with GNOME; q for the sampler |
 | 7 | Whether idle-unloading the model is acceptable | **Answered on Windows and macOS** (B, M, A) | Yes: from a cold file, 0.4 to 0.7 s for Parakeet v2 on CPU and Vulkan and 0.15 s on Metal; about 0.2 s or less for the 110M model. Left: Linux, a slow disk |
 | 8 | Whether the engine can share a Windows process with llama.cpp | **Answered: no** (B) | The worker is required for step 1 of §8 |
+| 9 | Whether a pure-Rust engine should host speech | **Answered: not now** (`pure-rust-speech-engines.md`, A, M; q) | `wavo` on four machines: faster on a VNNI CPU and an NVIDIA GPU, slower on a Radeon, level on Metal, two to five times the memory. Dropped from the plan and the prototype; the seam stays neutral. The table is in the companion note §7 |
 
 Also still unmeasured, and bearing on the plan: the engine on Vulkan under Linux, a mid-range
-CPU with no GPU, and on a Mac the shader cost in a real app bundle across an update. Those are
+CPU with no GPU, on a Mac the shader cost in a real app bundle across an update, and on
+Windows whether the system throttles Cadent itself. Those are
 listed by machine at the end of the companion note.

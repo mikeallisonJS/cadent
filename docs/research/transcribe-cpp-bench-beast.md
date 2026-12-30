@@ -1,14 +1,20 @@
-# transcribe.cpp on beast: Windows, i9-13900KS, RTX 4090 (measured, 2026-12-28)
+# transcribe.cpp on beast: Windows, i9-13900KS, RTX 4090 (measured 2026-12-28, re-run 2026-12-29)
 
 Measurements for the open questions in [`transcribe-cpp-engine.md`](transcribe-cpp-engine.md) §9
 ("the engine note") and [`native-host-language.md`](native-host-language.md) §9 ("the language
-note"), on an idle Windows desktop. Headlines:
+note"), on a Windows desktop in ordinary use. The sections after the
+re-run are the first run's, with its tables unchanged and superseded sentences marked. Headlines:
 
-- **Parakeet v2 on a CPU is slower on the engine than on ONNX Runtime at equal threads, and it
-  was not q under load:** 1.8 to 2.3 times at 4 threads, 1.3 to 2.1 at 8. With each runtime's
-  default thread count, which is how Cadent runs, the engine is the faster one.
-- **On the 4090 the engine wins clearly.** Vulkan does a dictation in 0.055 s against DirectML's
-  0.52 s, for the same model and the same accuracy.
+- **Parakeet v2 on a CPU is slower on the engine than on ONNX Runtime at equal threads**, and load
+  was not hiding a smaller gap: **2.0 to 2.4 times at 4 threads and 2.1 to 2.6 at 8** in the re-run
+  (the first run had 1.8 to 2.3 and 1.3 to 2.1).
+- **Windows throttles a background process, and only the engine opts out.** Left alone, Windows
+  moves ONNX Runtime and faster-whisper to the E-cores after a few seconds of work, and they run
+  2 to 7 times slower. This was not known in the first run and bent several of its numbers.
+- **At default threads, as Cadent runs, the engine is still faster** on short and medium clips and
+  level at 19 s. Throttled, it is 5 to 13 times faster.
+- **On the 4090 the engine wins clearly.** Vulkan does a dictation in about 0.06 s against
+  DirectML's 0.46 s (0.94 s throttled), for the same model at the same accuracy.
 - **Today's Cadent has lost DirectML for new downloads.** The publisher replaced the ONNX files
   on 2026-12-16; the new ones fail on DirectML, and Cadent's ladder falls to the CPU.
 - **The engine cannot share a Windows process with `llama-cpp-python`.** It needs a worker.
@@ -39,9 +45,230 @@ private bytes that Task Manager calls "commit size".
 used: **current** is `13288b36` (2026-12-23), what a new download gets; **old** is the export
 that stood until 2026-12-13, copied from the installed Cadent (encoder SHA-256 `3e0581fd…`).
 
+## Re-run, 2026-12-29
+
+Asked for to separate load from the rest: the same scripts, clips, model revisions and package
+versions after a restart. The one version that differs is PyAV, 18.0.0 for the whole run (19.1.0
+for the first run's CPU and GPU timings); nothing timed uses it.
+
+### How quiet the machine was
+
+**Not quieter than the first time.** It had been up for 80 minutes.
+
+| | first run | re-run |
+|---|---|---|
+| Total CPU | about 5% | **13.4%** over a minute before, 13.5% over 30 s after; peaks near 30% |
+| CPU used by other processes during a CPU row | not recorded | mostly 9 to 18%, at most 28% |
+| GPU | 0%, 3.6 GB in use | 0 to 2%, 3.2 GB in use |
+
+Over 25 s the largest users were Creative Cloud (about one core), Windows' compatibility telemetry
+`CompatTelRunner` (0.9), Defender (0.8), the WSL virtual machine (0.8) and a development Electron
+app (0.1). Five minutes of waiting did not settle it, and nothing was stopped. So this run cannot
+show an idle beast. It can show what load does **not** explain.
+
+### What was really moving the numbers
+
+At 4 threads, ONNX Runtime did the 11 s clip in 0.22 s seven times running, then 0.60 s for every
+run after that, in one process. faster-whisper stepped from 0.95 to 1.9 s. The engine never moved.
+
+The cause is Windows' power throttling of background processes (EcoQoS). Each process was run as
+Windows treats it, opted out, and forced in, with one `SetProcessInformation` call (`qosdiag.py`;
+the core counts are the whole machine's busy cores, so they include the background):
+
+| 11 s clip, 10 runs | as is | opted out | forced in |
+|---|---|---|---|
+| ONNX Runtime v2, 4 threads | 0.22, then **0.60** | 0.23 throughout | 0.60 throughout |
+| busy P-cores / E-cores | 7 / 5, then 2 / 9 | 7 / 5 | 2 / 10 |
+| ONNX Runtime v2, default threads | 2.4 to 2.9 | 0.26 to 0.39 | 2.6 to 3.2 |
+| faster-whisper `distil-small.en`, 4 threads | 0.95, then **1.9** | 0.94 | 1.9 |
+| engine v2 Q8_0, 4 threads | 0.54 | 0.54 to 0.62 | 0.54 to 0.62 |
+
+ggml asks Windows not to throttle its worker threads (`ggml-cpu.c` L2652 at `v0.6.0`: "Newer
+Windows 11 versions aggressively park (offline) CPU cores"), and the engine's flat times agree.
+ONNX Runtime and CTranslate2 behave as if they do not ask. So every row was run both ways:
+
+- **Throttling off** compares the runtimes' code. Use it for "which is faster".
+- **As is** is what an unprepared background process gets, and depends on how long it has run.
+
+The first run was as is, and its ONNX Runtime rows sit between the two, so it was partly throttled.
+
+### CPU rows
+
+Medians for the 3.5 / 11.0 / 19.1 s clips, in seconds. Three processes per cell, 21 runs per clip (13 for
+the as-is default-thread rows of the first five models, 12 for Whisper). "Stood" means within 15%
+of the first run on every clip, throttling off.
+
+| | threads | first run | re-run, throttling off | re-run, as is | first run stood? |
+|---|---|---|---|---|---|
+| ONNX Runtime, v2 int8, current | 4 | 0.083 / 0.296 / 0.493 | 0.094 / 0.227 / 0.388 | 0.096 / 0.255 / 1.05 | **no**: re-run is 1.13 / 0.77 / 0.79 of it |
+| ONNX Runtime, v2 int8, old | 4 | 0.126 / 0.409 / 0.680 | 0.128 / 0.340 / 0.582 | 0.127 / 0.873 / 1.55 | **no**: re-run is 1.02 / 0.83 / 0.86 of it |
+| engine, v2 Q8_0 | 4 | 0.192 / 0.538 / 0.952 | 0.185 / 0.538 / 0.949 | 0.185 / 0.538 / 0.949 | **yes** |
+| engine, v2 Q4_K_M | 4 | 0.172 / 0.496 / 0.847 | 0.164 / 0.480 / 0.821 | 0.165 / 0.479 / 0.820 | **yes** |
+| engine, 110M Q8_0 | 4 | 0.048 / 0.158 / 0.267 | 0.050 / 0.143 / 0.252 | 0.050 / 0.144 / 0.253 | **yes** |
+| faster-whisper, `distil-small.en` | 4 | 1.17 / 1.11 / 1.37 | 0.894 / 0.931 / 1.20 | 1.81 / 1.90 / 2.36 | **no**: re-run is 0.76 / 0.84 / 0.88 of it |
+| engine, `whisper-small.en` Q8_0 | 4 | 1.27 / 1.37 / 1.64 | 1.25 / 1.35 / 1.61 | 1.26 / 1.38 / 1.66 | **yes** |
+| ONNX Runtime, v2 int8, current | 8 | 0.099 / 0.255 / 0.428 | 0.079 / 0.172 / 0.292 | 0.086 / 0.346 / 0.725 | **no**: re-run is 0.80 / 0.67 / 0.68 of it |
+| ONNX Runtime, v2 int8, old | 8 | 0.140 / 0.383 / 0.649 | 0.104 / 0.258 / 0.450 | 0.102 / 0.596 / 0.946 | **no**: re-run is 0.74 / 0.67 / 0.69 of it |
+| engine, v2 Q8_0 | 8 | 0.127 / 0.340 / 0.620 | 0.163 / 0.443 / 0.747 | 0.169 / 0.443 / 0.741 | **no**: re-run is 1.28 / 1.30 / 1.20 of it |
+| engine, v2 Q4_K_M | 8 | 0.115 / 0.287 / 0.493 | 0.130 / 0.335 / 0.555 | 0.129 / 0.325 / 0.558 | **no**: re-run is 1.13 / 1.17 / 1.13 of it |
+| engine, 110M Q8_0 | 8 | 0.039 / 0.103 / 0.177 | 0.047 / 0.124 / 0.217 | 0.046 / 0.127 / 0.213 | **no**: re-run is 1.20 / 1.20 / 1.23 of it |
+| faster-whisper, `distil-small.en` | 8 | 1.13 / 1.16 / 1.16 | 0.847 / 0.876 / 1.14 | 1.19 / 1.31 / 1.65 | **no**: re-run is 0.75 / 0.76 / 0.99 of it |
+| engine, `whisper-small.en` Q8_0 | 8 | 0.831 / 0.916 / 1.17 | 0.999 / 1.08 / 1.34 | 0.965 / 1.09 / 1.39 | **no**: re-run is 1.20 / 1.18 / 1.15 of it |
+| ONNX Runtime, v2 int8, current | default | 0.317 / 0.629 / 0.709 | 0.290 / 0.622 / 0.750 | 2.04 / 2.71 / 3.45 | **yes** |
+| ONNX Runtime, v2 int8, old | default | 0.481 / 0.673 / 0.860 | 0.423 / 0.689 / 0.844 | 2.20 / 2.92 / 3.76 | **yes** |
+| engine, v2 Q8_0 | default | 0.162 / 0.345 / 0.617 | 0.165 / 0.442 / 0.774 | 0.159 / 0.443 / 0.749 | **no**: re-run is 1.02 / 1.28 / 1.25 of it |
+| engine, v2 Q4_K_M | default |  | 0.130 / 0.336 / 0.550 | 0.131 / 0.326 / 0.550 | not run |
+| engine, 110M Q8_0 | default |  | 0.046 / 0.123 / 0.204 | 0.052 / 0.124 / 0.206 | not run |
+| faster-whisper, `distil-small.en` | default | 1.05 / 1.11 / 1.39 | 0.905 / 0.946 / 1.20 | 1.74 / 1.88 / 2.37 | **no**: re-run is 0.86 / 0.85 / 0.86 of it |
+| engine, `whisper-small.en` Q8_0 | default |  | 0.981 / 1.10 / 1.36 | 0.972 / 1.11 / 1.40 | not run |
+
+What explains the rows that did not stand:
+
+- **ONNX Runtime and faster-whisper came out faster**, on a busier machine: throttling, not load.
+- **The engine's 8-thread and default rows came out slower**, by 13 to 30%, both ways alike. Its
+  4-thread rows did not move. That fits the extra load taking P-cores, though it was not isolated.
+
+**At equal threads, is the engine's Parakeet v2 still slower? Yes, and by more than first
+reported.** Engine time over ONNX Runtime's (current files), per clip:
+
+| | first run | re-run, throttling off | re-run, as is |
+|---|---|---|---|
+| Q8_0, 4 threads | 2.3 / 1.8 / 1.9 | **2.0 / 2.4 / 2.4** | 1.9 / 2.1 / 0.90 |
+| Q8_0, 8 threads | 1.3 / 1.3 / 1.4 | **2.1 / 2.6 / 2.6** | 2.0 / 1.3 / 1.0 |
+| Q4_K_M, 4 threads | 2.1 / 1.7 / 1.7 | **1.8 / 2.1 / 2.1** | 1.7 / 1.9 / 0.78 |
+| Q4_K_M, 8 threads | 1.2 / 1.1 / 1.2 | **1.6 / 1.9 / 1.9** | 1.5 / 0.94 / 0.77 |
+
+The as-is column falls along the clips because they run in that order and throttling arrives
+partway. Load may inflate the 8-thread ratios: against the first run's engine times, Q8_0 at 8
+threads would be 1.6 to 2.1.
+
+**Does the default-thread result hold? Yes.** Engine Q8_0 over ONNX Runtime is 0.57 / 0.71 / 1.03
+with throttling off (first run 0.51 / 0.55 / 0.87), and 0.08 / 0.16 / 0.22 as is. Q4_K_M is ahead
+at all three lengths. ONNX Runtime's default pool is slow on this CPU even without throttling, and
+erratic: its 11 s clip ranged from 0.26 to 0.70 s in these processes.
+
+**The Whisper pair flips.** With throttling off, `whisper-small.en` on the engine takes 1.3 to 1.5
+times as long as `distil-small.en` at 4 threads and 1.2 at 8. The first run had it ahead at 8. As
+is, the engine is ahead at both (0.7 and 0.8).
+
+Spread, `min / median / p95`:
+
+| | threads | throttling off: 3.5 s | 11.0 s | 19.1 s | as is: 3.5 s | 11.0 s | 19.1 s |
+|---|---|---|---|---|---|---|---|
+| ONNX Runtime, v2 int8, current | 4 | 0.085 / 0.094 / 0.124 | 0.215 / 0.227 / 0.263 | 0.376 / 0.388 / 0.401 | 0.086 / 0.096 / 0.140 | 0.210 / 0.255 / 0.628 | 1.04 / 1.05 / 1.08 |
+| ONNX Runtime, v2 int8, old | 4 | 0.123 / 0.128 / 0.166 | 0.330 / 0.340 / 0.379 | 0.566 / 0.582 / 0.611 | 0.118 / 0.127 / 0.165 | 0.344 / 0.873 / 0.895 | 1.54 / 1.55 / 1.56 |
+| engine, v2 Q8_0 | 4 | 0.180 / 0.185 / 0.190 | 0.528 / 0.538 / 0.554 | 0.939 / 0.949 / 0.960 | 0.178 / 0.185 / 0.212 | 0.528 / 0.538 / 0.573 | 0.926 / 0.949 / 0.970 |
+| engine, v2 Q4_K_M | 4 | 0.161 / 0.164 / 0.166 | 0.471 / 0.480 / 0.540 | 0.803 / 0.821 / 0.898 | 0.162 / 0.165 / 0.169 | 0.470 / 0.479 / 0.486 | 0.803 / 0.820 / 0.905 |
+| engine, 110M Q8_0 | 4 | 0.048 / 0.050 / 0.052 | 0.137 / 0.143 / 0.148 | 0.247 / 0.252 / 0.258 | 0.048 / 0.050 / 0.055 | 0.137 / 0.144 / 0.165 | 0.244 / 0.253 / 0.285 |
+| faster-whisper, `distil-small.en` | 4 | 0.867 / 0.894 / 0.924 | 0.895 / 0.931 / 0.950 | 1.18 / 1.20 / 1.26 | 0.885 / 1.81 / 1.86 | 1.87 / 1.90 / 1.91 | 2.32 / 2.36 / 2.40 |
+| engine, `whisper-small.en` Q8_0 | 4 | 1.23 / 1.25 / 1.34 | 1.34 / 1.35 / 1.37 | 1.59 / 1.61 / 1.63 | 1.23 / 1.26 / 1.28 | 1.37 / 1.38 / 1.43 | 1.63 / 1.66 / 1.74 |
+| ONNX Runtime, v2 int8, current | 8 | 0.071 / 0.079 / 0.095 | 0.153 / 0.172 / 0.182 | 0.279 / 0.292 / 0.299 | 0.072 / 0.086 / 0.100 | 0.166 / 0.346 / 0.502 | 0.670 / 0.725 / 0.756 |
+| ONNX Runtime, v2 int8, old | 8 | 0.096 / 0.104 / 0.126 | 0.243 / 0.258 / 0.279 | 0.429 / 0.450 / 0.487 | 0.095 / 0.102 / 0.128 | 0.256 / 0.596 / 0.678 | 0.927 / 0.946 / 1.02 |
+| engine, v2 Q8_0 | 8 | 0.119 / 0.163 / 0.179 | 0.416 / 0.443 / 0.481 | 0.709 / 0.747 / 0.878 | 0.145 / 0.169 / 0.205 | 0.388 / 0.443 / 0.514 | 0.689 / 0.741 / 0.794 |
+| engine, v2 Q4_K_M | 8 | 0.122 / 0.130 / 0.138 | 0.313 / 0.335 / 0.375 | 0.529 / 0.555 / 0.576 | 0.118 / 0.129 / 0.137 | 0.315 / 0.325 / 0.334 | 0.538 / 0.558 / 0.584 |
+| engine, 110M Q8_0 | 8 | 0.034 / 0.047 / 0.053 | 0.104 / 0.124 / 0.154 | 0.178 / 0.217 / 0.267 | 0.034 / 0.046 / 0.053 | 0.106 / 0.127 / 0.144 | 0.179 / 0.213 / 0.265 |
+| faster-whisper, `distil-small.en` | 8 | 0.802 / 0.847 / 0.873 | 0.838 / 0.876 / 0.912 | 1.09 / 1.14 / 1.18 | 0.844 / 1.19 / 1.27 | 1.29 / 1.31 / 1.33 | 1.62 / 1.65 / 1.70 |
+| engine, `whisper-small.en` Q8_0 | 8 | 0.947 / 0.999 / 1.08 | 1.05 / 1.08 / 1.10 | 1.30 / 1.34 / 1.54 | 0.949 / 0.965 / 0.977 | 1.06 / 1.09 / 1.30 | 1.36 / 1.39 / 1.41 |
+| ONNX Runtime, v2 int8, current | default | 0.141 / 0.290 / 0.579 | 0.264 / 0.622 / 0.701 | 0.673 / 0.750 / 0.854 | 1.58 / 2.04 / 2.57 | 2.58 / 2.71 / 2.80 | 3.22 / 3.45 / 3.77 |
+| ONNX Runtime, v2 int8, old | default | 0.181 / 0.423 / 0.756 | 0.283 / 0.689 / 0.746 | 0.744 / 0.844 / 0.926 | 1.97 / 2.20 / 2.24 | 2.76 / 2.92 / 3.55 | 3.67 / 3.76 / 4.42 |
+| engine, v2 Q8_0 | default | 0.132 / 0.165 / 0.186 | 0.403 / 0.442 / 0.473 | 0.726 / 0.774 / 0.890 | 0.145 / 0.159 / 0.175 | 0.382 / 0.443 / 0.466 | 0.708 / 0.749 / 0.776 |
+| engine, v2 Q4_K_M | default | 0.118 / 0.130 / 0.139 | 0.317 / 0.336 / 0.389 | 0.528 / 0.550 / 0.593 | 0.119 / 0.131 / 0.135 | 0.312 / 0.326 / 0.347 | 0.531 / 0.550 / 0.613 |
+| engine, 110M Q8_0 | default | 0.035 / 0.046 / 0.053 | 0.096 / 0.123 / 0.138 | 0.184 / 0.204 / 0.229 | 0.040 / 0.052 / 0.055 | 0.112 / 0.124 / 0.136 | 0.192 / 0.206 / 0.243 |
+| faster-whisper, `distil-small.en` | default | 0.866 / 0.905 / 0.930 | 0.892 / 0.946 / 1.00 | 1.17 / 1.20 / 1.22 | 0.876 / 1.74 / 1.86 | 1.86 / 1.88 / 1.92 | 2.32 / 2.37 / 2.39 |
+| engine, `whisper-small.en` Q8_0 | default | 0.937 / 0.981 / 1.00 | 1.05 / 1.10 / 1.12 | 1.33 / 1.36 / 1.39 | 0.920 / 0.972 / 1.000 | 1.07 / 1.11 / 1.32 | 1.34 / 1.40 / 1.40 |
+
+### The 4090
+
+Seconds. "Distinct" as in question 5, two processes per cell; "clips" is the fastest and slowest of
+the eight, throttling off. Accuracy was not re-run, as no version changed.
+
+| | first run | throttling off | as is | clips | stood? |
+|---|---|---|---|---|---|
+| engine Vulkan, v2 Q8_0 | 0.055 | 0.060, 0.056 | 0.055, 0.069 | 0.022 to 0.145 | **yes** |
+| engine Vulkan, v2 Q4_K_M | 0.054 | 0.059, 0.056 | 0.056, 0.057 | 0.022 to 0.137 | **yes** |
+| engine Vulkan, 110M Q8_0 | 0.035 | 0.037, 0.036 | 0.036, 0.037 | 0.015 to 0.083 | **yes** |
+| engine CUDA, v2 Q8_0 | 0.083 | 0.087, 0.088 | 0.090, 0.087 | 0.029 to 0.220 | **yes** |
+| engine CUDA, v2 Q4_K_M | 0.083 | 0.089, 0.095 | 0.087, 0.085 | 0.031 to 0.233 | **yes** |
+| engine CUDA, 110M Q8_0 | 0.052 | 0.057, 0.057 | 0.055, 0.052 | 0.023 to 0.142 | **yes** |
+| ONNX Runtime DirectML, v2 int8, old | 0.524 | 0.452, 0.470 | **0.925, 0.950** | 0.386 to 0.632 | **yes**, unthrottled |
+| ONNX Runtime CUDA, v2 int8, current | 0.692 | 0.808, 0.963 | **2.88, 2.96** | 0.194 to 1.66 | **no**: slower and erratic |
+| ONNX Runtime CUDA, v2 int8, old | 0.767 | 0.960, 1.11 | **3.26, 3.44** | 0.317 to 1.52 | **no**: slower and erratic |
+| faster-whisper CUDA, `distil-small.en` | 0.073 | 0.074, 0.073 | 0.136, 0.076 | 0.020 to 0.730 | **yes**, unthrottled |
+
+Vulkan is 8 times faster than DirectML with throttling off and about 15 as is (first run: 9.5).
+DirectML and ONNX Runtime's CUDA path slow down when throttled although the model is on the GPU, so
+they lean on the CPU. DirectML on the current files was not retried; no version changed.
+
+**The shader cache survived the restart.** The first Vulkan run after it did its first clip in
+0.051 s and loaded in 0.82 s, against 4.2 s for the first run ever. The driver's cache file still
+carried the previous evening's timestamp just before that run.
+
+### Load plus a first short run
+
+Totals in seconds, median of three, load plus one 2.0 s clip.
+
+| | first run: cold / warm | throttling off: cold / warm | as is: cold / warm | stood? |
+|---|---|---|---|---|
+| engine CPU, v2 Q8_0 | 0.36 / 0.28 | 0.39 / 0.31 | 0.40 / 0.31 | **yes** |
+| engine CPU, v2 Q4_K_M | 0.31 / 0.26 | 0.34 / 0.28 | 0.33 / 0.27 | **yes** |
+| engine CPU, 110M Q8_0 | 0.09 / 0.08 | 0.10 / 0.09 | 0.10 / 0.08 | **yes** |
+| engine Vulkan, v2 Q8_0 | 0.58 / 0.59 | 0.60 / 0.58 | 0.59 / 0.58 | **yes** |
+| engine Vulkan, 110M Q8_0 | 0.17 / 0.17 | 0.18 / 0.17 | 0.19 / 0.18 | **yes** |
+| engine CUDA, v2 Q8_0 | 0.61 / 0.61 | 0.62 / 0.60 | 0.62 / 0.61 | **yes** |
+| engine CUDA, 110M Q8_0 | 0.28 / 0.28 | 0.29 / 0.27 | 0.29 / 0.27 | **yes** |
+| ONNX Runtime CPU, v2 int8, old | 1.25 / 1.40 | 1.55 / 1.53 | 1.51 / 1.54 | **no**: up to 24% slower |
+| ONNX Runtime DirectML, v2 int8, old | 4.66 / 4.57 | 4.67 / 4.75 | **6.61 / 7.04** | **yes**, unthrottled |
+| ONNX Runtime CUDA, v2 int8, old | 2.18 / 2.04 | 2.41 / 2.47 | 2.36 / 2.50 | **no**: 11 to 21% slower |
+| faster-whisper CPU, `distil-small.en` | 1.27 / 1.26 | 1.35 / 1.39 | 1.35 / 1.34 | **yes** |
+| faster-whisper CUDA, `distil-small.en` | 0.63 / 0.62 | 0.64 / 0.63 | 0.64 / 0.65 | **yes** |
+
+### Memory
+
+**Every private figure stood**, within 5%, and so did the resident ones, except Parakeet v2 on Vulkan
+(up 28 to 43 MiB). MiB, `uss` / `private`; CPU rows at 8 threads. Throttling makes no difference.
+
+| | first run | re-run |
+|---|---|---|
+| CPU: ONNX Runtime v2 int8, current | 1,168 / 2,026 | 1,168 / 2,026 |
+| CPU: ONNX Runtime v2 int8, old | 972 / 1,764 | 970 / 1,762 |
+| CPU: engine v2 Q8_0 | 382 / 394 | 382 / 395 |
+| CPU: engine v2 Q4_K_M | 381 / 394 | 381 / 394 |
+| CPU: engine 110M Q8_0 | 126 / 138 | 127 / 140 |
+| CPU: faster-whisper `distil-small.en` | 311 / 2,371 | 311 / 2,371 |
+| CPU: engine `whisper-small.en` | 129 / 143 | 130 / 142 |
+| Vulkan: v2 Q8_0 | 145 / 1,141 | 188 / 1,194 |
+| Vulkan: v2 Q4_K_M | 146 / 898 | 174 / 932 |
+| Vulkan: 110M Q8_0 | 101 / 438 | 100 / 438 |
+| Engine CUDA: v2 Q8_0 | 543 / 2,023 | 543 / 2,028 |
+| Engine CUDA: v2 Q4_K_M | 552 / 1,793 | 553 / 1,796 |
+| Engine CUDA: 110M Q8_0 | 528 / 1,441 | 528 / 1,438 |
+| DirectML: v2 int8, old | 429 / 2,017 | 436 / 2,037 |
+| ONNX Runtime CUDA: v2 int8, current | 1,681 / 3,660 | 1,682 / 3,659 |
+| ONNX Runtime CUDA: v2 int8, old | 1,808 / 3,798 | 1,809 / 3,796 |
+| faster-whisper CUDA: `distil-small.en` | 635 / 2,525 | 634 / 2,523 |
+
+GPU memory matched question 5's column to within 12 MiB on every row.
+
+**Cadent 0.7.0 as found**, same settings and still on the old ONNX files:
+
+| | first run | re-run |
+|---|---|---|
+| Up for | 7.7 hours | 2.6 hours |
+| Private bytes | 1,974 MiB | 1,988 MiB: **stood** |
+| Working set (private part) | 146 MiB (10) | 461 MiB (325): **did not stand**; Windows had trimmed it less |
+| CPU, over about two minutes | 0.12% of one core | 0.06% |
+
+### What the re-run leaves open
+
+- **An idle beast.** Both runs had background work, the second more.
+- **Whether Windows throttles Cadent itself.** It decides per process, and Cadent has a tray icon,
+  a pill and an open microphone that a bench script does not. If it does, one
+  `SetProcessInformation` call at start-up would undo it. Cadent's code makes no such call.
+
 ## Question 6: Parakeet v2 on a CPU
 
-**Slower at equal threads, on an idle machine too.** One process per row, six runs per clip after
+**Slower at equal threads.** (First run; the re-run above has the better comparison, since these
+ONNX Runtime and faster-whisper rows were partly throttled.) One process per row, six runs per clip after
 a warm-up, `best / median`. The v2 int8 and v2 Q8_0 rows are the median of three interleaved
 processes, as is Q4_K_M at 8 threads; the rest are one process.
 
@@ -83,13 +310,15 @@ processes each; the old export, two):
 | ONNX Runtime, v2 int8, old (as Cadent calls it) | 0.48 | 0.67 | 0.86 |
 | engine, v2 Q8_0, `n_threads=0` | **0.162** | **0.345** | **0.617** |
 
-The likely cause is that `onnx-asr` opens several sessions, each with its own spinning pool; that
-was not traced. It would also explain why pinning ONNX Runtime at 8 threads to the eight P-cores
+The re-run confirmed the slow default and added that Windows' throttling makes it several times
+worse. For what remains, the likely cause is that `onnx-asr` opens several sessions, each with its
+own spinning pool; that was not traced. It would also explain why pinning ONNX Runtime at 8 threads to the eight P-cores
 made it slower (0.458, 0.775, 0.927), where the engine got faster (0.126, 0.326, 0.509). Do not
 read that pinned pair as a like-for-like result.
 
 **The old export is slower on a CPU**: 0.13, 0.41, 0.68 at 4 threads and 0.14, 0.38, 0.65 at 8.
-Against the files today's users mostly have, the engine at 8 threads is level.
+The first run had the engine at 8 threads level with it. **The re-run does not**: with throttling
+off Q8_0 takes 1.6 to 1.7 times as long at 8 threads.
 
 **The Whisper pair** (medians, both in one process, five alternating runs; faster-whisper as
 `cadent/stt.py` calls it, int8, beam 5, VAD on):
@@ -100,6 +329,8 @@ Against the files today's users mostly have, the engine at 8 threads is level.
 | engine, `whisper-small.en` Q8_0 | 4 | 1.26 | 1.43 | 1.59 |
 | faster-whisper, `distil-small.en` | 8 | 1.13 | 1.05 | 1.39 |
 | engine, `whisper-small.en` Q8_0 | 8 | **0.87** | **0.91** | **1.20** |
+
+**Superseded at 8 threads**: with throttling off, faster-whisper is ahead there too (re-run).
 
 faster-whisper's default thread count matches its 4-thread row (1.06, 1.11, 1.39).
 
@@ -166,9 +397,10 @@ RUNTIME_EXCEPTION : Non-zero status code returned while running Reshape node. Na
   only the weights path replaced: the old files land on `directml` and take 0.51 s for `jfk`; the
   current files land on **`cpu`** and take 1.50 s.
 
-New Windows installs therefore get CPU Parakeet with only a log warning. An existing install is
-exposed too, since `snapshot_download` refreshes a changed repository when it can reach it. That
-step was read from the call, not tested; the Cadent on this machine still has the old files.
+New Windows downloads of Parakeet therefore run on the CPU with only a log warning. **Correction:** the
+first version of this note said existing installs were exposed too. They are not, while their files
+are on disk: `cadent/app.py` loads with `local_files_only=True` first. The Cadent on this machine
+has started three times since the change, most recently on 2026-12-29, and still has the old files.
 
 ## Question 11: load plus a first short run
 
@@ -298,11 +530,11 @@ This tree has been upgraded in place since 0.4.0 and may hold a few stale files.
 
 | Claim in the research notes | Here |
 |---|---|
-| Engine note §4: Parakeet v2 is 1.3 to 1.9 times slower on a CPU | **Confirmed at equal threads**, 1.3 to 2.3 times. **Contradicted as shipped**: at default threads the engine takes 0.5 to 0.9 of ONNX Runtime's time |
-| §4: the 110M model is 2.4 times faster than ONNX Runtime's v2 | **Weaker**: 1.7 to 1.9 times at 4 threads and 2.4 to 2.5 at 8, separate processes |
-| §4: `whisper-small.en` takes nearly twice as long as `distil-small.en` | **Contradicted**: 1.1 to 1.3 times at 4 threads, and faster (0.77 to 0.87) at 8 |
+| Engine note §4: Parakeet v2 is 1.3 to 1.9 times slower on a CPU | **Confirmed at equal threads, and larger**: 2.0 to 2.6 times with Windows' throttling off. **Contradicted as shipped**: at default threads the engine takes 0.6 to 1.0 of ONNX Runtime's time, and 0.1 to 0.2 when Windows throttles |
+| §4: the 110M model is 2.4 times faster than ONNX Runtime's v2 | **Weaker**: 1.5 to 1.9 times at 4 threads and 1.4 to 1.7 at 8 (re-run, throttling off) |
+| §4: `whisper-small.en` takes nearly twice as long as `distil-small.en` | **Weaker**: 1.3 to 1.5 times at 4 threads and 1.2 at 8 (re-run, throttling off) |
 | §4: a third of the private memory for Parakeet v2 | **Confirmed**: 382 against 1,168 MiB resident private; a fifth by committed bytes |
-| §3: whether Vulkan beats Cadent's rungs is unsettled | **Settled for this card**: 9.5 times faster than DirectML, and faster than CUDA in either runtime |
+| §3: whether Vulkan beats Cadent's rungs is unsettled | **Settled for this card**: 8 times faster than DirectML, or 15 when Windows throttles, and faster than CUDA in either runtime |
 | §3: the CUDA wheel's CPU fallback is presumably slow | **Confirmed**, about 8 times. With Vulkan ahead, nothing here argues for the CUDA wheel |
 | §6: on Windows assume a subprocess until a test passes | **Confirmed**: the test fails. While `llama-cpp-python` stays, the worker is required |
 | §6: one probe catches a GPU that fails at inference | **Possible in-process** for allocation failures: they raise. The caller must do the CPU retry |
@@ -316,58 +548,143 @@ Two things no note asked about:
 
 1. **Cadent's ONNX download should name a revision.** `5ac8d5d6` (2026-12-13) is the last one with
    the files that run on DirectML. This affects 0.7.0 users now, whatever happens with the engine.
-2. **Capping ONNX Runtime's threads would roughly halve CPU latency** on this machine for short
-   dictations. Check it on another CPU before acting on it.
+2. **Two settings would speed up today's CPU Parakeet on this machine**, if Windows throttles Cadent as
+   it did the bench: opting out of throttling (2.71 to 0.62 s for 11 s of audio), then capping ONNX
+   Runtime at 8 threads (0.17 s). Check both in Cadent, and on another CPU, before acting.
 
 **Not done:** the no-model Cadent footprint; device loss and real memory exhaustion (question 7);
-cold program files and cold shaders beyond the one first run seen (question 11); a second GPU.
+cold program files and cold shaders beyond the one first run seen (question 11); a second GPU; an
+idle machine.
 
 ## Commands
 
-All in a scratch directory outside the repository, one timed process at a time. Only the CPU
-accuracy runs shared the machine, since load does not change WER.
+Run everything from one scratch directory outside the repository, in Git Bash. The scripts below go
+in its `scripts/` folder, and `models/`, `audio/` and `logs/` sit beside it: `common.py` takes the
+scratch directory to be its own parent's parent. One timed process at a time; only the CPU accuracy
+runs shared the machine, since load does not change WER. `$REPO` is a Cadent checkout and `$CUBLAS`
+a folder with the cuBLAS 12 DLLs (Cadent's GPU support pack: `%LOCALAPPDATA%\Cadent\cuda`).
 
 ```sh
-uv venv --python 3.12 venv         # engine, CPU ONNX Runtime, faster-whisper
-uv pip install --python venv/Scripts/python.exe transcribe-cpp numpy huggingface_hub psutil \
-    "onnx-asr>=0.13" onnxruntime faster-whisper pyarrow pywin32 platformdirs
-uv venv --python 3.12 venv-dml     # numpy huggingface_hub psutil onnx-asr onnxruntime-directml
-uv venv --python 3.12 venv-ortcuda # … onnx-asr "onnxruntime-gpu[cuda,cudnn]"
-uv venv --python 3.12 venv-cu12    # … transcribe-cpp and the cu12 wheel from the v0.6.0 release
-uv venv --python 3.12 venv-llama   # … transcribe-cpp llama-cpp-python, as the engine note's §8
+mkdir -p scripts models audio logs wheels
+pip_into() { uv pip install --python "$1/Scripts/python.exe" "${@:2}"; }
+COMMON="numpy==2.6.0 huggingface_hub psutil"
+for v in venv venv-dml venv-ortcuda venv-cu12 venv-llama; do uv venv --python 3.12.11 $v; done
 
-python scripts/bench_cpu_stt.py --make-set audio                       # Cadent's own script
-python pair.py 4 8 ort-v2-int8,v2-q8,v2-q4,110m-q8 03,jfk,06           # and with 8 threads
-python pair.py 4 5 fw-distil-small.en,whisper-small.en-q8 03,jfk,06    # and with 8 threads
-python solo.py v2-q8 8 none                                            # threads 0 = the default
-python gpu.py vulkan v2-q8                                             # cuda, ort-dml, ort-cuda, fw-cuda
-python loads.py <cuBLAS 12 directory>
-python coexist.py la cpu 0                                             # al, lal, ala; vulkan -1
-python wer.py <repository> cpu v2-q8
-GGML_VK_FORCE_MAX_BUFFER_SIZE=200000000 python gpufail.py 110m-q8 5 vulkan
+# venv: the engine (CPU and Vulkan), ONNX Runtime on CPU, faster-whisper
+pip_into venv $COMMON transcribe-cpp==0.6.0 onnx-asr==0.13.0 onnxruntime==1.32.0 \
+    faster-whisper==1.2.1 ctranslate2==4.9.5 av==18.0.0 pyarrow pywin32 platformdirs
+# venv-dml: ONNX Runtime on DirectML
+pip_into venv-dml $COMMON onnx-asr==0.13.0 onnxruntime-directml==1.24.4 platformdirs
+# venv-ortcuda: ONNX Runtime on CUDA 13
+pip_into venv-ortcuda $COMMON onnx-asr==0.13.0 "onnxruntime-gpu[cuda,cudnn]==1.32.0" \
+    nvidia-cublas==13.11.0.59 nvidia-cuda-runtime==13.5.76 nvidia-cudnn-cu13==9.29.0.40
+# venv-cu12: the engine on CUDA 12
+curl -fL --output-dir wheels -O https://github.com/handy-computer/transcribe.cpp/releases/download/v0.6.0/transcribe_cpp_native_cu12-0.6.0-py3-none-win_amd64.whl
+pip_into venv-cu12 $COMMON transcribe-cpp==0.6.0 nvidia-cublas-cu12==12.9.2.10 \
+    nvidia-cuda-runtime-cu12==12.9.79 wheels/transcribe_cpp_native_cu12-0.6.0-py3-none-win_amd64.whl
+# venv-llama: the engine beside llama-cpp-python (question 4)
+pip_into venv-llama $COMMON transcribe-cpp==0.6.0 llama-cpp-python==0.3.38 \
+    --only-binary llama-cpp-python --index-strategy unsafe-best-match \
+    --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/vulkan
+
+PY=venv/Scripts/python.exe
+$PY scripts/fetch.py                                                    # models, pinned revisions
+$PY "$REPO/scripts/bench_cpu_stt.py" --make-set audio                   # Cadent's own clips
+curl -fL -o audio/jfk.wav https://raw.githubusercontent.com/handy-computer/transcribe.cpp/v0.6.0/samples/jfk.wav
 ```
 
-`ONNX_DIR` chooses the ONNX export. PyAV 19 breaks faster-whisper 1.2.1's `decode_audio`, which
-decodes the accuracy set, so `av` was put back to 18.0.0 for that step.
+Which interpreter runs what. `QOS=high` opts a process out of Windows' throttling, `QOS=asis` (the
+default) leaves it alone; `ONNX_DIR=parakeet-old` chooses the old ONNX export.
+
+```sh
+# question 6, first run
+$PY scripts/pair.py 4 8 ort-v2-int8,v2-q8,v2-q4,110m-q8 03,jfk,06       # and 8 threads
+$PY scripts/pair.py 4 5 fw-distil-small.en,whisper-small.en-q8 03,jfk,06
+$PY scripts/solo.py v2-q8 8 none                                        # threads 0 = the default
+# question 6, re-run: every CPU row, one JSON line per process
+bash scripts/rounds.sh "asis high" > logs/rounds.jsonl
+$PY scripts/qosdiag.py asis ort-v2-int8 4                               # high, eco
+# question 5
+$PY scripts/gpu.py vulkan v2-q8                                         # v2-q4, 110m-q8
+venv-cu12/Scripts/python.exe scripts/gpu.py cuda v2-q8
+ONNX_DIR=parakeet-old venv-dml/Scripts/python.exe scripts/gpu.py ort-dml v2-old
+venv-ortcuda/Scripts/python.exe scripts/gpu.py ort-cuda v2-current      # and ONNX_DIR=parakeet-old
+$PY scripts/gpu.py fw-cuda distil-small.en "$CUBLAS"
+# question 11: starts load.py under the right environment for each row
+$PY scripts/loads.py "$CUBLAS"
+# question 4
+venv-llama/Scripts/python.exe scripts/coexist.py la cpu 0               # al, lal, ala; vulkan -1
+# question 9
+$PY scripts/wer_prep.py "$REPO"
+$PY scripts/wer.py "$REPO" cpu v2-q8                                    # other rows: as question 5
+# question 7
+GGML_VK_FORCE_MAX_BUFFER_SIZE=200000000 $PY scripts/gpufail.py 110m-q8 5 vulkan
+# the DirectML ladder check
+ONNX_DIR=parakeet-old venv-dml/Scripts/python.exe scripts/ladder.py "$REPO"
+```
+
+PyAV 19 breaks faster-whisper 1.2.1's `decode_audio`, which decodes the accuracy set, so `av` is
+pinned to 18.0.0. `fetch.py`, `qos.py`, `qosdiag.py`, `rerun.py` and `rounds.sh` were added for the
+re-run, and `common.py` gained the `QOS` lines; `solo.py` and `pair.py` were not used in it.
 
 Model revisions: `handy-computer/parakeet-tdt-0.6b-v2-gguf` `58239cf6`,
 `parakeet-tdt_ctc-110m-gguf` `1c3f0d53`, `whisper-small.en-gguf` `ab86448a`;
 `istupakov/parakeet-tdt-0.6b-v2-onnx` `13288b36` (current), `parakeet-tdt-0.6b-v3-onnx`
 `14bad591`; `Systran/faster-distil-whisper-small.en` `ef77d905`; `ggml-org/models` `499bc882`.
 
+**`fetch.py`**
+
+```python
+from concurrent.futures import ThreadPoolExecutor
+from huggingface_hub import HfApi, snapshot_download
+ONNX = ["*.int8.onnx", "nemo128.onnx", "config.json", "vocab.txt"]
+JOBS = [("handy-computer/parakeet-tdt-0.6b-v2-gguf", "58239cf6", ["*Q8_0.gguf", "*Q4_K_M.gguf"], None),
+        ("handy-computer/parakeet-tdt_ctc-110m-gguf", "1c3f0d53", ["*Q8_0.gguf"], None),
+        ("handy-computer/whisper-small.en-gguf", "ab86448a", ["*Q8_0.gguf"], None),
+        ("istupakov/parakeet-tdt-0.6b-v2-onnx", "13288b36", ONNX, None),
+        ("istupakov/parakeet-tdt-0.6b-v2-onnx", "5ac8d5d6", ONNX, "parakeet-old"),
+        ("ggml-org/models", "499bc882", ["tinyllamas/stories15M-q4_0.gguf"], None),
+        ("Systran/faster-distil-whisper-small.en", "ef77d905", ["config.json", "preprocessor_config.json", "model.bin", "tokenizer.json", "vocabulary.*"], None)]
+def go(job):
+    repo, short, patterns, folder = job
+    sha = next(c.commit_id for c in HfApi().list_repo_commits(repo) if c.commit_id.startswith(short))
+    snapshot_download(repo, revision=sha, allow_patterns=patterns, local_dir="models/" + (folder or repo.split("/")[1]))
+    return repo, sha
+with ThreadPoolExecutor(6) as ex:
+    for r in ex.map(go, JOBS): print(*r, flush=True)
+```
+
+**`qos.py`**
+
+```python
+import ctypes, os
+from ctypes import wintypes as wt
+class State(ctypes.Structure): _fields_ = [("Version", wt.ULONG), ("ControlMask", wt.ULONG), ("StateMask", wt.ULONG)]
+k = ctypes.WinDLL("kernel32", use_last_error=True); k.GetCurrentProcess.restype = wt.HANDLE
+k.SetProcessInformation.argtypes = k.GetProcessInformation.argtypes = [wt.HANDLE, ctypes.c_int, ctypes.c_void_p, wt.DWORD]
+def set_qos(mode):
+    if mode == "asis": return
+    s = State(1, 1, 1 if mode == "eco" else 0)
+    if not k.SetProcessInformation(k.GetCurrentProcess(), 4, ctypes.byref(s), ctypes.sizeof(s)): raise ctypes.WinError(ctypes.get_last_error())
+def get_qos():
+    s = State(1, 0, 0); k.GetProcessInformation(k.GetCurrentProcess(), 4, ctypes.byref(s), ctypes.sizeof(s)); return s.ControlMask, s.StateMask
+```
+
 **`common.py`**
 
 ```python
 import json, statistics as st, subprocess, time, wave
 from pathlib import Path
-import numpy as np, psutil
+import numpy as np, psutil, os
+from qos import set_qos
+set_qos(os.environ.get("QOS", "asis"))
 ROOT = Path(__file__).resolve().parent.parent
 M = ROOT / "models"
 GGUF = {"v2-q8": M/"parakeet-tdt-0.6b-v2-gguf/parakeet-tdt-0.6b-v2-Q8_0.gguf",
         "v2-q4": M/"parakeet-tdt-0.6b-v2-gguf/parakeet-tdt-0.6b-v2-Q4_K_M.gguf",
         "110m-q8": M/"parakeet-tdt_ctc-110m-gguf/parakeet-tdt_ctc-110m-Q8_0.gguf",
         "whisper-small.en-q8": M/"whisper-small.en-gguf/whisper-small.en-Q8_0.gguf"}
-import os
+
 ONNX, FW = M/os.environ.get("ONNX_DIR","parakeet-tdt-0.6b-v2-onnx"), M/"faster-distil-whisper-small.en"
 
 def wav(p):
@@ -445,6 +762,55 @@ for c, a in cl.items():
     ts = [timed(f, a)[0] for _ in range(6)]
     out.append("%s %.3f/%.3f" % (c, *stats(ts)))
 print(f"SOLO {name:20} t={threads} pin={pin} load {load:.2f} best/median: {'  '.join(out)} | mem {mem()} base {base} bg {bg}", flush=True)
+```
+
+**`rerun.py`**
+
+```python
+import sys, json
+from common import *
+name, threads, reps = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
+cl = clips(["03", "jfk", "06"])
+def busy():
+    c = psutil.cpu_times(); p = psutil.Process().cpu_times()
+    return sum(c) - c.idle - getattr(c, "interrupt", 0) - getattr(c, "dpc", 0), p.user + p.system, time.perf_counter()
+t = time.perf_counter()
+o, f = (ort_v2(threads=threads) if name == "ort-v2-int8" else fw("cpu", threads) if name.startswith("fw") else engine(name, "cpu", threads))
+load = time.perf_counter() - t
+f(cl["03"]); b0 = busy(); s = {}
+for c, a in cl.items(): s[c] = [round(timed(f, a)[0], 4) for _ in range(reps)]
+b1 = busy(); wall = b1[2] - b0[2]
+print(json.dumps(dict(qos=os.environ.get("QOS", "asis"), name=name + ("-old" if "old" in ONNX.name and "ort" in name else ""), threads=threads, load=round(load, 2), s=s, mem=mem(),
+    others_pct=round(100*((b1[0]-b0[0])-(b1[1]-b0[1]))/wall/psutil.cpu_count(), 1))), flush=True)
+```
+
+**`rounds.sh`**
+
+```sh
+P=venv/Scripts/python
+for q in $1; do export QOS=$q; for t in 4 8 0; do
+  r=7; [ $q$t = asis0 ] && r=3
+  for n in ort-v2-int8 v2-q8 v2-q4 110m-q8; do $P scripts/rerun.py $n $t $r; done
+  ONNX_DIR=parakeet-old $P scripts/rerun.py ort-v2-int8 $t $r
+  for n in fw-distil-small.en whisper-small.en-q8; do $P scripts/rerun.py $n $t 4; done
+done; done
+```
+
+**`qosdiag.py`**
+
+```python
+import sys, threading
+from qos import *
+mode = sys.argv[1]; set_qos(mode)
+from common import *
+name, threads = sys.argv[2], int(sys.argv[3])
+o, f = ort_v2(threads=threads) if name.startswith("ort") else fw("cpu", threads) if name.startswith("fw") else engine(name, "cpu", threads)
+a = wav(ROOT/"audio/jfk.wav"); f(a); out = []
+for i in range(10):
+    p0 = psutil.cpu_times(percpu=True); d, _ = timed(f, a); p1 = psutil.cpu_times(percpu=True)
+    b = [(y.user+y.system-x.user-x.system)/d for x, y in zip(p0, p1)]
+    out.append(f"{d:.2f}(P{sum(b[:16]):.1f}/E{sum(b[16:]):.1f})")
+print("QOS", mode, get_qos(), name, threads, *out, flush=True)
 ```
 
 **`gpu.py`**
