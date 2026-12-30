@@ -39,7 +39,7 @@ What each has that the other lacks:
 Two other engines pass the accuracy gate, each with a catch that rules it out as a replacement:
 
 - **[`telmo`](https://github.com/mesa-hills-research/telmo) 0.5.2** runs Granite Speech 5.0 470M on
-  the CPU with the best score here (**1.91%**), about 32 MiB of private memory and no dependencies at
+  the CPU with the best score here (**1.91%**), 33 to 35 MiB of private memory and no dependencies at
   all. It has no GPU backend, one author and one star.
 - **[`fluid-speech-rs`](https://github.com/apiplant/fluid-speech-rs) 0.1.6** is the fastest thing measured on the 4090 (0.006 s for a
   9 s clip), but only through CUDA and cuBLAS. On the CPU it is slower than the engine and holds 2.4 GiB.

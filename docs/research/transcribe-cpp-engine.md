@@ -23,8 +23,9 @@ downloading and unzipping the artifacts, as `linux-gpu-runtimes.md` did.
 **What was measured, and where.** Four machines.
 
 - **q**: AMD Ryzen Embedded V1500B (Zen 1, 4 cores / 8 threads), 31 GB, Arch Linux, glibc 2.44,
-  CPU only. Everything in §8. Its memory figures stand; its timings were taken at a load average
-  of 8 to 18 and are kept only as the one old-CPU data point.
+  CPU only, and no VNNI instructions. Everything in §8. Its first timings were taken at a load
+  average of 8 to 18; the CPU rows were taken again on 2026-12-29 with the box near idle, and
+  those are the ones quoted. Its memory figures stand from both.
 - **beast**: Intel i9-13900KS, RTX 4090, Windows 11, in ordinary use and not idle. Measured
   twice: on 2026-12-28, and again on 2026-12-29 with Windows' throttling of background
   processes switched off and left on for every row (§4). Recorded in
@@ -36,7 +37,9 @@ downloading and unzipping the artifacts, as `linux-gpu-runtimes.md` did.
   `transcribe-cpp-bench-agentx.md` (PR #246), cited as **[A]**.
 
 The three follow-up benches were run to check q's speed numbers and to answer the questions
-this note first left open; their commands are in those notes. Nothing has been measured on
+this note first left open; their commands are in those notes. A fourth note,
+`pure-rust-speech-engines.md` (PR #248), cited as **[R]**, surveyed and benched engines with no
+C or C++ in them, on beast; §7 reviews it. Nothing has been measured on
 Vulkan under Linux, on an Intel or a discrete AMD GPU, or on any Apple chip but that one.
 
 **Naming.** Libraries, packages and model publishers are named and linked. Other dictation
@@ -44,10 +47,12 @@ apps are described, not named, following the convention `vocab-biasing.md` recor
 
 ## Verdict
 
-**Make it Cadent's only speech runtime, on Vulkan and Metal, with an all-Parakeet English
-ladder. A third engine beside the other two would make Cadent heavier; replacing them is the
-largest single thing that makes it lighter, in any language.** The three follow-up benches
-turned nearly every gate this recommendation waited on.
+**Make it Cadent's speech runtime, on Vulkan and Metal, with an all-Parakeet English ladder,
+in place of the two Cadent has. A third engine beside them would make Cadent heavier; replacing
+them is the largest single thing that makes it lighter, in any language.** The three follow-up
+benches turned nearly every gate this recommendation waited on. A pure-Rust engine that reads
+the same model files has since been measured faster on one machine; it does not displace this
+one yet (last bullet, and §7).
 
 - **Accuracy holds.** On Cadent's 73 utterances Parakeet v2 at Q8_0 scores 2.78%, the same as
   ONNX Runtime; Q4_K_M 2.96 to 3.04%; the 110M Parakeet 4.35%; today's default
@@ -73,8 +78,8 @@ turned nearly every gate this recommendation waited on.
   times as long as ONNX Runtime on three modern CPUs, and 2.0 to 2.6 times on beast once
   Windows' throttling was taken out of the comparison. So it was not q's load. In absolute
   terms that is 0.3 to 0.6 s for an 11 s dictation there, and the 110M model is faster than
-  ONNX Runtime's v2. On an old 4-core CPU it is seconds, and the 110M model is the default (§4,
-  §7).
+  ONNX Runtime's v2. On an old 4-core CPU v2 takes 2.3 to 3 s, and the 110M model, at 0.6 to
+  0.7 s, is the default (§4, §7).
 - **Windows throttles background processes, and today's runtimes with them.** On beast, ONNX
   Runtime and faster-whisper ran 2 to 7 times slower once Windows had moved them to the
   efficiency cores. The engine's threads opt out, so it did not slow down. Whether Windows
@@ -88,6 +93,12 @@ turned nearly every gate this recommendation waited on.
   aborts, which is one more reason to keep the model in a process of its own (§6).
 - **Streaming** exists in the engine but not for any model Cadent offers today (§5).
 - **The risk** is a pre-1.0 engine with one maintainer under the whole speech path (§1).
+- **There is a pure-Rust alternative, `wavo`, and it is not the default.** On beast it runs the
+  same Parakeet v2 file at the same accuracy 2.4 to 3.4 times faster on the CPU. That lead
+  needs CPU instructions beast has and older machines lack: on q it is 1.1 to 1.4 times, and
+  ONNX Runtime is ahead of it. It also holds nearly twice the private memory, cannot load the
+  110M model or a Q4_K_M file, and is 80 days old. The seam should let it sit beside this
+  engine; it should not replace it on what is known (§7).
 
 Separately, and whatever happens here: the Parakeet ONNX files Cadent downloads were replaced
 upstream on 2026-12-16 and the new ones fail on DirectML, so a new download of Parakeet on
@@ -354,6 +365,7 @@ at Q8_0, FLEURS English WER at Q8_0).
 | `cohere-transcribe-2.0-nano` | 528 MB | 1.59% / 4.05% | 14 languages at Parakeet v2's English accuracy | Apache-2.0 |
 | `cohere-transcribe-2.0` | 2.35 GB | 1.37% / 3.27% | Most accurate listed; wants a GPU | Apache-2.0 |
 | `whisper-large-v3-turbo` | 886 MB | 2.01% / 4.38% | The nearest thing to `distil-large-v3` the catalog has | MIT |
+| `granite-speech-5.0-470m-turboctc` | 506 MB (279 MB at Q4_K_M) | 1.33% / 4.61% | On Cadent's own set a pure-Rust engine scored it 1.91%, against 2.78% for Parakeet v2 ([R]). The catalog's two sets disagree on whether it beats v2. A model to measure, on this engine first (§7) | Apache-2.0 |
 | `moonshine-streaming-medium` | 296 MB | 2.16% / 7.87% | Streams, MIT, small | MIT |
 | `nemotron-speech-streaming-en-0.6b` | 730 MB | 2.31% / 6.43% | Streams, cache-aware | NVIDIA Open Model License |
 
@@ -477,8 +489,8 @@ On the M1 Max, as the median over Cadent's ten clips rather than one clip ([A]):
   One caution the other way: the engine's 8-thread rows came out 13 to 30% slower in the
   re-run, on a busier machine, and against the first run's engine times the 8-thread Q8_0
   ratio would be 1.6 to 2.1. No configuration at 11 s or longer, on any machine, had the engine
-  level or ahead at equal threads. q's 1.3 to 1.9 was the same result, not an effect of its
-  load.
+  level or ahead at equal threads. q's first 1.3 to 1.9 was the same result, not an effect of
+  its load; idle, it is 1.2 to 1.7.
 - **Which quantisation is faster depends on the chip.** On the x86 machines Q4_K_M is: by 1.1
   to 1.4 times on beast, 1.4 to 1.5 on minibeast and about 1.25 on q. On Apple silicon Q8_0 is,
   by 1.4 times, and the project's M4 and M4 Max figures agree. x86 is not unanimous either: the
@@ -591,10 +603,21 @@ Either way today's Cadent has two cheap gains on a machine like beast that do no
 this decision: capping ONNX Runtime's threads, and opting out of throttling if it turns out to
 be throttled. [B] has 2.71 s falling to 0.62 s and then to 0.17 s for an 11 s clip.
 
-**On an old CPU the gap is seconds, not tenths.** q, loaded, four threads, the same 11 s clip,
-best of four to six: ONNX Runtime v2 2.1 to 2.7 s; engine v2 Q8_0 3.8 to 5.1 s; Q4_K_M 4.1 s;
-the 110M Parakeet 1.1 s; `distil-small.en` 7.2 s. Only the 110M model stays near a one-second
-dictation there.
+**On an old CPU the gap is seconds, not tenths.** q, re-measured near idle on 2026-12-29, the
+same 11 s clip, one process per row, best of six, three rounds:
+
+| q (Zen 1, 4 cores, no VNNI) | 4 threads | 8 threads | private (anonymous) memory |
+|---|---|---|---|
+| ONNX Runtime, Parakeet v2 int8 | 1.8 to 2.0 s | 1.85 s | 1,110 to 1,150 MiB |
+| engine, Parakeet v2 Q8_0 | 3.05 s | 2.64 s | 393 MiB |
+| engine, Parakeet v2 Q4_K_M | 2.49 s | 2.28 s | 393 MiB |
+| engine, 110M Parakeet Q8_0 | **0.70 s** | **0.60 s** | 168 MiB |
+
+The engine's v2 takes 1.2 to 1.7 times as long as ONNX Runtime's here, the same direction as
+on the modern CPUs and a smaller ratio than beast's. Nothing but the 110M model is under a
+second. The first q figures in earlier versions of this note (3.8 to 5.1 s for Q8_0, 1.1 s for
+the 110M model, 7.2 s for `distil-small.en`) were taken with the box loaded and are 1.3 to 1.7
+times these; `distil-small.en` was not repeated.
 
 ### Measured: accuracy on Cadent's own set
 
@@ -853,11 +876,11 @@ replaces them. Times are for a dictation of 9 to 12 s; CPU is 4 to 8 threads on 
 
 | Row | Model and file | WER on Cadent's set | Modern x86 CPU | Vulkan | Metal (M1 Max) | Old 4-core CPU (q) | Private memory |
 |---|---|---|---|---|---|---|---|
-| **Default** | `parakeet-tdt-0.6b-v2`, **Q4_K_M**, 475 MB | 2.96 to 3.04% | 0.27 to 0.50 s | 0.06 to 0.08 s | 0.10 s | 4.1 s | 160 MiB on Metal; 380 to 460 on a CPU |
-| **Fastest; the default where the CPU is slow and no GPU works** | `parakeet-tdt_ctc-110m`, Q8_0, 135 MB | 4.35% | 0.10 to 0.16 s | 0.03 to 0.04 s | 0.05 s | 1.1 s | 130 to 190 MiB |
+| **Default** | `parakeet-tdt-0.6b-v2`, **Q4_K_M**, 475 MB | 2.96 to 3.04% | 0.27 to 0.50 s | 0.06 to 0.08 s | 0.10 s | 2.3 to 2.5 s | 160 MiB on Metal; 380 to 460 on a CPU |
+| **Fastest; the default where the CPU is slow and no GPU works** | `parakeet-tdt_ctc-110m`, Q8_0, 135 MB | 4.35% | 0.10 to 0.16 s | 0.03 to 0.04 s | 0.05 s | 0.6 to 0.7 s | 130 to 190 MiB |
 | Multilingual | `parakeet-tdt-0.6b-v3`, Q4_K_M, 485 MB | not measured (catalog: 1.98% against v2's 1.72%) | not measured | not measured | not measured | | |
-| For comparison, today's default | `distil-small.en` on CTranslate2, 336 MB | 6.26 to 6.52% | 0.9 to 1.3 s; 1.3 to 1.9 s on beast when Windows throttles it | 0.07 s on CUDA | 0.78 s on its CPU | 7.2 s | 310 to 760 MiB |
-| For comparison, today's recommended | Parakeet v2 int8 on ONNX Runtime, 661 MB | 2.78 to 2.96% | 0.17 to 0.25 s at 4 or 8 threads. As Cadent calls it on beast: 0.62 s, or 2.7 s when Windows throttles it | 0.45 to 0.50 s on DirectML; 0.9 s throttled | 0.22 s on its CPU | 2.1 to 2.7 s | 900 to 1,400 MiB, more after long clips |
+| For comparison, today's default | `distil-small.en` on CTranslate2, 336 MB | 6.26 to 6.52% | 0.9 to 1.3 s; 1.3 to 1.9 s on beast when Windows throttles it | 0.07 s on CUDA | 0.78 s on its CPU | 7.2 s, box loaded | 310 to 760 MiB |
+| For comparison, today's recommended | Parakeet v2 int8 on ONNX Runtime, 661 MB | 2.78 to 2.96% | 0.17 to 0.25 s at 4 or 8 threads. As Cadent calls it on beast: 0.62 s, or 2.7 s when Windows throttles it | 0.45 to 0.50 s on DirectML; 0.9 s throttled | 0.22 s on its CPU | 1.8 to 2.0 s | 900 to 1,400 MiB, more after long clips |
 
 - **Q4_K_M stays the default file, on every platform.** The M1 Max run reopened this, so here
   is the whole of it.
@@ -890,8 +913,8 @@ replaces them. Times are for a dictation of 9 to 12 s; CPU is 4 to 8 threads on 
   got faster once it was not throttled, not because the engine got slower. What decides the
   default is the engine's own time against the one-second bar, and that is where it was. On a
   modern x86 CPU v2 at Q4_K_M costs 0.3 to 0.5 s for an 11 s dictation, about twice ONNX
-  Runtime's time and well inside Cadent's one-second bar. On q it costs 4 s, and only the 110M model stays near a second. Where the line between
-  them falls (cores, and which generation) is the one thing `hardware.suggest_for_this_machine`
+  Runtime's time and well inside Cadent's one-second bar. On q it costs 2.3 to 2.5 s, and only
+  the 110M model, at 0.6 to 0.7 s, is under a second. Where the line between them falls (cores, and which generation) is the one thing `hardware.suggest_for_this_machine`
   would need that nobody has measured: there is no data point between a 2018 embedded 4-core
   and two 2023 to 2025 flagships (§9).
 - **The 110M model is a better "Fastest" row than anything Cadent has had.** It is more
@@ -903,6 +926,14 @@ replaces them. Times are for a dictation of 9 to 12 s; CPU is 4 to 8 threads on 
   110M Parakeet beats both on every axis measured, so for English dictation a Whisper row is
   weight with no return. The reasons to keep one would be ones these measurements cannot see:
   speech that is not clean and read aloud, or a language Parakeet does not cover.
+- **Granite Speech 470M is a model to measure, not yet a row.** A pure-Rust engine running it
+  scored 1.91% on Cadent's set, 22 errors against Parakeet v2's 32, with 0.21 s for an 11 s
+  clip at 8 threads on beast ([R]). Ten words on 73 clean utterances do not separate two
+  models, and the project's own figures point both ways: Granite ahead on LibriSpeech (1.33%
+  against 1.69%), behind on FLEURS (4.61% against 4.11%). This engine already publishes the
+  same model as a GGUF, at 506 MB or 279 MB, so the next step needs no new dependency: score it
+  through this engine on Cadent's set and on real dictation, and time it on a slow CPU beside
+  the 110M Parakeet (§9).
 - A streaming row (`parakeet-unified-en-0.6b`) can follow once its licence has been read and
   streaming has a design.
 
@@ -922,6 +953,104 @@ replaces them. Times are for a dictation of 9 to 12 s; CPU is 4 to 8 threads on 
 | DirectML | Nothing: Vulkan is 5 to 10 times faster on both GPUs measured, DirectML slows by half again when Windows throttles the process, and it does not run the current ONNX files |
 | CUDA | Nothing on the 4090. Unmeasured on older NVIDIA cards and under Linux |
 | Independence from one maintainer | Two mature runtimes are exchanged for one young one |
+
+### A second engine behind the same seam: `wavo`
+
+[R] asked whether a Rust Cadent would do better with an engine that has no C or C++ in it. It
+found one worth taking seriously, [`wavo`](https://crates.io/crates/wavo) 0.11.1 (MIT), which
+reads the same Parakeet v2 Q8_0 GGUF this engine publishes. This subsection is a review of that
+finding and what it does to the recommendation.
+
+**What [R] reports, on beast:** the same 32 errors on Cadent's 73 utterances (2.78%); 0.131 s
+against this engine's 0.443 s for an 11 s clip at 8 threads with throttling off, and against
+ONNX Runtime's 0.172 s; 0.033 s against 0.061 s on Vulkan; one Rust process shared with
+`llama-cpp-2`; 7.5 MiB added to a binary, with no C++ toolchain to build it.
+
+**What holds up,** checked against the crate's source and [R]'s scripts:
+
+- **It is pure Rust as [R] defines it.** `cargo tree` on the crate without default features
+  shows 60 to 71 crates per target and no `cc`, CMake, bindgen or `ring`; the only `-sys`-style
+  crates are `libc` and `renderdoc-sys`, which declare functions and compile nothing. There is
+  no BLAS. The matrix work is its own, `src/cpu/gemm.rs`: f32 tiles on AVX2 with FMA or NEON,
+  and integer tiles on AVX-VNNI, AVX512-VNNI or NEON dot-product for Q8_0 weights. Built here
+  on q, with no network and no C compiler involved, in 2 minutes 47 seconds; the binary links
+  libc, libm and libgcc and nothing else.
+- **The CPU rows are like for like in what they time.** Every engine goes through the same
+  harness: one warm-up clip, then raw 16 kHz samples in and text out, so feature extraction and
+  decoding are inside the timing on both sides; the same three clips and the same GGUF file.
+- **The 4- and 8-thread rows are real.** `wavo` has no thread setting, and [R] added one line
+  to a copy of it. That line sits in the one function every kernel takes its thread count
+  from, so it does what [R] says. Unpatched, `wavo` uses every logical CPU.
+- **The accuracy figure is the same measurement.** The same 73 utterances, normalisation and
+  edit count as every other row in §4, and the same 32 errors as this engine. The two differ
+  on 7 of the 73 transcripts on the CPU, because `wavo`'s integer kernels round; the totals
+  happen to match.
+
+**What is weak:**
+
+- **The CPU lead depends on instructions beast has.** The i9-13900KS has AVX-VNNI. `wavo`'s
+  own source says a Conformer's rows go through VNNI "nearly twice as fast" as through its f32
+  path. [R] does not mention this, and lists an older CPU as unmeasured. **Measured here, on q,
+  which has AVX2 and FMA and no VNNI** (`wavo` reported "AVX2+FMA"), the same 11 s clip, best
+  of six, three rounds, beside the q table in §4:
+
+  | q | 4 threads | 8 threads | private memory |
+  |---|---|---|---|
+  | `wavo`, Parakeet v2 Q8_0 | 2.19 s | 2.03 s | 755 MiB |
+  | engine, Parakeet v2 Q8_0 | 3.05 s | 2.64 s | 393 MiB |
+  | engine, Parakeet v2 Q4_K_M (the proposed default) | 2.49 s | 2.28 s | 393 MiB |
+  | ONNX Runtime, Parakeet v2 int8 | 1.8 to 2.0 s | 1.85 s | 1,110 to 1,150 MiB |
+
+  So without VNNI `wavo` is 1.3 to 1.4 times faster than this engine on the same file, 1.1
+  times faster than this engine's default file, and slower than ONNX Runtime. The 2.4 to 3.4
+  times is beast's, and the machines where CPU speed matters most are the ones least likely
+  to have VNNI.
+- **The baselines are from another session.** [R]'s rows for this engine and ONNX Runtime are
+  the beast re-run's, not runs beside `wavo`. beast restarted part-way through; [R] does not
+  say which processes fell on which side, and its drift check covers 8 threads only, one
+  process each. `wavo`'s own post-restart figures are 15 to 25% faster than its pooled medians,
+  so it moved more than the drift check shows for the others. The lead is too large for this
+  to overturn it on beast: with post-restart rows only it is 2.9 to 3.7 times.
+- **This engine looked worse in [R]'s session than in its own benches.** Its Vulkan load took
+  1.14 s against 0.60 s, and its GPU memory read 1.6 to 3.5 GiB against 734 MiB. [R] says
+  neither was looked into. Both flatter the comparison.
+- **Memory goes the other way on a CPU.** `wavo` copies the weights: 700 MiB private on beast
+  and 755 here, against 383 to 393 for this engine, whose weights stay in reclaimable page
+  cache. On Vulkan `wavo` is the lighter one (about 130 MiB resident private against about
+  195).
+- **The other engine's "35 MiB" is private memory, harness included.** `telmo` maps its model
+  file as this engine does (`src/region.rs` calls `mmap` and `MapViewOfFile` directly), so the
+  figure is right for what it counts and its working set is 498 MiB.
+
+**What `wavo` lacks today:** the 110M Parakeet (it stops with "num_mels is 80, only [128]
+supported", confirmed here) and any Q4_K_M file ("wavo reads F32, F16 and Q8_0"), which are
+this note's two ladder rows; streaming; an opt-out from Windows' throttling (about 2.5 times
+slower when throttled, [R]); DX12 on beast's card. It is 80 days old with 577 downloads, and
+one person wrote 138 of its 146 commits. It also reads model files that this engine's project
+publishes, so adopting it does not end the dependence on that project.
+
+**The decision.** Three options: this engine only; this engine as the default with `wavo`
+behind the same seam; `wavo` as the default.
+
+- **Pick: this engine as the default, with the seam shaped so `wavo` can sit behind it, and
+  `wavo` carried in the prototype as a second engine to measure, not shipped as a choice.**
+  Both load the same Q8_0 file, so the seam costs one trait and no second download.
+- **Why not `wavo` as the default.** By the first criterion, memory with a model loaded, it is
+  worse on a CPU by a factor of two. It cannot run either ladder row. Its speed lead is large
+  on one CPU and small on the other one measured. And its record is a fifth as long as this
+  engine's, which is itself the risk this note already names.
+- **Why not this engine only.** The structural gains are real and are the ones a Rust Cadent
+  wants: a cargo-only build, 7.5 MiB against a 41 MiB Vulkan library, run-time choice of CPU
+  code so one binary serves old machines, and no ggml to collide with llama.cpp. Keeping the
+  seam open costs little.
+- **What would flip it to `wavo`:** private memory at or below this engine's on a CPU (mapped
+  weights), together with a small model or a Q4 file to put on the slow-CPU rung; and the lead
+  holding on Metal, on AMD and on a mid-range CPU. **What would flip it to this engine only:**
+  those measurements showing no gain outside beast, or `wavo` going quiet.
+
+On one maintainer against one maintainer: both are. This engine has 203 days, 331,031
+downloads, sponsors and a 44,000-star app that depends on it; `wavo` has 80 days and 577
+downloads. That is a difference of degree, and it is the degree that matters for the default.
 
 ## 8. Measured here: the commands
 
@@ -1010,6 +1139,18 @@ vad_filter=True`, as `cadent/stt.py` calls it.
 file sizes under `Cadent.app/Contents` summed by top-level name, with `zlib` level 6 over each
 group.
 
+**The pure-Rust engine on q** (§7), 2026-12-29: `wavo` 0.11.1 from crates.io, with [R]'s one
+added line for the thread count, in a 30-line program that loads a GGUF on `Backend::Cpu`, runs
+the clip once and then six timed times, and reads `/proc/self/smaps_rollup`. Built with
+`cargo build --release --offline` inside `bwrap --unshare-net`, on rustc 1.100.0. The engine and
+ONNX Runtime ran one process per row through the same Python as above, six timed runs after one
+warm-up, at `n_threads` and `intra_op_num_threads` of 4 and 8. Three rounds, in rotation.
+
+```sh
+cargo tree --no-default-features --target x86_64-pc-windows-msvc -e normal,build --prefix none
+WAVO_BENCH_THREADS=4 bench/target/release/wavo-bench parakeet-tdt-0.6b-v2-Q8_0.gguf jfk.wav 6
+```
+
 **Features** (§5):
 
 ```python
@@ -1052,7 +1193,8 @@ other direction 0 and 2.
 
 ## 9. Recommendation, and what is still unmeasured
 
-**Recommendation.** Adopt `transcribe.cpp` as Cadent's **only** speech runtime: Vulkan on
+**Recommendation.** Adopt `transcribe.cpp` as Cadent's speech runtime, in place of the two it
+has: Vulkan on
 Windows and Linux, Metal on macOS, CPU beneath both, no CUDA build and no GPU support pack; the
 all-Parakeet ladder of §7 with v2 at Q4_K_M as the default on every platform; in a worker
 process that starts at launch, warms up once, unloads when idle and closes its model before it
@@ -1087,10 +1229,16 @@ threads, which on an old machine means the default has to be the smaller model (
 Vulkan under Linux. On a Mac the speed case is modest against today's Parakeet; the larger
 gains there are against today's default model, in memory and in the CPU left free.
 
+The pure-Rust survey did not change it either. `wavo` is faster on beast and structurally
+attractive for a Rust build, and it stays behind the seam as a second engine to measure: it
+holds twice the private memory on a CPU, runs neither row of the ladder, loses most of its CPU
+lead on a machine without VNNI, and has a fifth of this engine's record (§7).
+
 For the host language and the UI, see `native-host-language.md`. This recommendation does not
 wait on that one.
 
-**The questions this note first left open.** "B", "M" and "A" are the three bench notes.
+**The questions this note first left open.** "B", "M" and "A" are the three bench notes, "R"
+the pure-Rust survey.
 
 | # | Question | Status | Answer, or what is left |
 |---|---|---|---|
@@ -1105,6 +1253,8 @@ wait on that one.
 | 9 | Is the new ladder as accurate as today's rows on Cadent's set? | **Answered: yes** (B, A) | 2.78%, 2.96 to 3.04% and 4.35% against 2.78 to 2.96% and 6.26 to 6.52%, on CPU, Vulkan and Metal. Left: speech that is not clean and read; whether Q8_0's two or three fewer errors are real |
 | 10 | Does a frozen build find and load the library? | **Open** | Any build machine, one per OS; `scripts/smoke_frozen.py` extended to load one GGUF from the worker |
 | 11 | How long does a model take to load? | **Answered on Windows and macOS** (B, M, A) | Cold file, load plus a clip: 0.4 to 0.7 s for v2 on CPU and Vulkan, in both of beast's runs and throttled or not; 0.15 s on Metal; 0.2 s or less for 110M. DirectML: 4.7 s for one session, 6.6 to 7.0 s when throttled. Left: a slow disk; Linux |
+| 12 | Is there a better engine for a Rust Cadent? | **Partly answered** (R, and q here) | `wavo`, pure Rust, same file and accuracy: 2.4 to 3.4 times faster on beast's CPU, 1.1 to 1.4 on q's, and twice the private memory on both. Not the default (§7). Left: every machine but those two (below) |
+| 13 | Is Granite Speech 470M a better CPU model than Parakeet? | **Open** | 1.91% against 2.78% on 73 utterances, on another engine (R). Left: the same model through this engine, on real dictation and on a slow CPU |
 
 **Still unmeasured, by machine,** so the next dispatch can be written from this table:
 
@@ -1116,7 +1266,11 @@ wait on that one.
 | `agentx`, with Cadent installed | Cadent 0.7.0's own memory, idle CPU and cold launch; whether quitting it with cleanup loaded aborts | The macOS half of the baseline in `native-host-language.md`. Cadent was not installed there for the bench |
 | `agentx`, with a frozen build | The shader cost in a real app bundle: at first launch, after an update that ships a new binary and signature, and after a macOS update. The engine and cleanup generating at once. Battery and Low Power Mode | The bench measured Python in a throwaway `.app` and an in-place replacement with the same binary; Cadent's updates change the binary |
 | A Mac with 8 GB, or any Apple chip other than an M1 Max | v2 and the 110M model on Metal, with the system's wired memory read alongside | Metal holds about 0.8 GiB for v2 while in use. Sets the Recommended rule that replaces ADR 0003's 16 GB |
-| q | Phrase boosting (question 8). The ladder's accuracy on speech that is not LibriSpeech, Q8_0 beside Q4_K_M | q is enough for correctness. The accuracy gate passed on 73 clean read utterances |
+| q | Phrase boosting (question 8), this engine's `vocabulary` beside `wavo`'s `hotwords` on the same terms. The ladder's accuracy on speech that is not LibriSpeech, Q8_0 beside Q4_K_M. Granite 470M as a GGUF through this engine: accuracy on Cadent's set, and time beside the 110M Parakeet | q is enough for correctness, and is the slow CPU. The accuracy gate passed on 73 clean read utterances |
+| `agentx` | `wavo` on Metal and on the Neural Engine beside this engine: Cadent's ten clips, load and first run, footprint with the GPU's share, whether it exits cleanly with a model open, and one process with llama.cpp on Metal | Nothing about `wavo` has been measured on a Mac, and this engine's Metal figures there are the bar |
+| minibeast | `wavo` on its CPU and on Vulkan beside this engine, with throttling controlled | An AMD chip with AVX-512 VNNI and an integrated GPU: the second machine for the CPU lead, and the first AMD GPU |
+| beast | `wavo` again with `WAVO_KERNELS=portable`, and beside this engine in one session with nothing restarted | Isolates how much of its lead is VNNI, on the machine that showed it, and removes [R]'s cross-session baseline |
+| A mid-range or older CPU without VNNI, other than q | `wavo` beside this engine's Q4_K_M and 110M rows | q is one data point; the slow-CPU rung is where a CPU engine earns its place |
 | Any Windows box with Cadent installed, and a hybrid Intel CPU for preference | **Whether Windows throttles Cadent itself.** Read the running app's power-throttling state (`GetProcessInformation`, or Task Manager's efficiency-mode mark), then time a dictation as shipped and again with the process opted out, after it has sat idle in the tray | Decides which column of §4 describes today's Cadent on Windows, and whether one call at start-up is owed whatever happens here |
 | minibeast | Its CPU pair again with each process opted out of throttling, and forced in | Whether its unexplained 2.1 to 5.1 swing was the same effect, and what the effect is on a CPU with one kind of core |
 | Any Windows box | A frozen build with the worker (question 10); a forced device loss in the worker (question 7); whether llama.cpp's threads opt out of throttling as the engine's do | The last unknowns of the Python step |
