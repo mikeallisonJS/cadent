@@ -272,6 +272,21 @@ pub fn host(resident_loop: impl FnOnce() -> i32 + Send + 'static) -> i32 {
     resident_loop()
 }
 
+/// Tie a child's life to this process's and keep the OS from slowing it,
+/// where the platform can do that from outside the child. What comes back
+/// holds the tie; dropping it ends the child. A worker that Cadent wrote
+/// needs none of this, since it watches its own pipe; a program Cadent did
+/// not write has no pipe to watch.
+pub fn adopt_child(child: &std::process::Child) -> Option<Box<dyn std::any::Any + Send>> {
+    #[cfg(windows)]
+    return win32::adopt_child(child);
+    #[cfg(not(windows))]
+    {
+        let _ = child;
+        None
+    }
+}
+
 /// Physical cores, where the platform has a direct way to count them.
 pub fn physical_cores() -> Option<usize> {
     #[cfg(windows)]

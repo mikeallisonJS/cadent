@@ -1,0 +1,15 @@
+um so I think we should uh ship it on friday
+okay so like can you send me the the report by noon
+uh remind me to um call the dentist tomorrow morning
+so um the meeting moved to to three o'clock I think
+like I need to uh book a flight to Denver next week
+um so I was thinking that we could uh maybe move the the release to next week because like the parser bug is still open and and I want to test it properly
+okay so the plan is um we finish the draft today and then uh tomorrow we send it to legal and and after that like we wait for their comments
+so uh I talked to Sarah and she said that the the budget is fine but um we need to cut the travel line by like ten percent before friday
+um can you let the team know that the the standup is cancelled tomorrow and uh instead we will do a written update in in the channel by noon
+like I think the best option is to uh keep the old database for now and and migrate the users in batches so that um nothing breaks on monday
+um okay so here is what I want to say to the customer uh first of all thank them for for their patience and then like explain that the the outage on tuesday was caused by a a configuration change that we rolled back within the hour and um we have added a check so it it cannot happen again and uh finally offer them a credit for the month
+so um for the quarterly review I want to cover three things uh first the the numbers which are up about eight percent then like the hiring plan where we still have two open roles and and third the roadmap and um I think we should be honest that the the mobile work slipped by a month because uh the vendor was late
+uh note to self um the garage called and said the the car needs new brake pads and like a filter and it will be ready thursday afternoon and and I should bring the the second key and uh also ask them about the noise from the the left side when I turn because um it has been getting worse
+okay um draft a reply to Tom and say that uh I read the proposal and like I agree with most of it but the the timeline in section two is too tight and and we should add two weeks for testing and um also ask whether the the budget includes the licence fees because uh I could not find them in the table
+so like the recipe is um you start with two cups of flour and and a teaspoon of salt and then uh you add the the water slowly while mixing and like let it rest for an hour and um after that you fold it three times and and bake it at four fifty for about uh forty minutes until the the crust is dark

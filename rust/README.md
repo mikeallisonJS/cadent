@@ -393,7 +393,8 @@ Could not be tested:
 ### Second slice: what Cadent does without a window open
 
 The first slice did the dictation loop. This one adds what today's app does around it, short
-of the settings window, the wizard and the history view. Shared logic is in modules that
+of the settings window, the wizard and the history view, and it replaces the first slice's
+"Not reproduced yet" list above. Shared logic is in modules that
 `cargo test` runs on every OS; the Windows-only parts are under `src/platform/win32/`.
 
 | Behaviour | How | File |
@@ -465,6 +466,188 @@ of the settings window, the wizard and the history view. Shared logic is in modu
 
 Not run on Linux or macOS: the new tray items, the pill fallback, and the notices that now
 go to the log there. They compile on Linux in a container and were not compiled for macOS.
+
+Switches added in this slice:
+
+| Variable or argument | Effect |
+|---|---|
+| `--data-dir <path>` | The data directory, as `CADENT_DATA_DIR`; what the login entry uses |
+| `CADENT_LLAMA_SERVER` | Where `llama-server` is, when not in `llama-server\` beside the executable |
+| `CADENT_NO_TOASTS` | Notifications go to the log only |
+| `CADENT_TEST_TEXT` | Several texts separated by `\|` are given in turn |
+| `CADENT_TEST_NO_INPUT` | Send no input; answer as the injector would for this app name if typing failed |
+| `CADENT_TEST_TYPING_FAILS` | Typing reports a short send, so the paste rung runs |
+| `CADENT_TEST_PHYSICAL_CORES` | Stand in for the core count |
+| `cadent signal <pid> pause\|cleanup\|autostart\|cancel-download` | What the tray's menu asks for |
+
+#### Cleanup, and the cleanup chord
+
+Cleanup is today's, behind a seam of its own: the prompts, the diff guard, the deadline and
+the load-on-toggle rule are `cleanup.py` ported (`src/cleanup.rs`, held to 300 verdicts and 42
+`difflib` ratios written by today's app), and the model sits behind `Generator`. The chord
+is `TapChord` ported (`src/chord.rs`): it fires once, on the release of a clean tap of
+`cleanup_hotkey`, and the hook that feeds the dictation chord feeds it too.
+
+**The worker is llama.cpp's own `llama-server`, started as a child** (`src/cleanup_server.rs`).
+That is route 2 of `docs/research/native-host-language.md` §6. Why it and not route 1, a
+second executable of ours that links llama.cpp:
+
+- **Nothing to build, on any OS.** llama.cpp publishes the server for Windows, macOS and
+  Linux per backend. Route 1 means every platform builds llama.cpp with its GPU backend, and
+  the Rust bindings need `libclang` on top. On this machine that build failed three times on
+  Windows' path-length limit inside llama.cpp's nested shader build, so route 1 was not
+  measured.
+- **One package stays one package.** Route 1 needs a second Cargo package, because one
+  package cannot link two copies of ggml.
+- **The model's own chat template is applied as written**, by the server's Jinja engine, as
+  today's `llama-cpp-python` applies it. Route 1 goes through llama.cpp's built-in list of
+  known templates.
+- **The shared code is plain `std`**: a child process and a socket. The macOS and Linux
+  ports can use it without a line of platform code, once their `llama-server` is beside the
+  executable.
+
+What route 2 costs: a second vendor's binary to pin and ship (31 MiB zipped, 62 MiB for the
+server and its libraries, of which 21 MiB is fourteen CPU variants a machine never loads); a
+port on the loopback interface; and no say over the engine beyond its command line.
+
+How the rules this slice was given are met:
+
+- **The model lives only while cleanup is wanted.** Cleanup on and not paused starts the
+  server; cleanup off, a pause or a quit ends it. A toggle-off that lands mid-load still ends
+  with nothing resident. A change of mind is one more call; the starting and ending run one
+  at a time on a thread of their own.
+- **It gives its memory back by exiting**, as the speech worker does.
+- **It closes its model on every exit path** in the only way open to a program that is not
+  ours: it is stopped outright, which runs none of the engine's teardown. The research note
+  names that as the other safe path, and it is the one that is safe on a Mac.
+- **It is opted out of Windows throttling** from outside, by its parent, and reads back as
+  opted out.
+- **It cannot outlive Cadent.** On Windows it is in a job that the system ends when the
+  resident process ends, however it ends. `platform::adopt_child` is the seam; off Windows it
+  does nothing yet, so there a killed resident process leaves the server running.
+- **Nobody else can use it.** It listens on 127.0.0.1 only, on a port the system picks, and
+  answers only requests carrying a key made for that run.
+- **A GPU that is not there is not assumed.** The server is asked for its devices before the
+  GPU rung is tried, because told to use a GPU it does not have it runs on the processor and
+  says nothing. A rung proves itself by generating a token.
+
+Where it differs from today's app:
+
+- **A cleanup that misses its deadline is abandoned**, by hanging up, and the next dictation
+  can be cleaned. Today's keeps generating and returns raw text until it finishes.
+- **A worker that dies is noticed** at the next dictation: the tray says cleanup is
+  unavailable, and toggling it loads again. Today's cleanup shares the app's process.
+- **`llama-server` is not downloaded.** It is expected in a `llama-server` folder beside the
+  executable, or where `CADENT_LLAMA_SERVER` says, as part of what an installer lays down.
+  The cleanup model is downloaded on first use, as today.
+- **The toast on a toggle comes only from the chord**, as today; the tray's tick is its own
+  feedback.
+
+#### Measured in the second slice
+
+On beast, idle, nobody at it. Cleanup model: Qwen3 4B Instruct 2507 at Q4_K_M, today's default.
+`llama-server` is build b13842, Vulkan. Today's figures are today's `Cleaner` on
+`llama-cpp-python` 0.3.38 in a bare Python process (`bench/win/today_cleanup.py`), not the
+whole app.
+
+**Idle, both workers unloaded** (`bar1.ps1`, 135 s): 1.5 MiB private working set and 2.2 MiB
+committed before any dictation; 2.1 and 3.2 MiB after one from the real microphone; 0.000% of
+one core. SQLite is linked in and is only in memory while a dictation is being recorded.
+
+**Hotkey release to text, cleanup off** (`bar2.ps1`, median of 7): 0.100, 0.120 and 0.163 s
+on Vulkan for the 3.5, 11 and 19.1 s clips; 0.130, 0.326 and 0.557 s on the CPU. History,
+snippets and vocabulary add about 3 ms to the first slice's figures.
+
+**Cleanup** (`clean.ps1`): 15 dictated transcripts with fillers and repeats, five each of
+about 11, 30 and 60 words, a different one each time, two seconds apart.
+
+| Seconds, median of 5 | about 11 words | about 30 | about 60 |
+|---|---|---|---|
+| Today, GPU, cleanup alone | 0.147 | 0.290 | 0.466 |
+| **Prototype, GPU, cleanup alone** | **0.115** | **0.235** | **0.343** |
+| **Prototype, GPU, release to cleaned text** | **0.183** | **0.302** | **0.407** |
+| Today, CPU, cleanup alone | 1.068 | 2.922 | 5.296 |
+| **Prototype, CPU, cleanup alone** | **0.653** | **1.619** | **3.505** |
+| **Prototype, CPU, release to cleaned text** | **0.794** | **1.751** | **3.671** |
+
+- Run back to back with no gap, today's GPU figures are 0.068, 0.143 and 0.318 s. The
+  prototype was not run that way.
+- 14 of 15 cleaned texts are word for word today's on the GPU, and 11 of 15 on the CPU. The
+  rest differ by a word or a sentence break. The two llama.cpp builds are months apart.
+- The first cleanup after a load takes 0.41 s on the GPU where a warm one takes 0.12 s.
+- Today's CPU run uses a thread per physical core, 24 here, and so does the prototype.
+
+| | Today | Prototype |
+|---|---|---|
+| Load, GPU | 1.9 to 2.9 s | 2.3 to 2.6 s; 10.3 s the first time this server ran |
+| Load, CPU | 1.8 s | 2.4 to 2.6 s |
+| Cleanup model loaded on the GPU, private / committed | 169 / 4,627 MiB | 190 / 3,327 MiB |
+| The same after 16 cleanups | 258 / 4,753 MiB | 568 / 4,343 MiB |
+| Cleanup model loaded on the CPU, private / committed | 743 / 2,552 MiB | 2,369 / 2,510 MiB |
+| After cleanup is switched off | 174 / 1,003 MiB still held | 0: the process is gone |
+
+- **Both workers loaded on the GPU at once:** the whole tree holds 279 MiB private and
+  3,909 MiB committed, and 658 and 4,926 MiB after 16 dictations. Speech took 31 to 125 ms
+  beside cleanup. The resident process stays at 2.4 MiB.
+- On the CPU the server's private memory is three times today's, which is what it would be
+  if today's maps the model file and the server holds a copy of its own. Not looked into.
+- GPU memory was not measured.
+
+#### What was exercised, and how
+
+A Windows Security prompt that something else raised at 09:28 held the foreground for the
+whole of this slice. It was left alone. So nothing that needs the keyboard focus was run on
+the live desktop this time: no typing or pasting into a window, and no chord through the
+hook. What was run sent no input.
+
+Through events, with no input sent (`bench/win/behave2.ps1`, `behave3.ps1`, `pill.ps1`,
+`resume.ps1`, `clean.ps1`):
+
+- Vocabulary and snippets on a live run, re-read between dictations, and the rows they leave
+  in `history.db`.
+- A rule learned after typing fails, used by the next dictation, and written to
+  `config.json` with every other key and a comment kept. The inserter was a stand-in that
+  sends nothing and answers as the injector would.
+- Pause and cleanup written to `config.json` a key at a time.
+- A second copy leaving at once.
+- Run at login switched on and off: the value written, read back, and removed, with nothing
+  left behind and the installed app's value never opened.
+- The pill in recording, transcribing, failure and paused states, its captures, its place
+  from `config.json`, and `show_overlay` off hiding activity but not a failure.
+- The slow-CPU row, with the core count overridden.
+- A speech model downloaded, the first attempt ended part way, the second carrying on from
+  335 MB, and the SHA-256 matching. The same on the 2.5 GB cleanup model.
+- Cleanup on the GPU and the CPU; no server; a model nobody knows; the worker killed; a
+  toggle-off mid-load; the resident process killed; the pause rule.
+
+In tests only: the tap chord, typing in UTF-16 chunks, the tray's menu, the ink for a
+contrast theme, the pill's layout and its place on a second display. The tray's "Cancel
+download" was not exercised; quitting stops a download through the same call, and was.
+
+Not reproduced yet: the settings window, the wizard and the history view; the pill's shadow
+and fades; the GPU support pack, which this engine has no use for.
+
+Could not be tested: a key pressed by hand; speech from the microphone; a mouse click on the
+tray; anything typed or pasted in this slice; a notification on screen (they were written to
+the log); a second display, which beast does not have; a taskbar switched to light while
+Cadent runs; a contrast theme.
+
+#### Try it by hand
+
+A built copy is on beast at `C:\Users\djmik\cadent-bench-scratch\rs-win\try`, with
+`llama-server` beside it and a data directory of its own. Its `config.json` binds
+Ctrl+Alt+F9 to dictate (tap or hold) and Ctrl+Alt+F10 to toggle cleanup, which are not
+Cadent's defaults, so an installed Cadent on Ctrl+Win does not answer them. Its speech and
+cleanup models are the ones already in the scratch directory, so it downloads nothing.
+
+```powershell
+& 'C:\Users\djmik\cadent-bench-scratch\rs-win\try\cadent.exe' --data-dir 'C:\Users\djmik\cadent-bench-scratch\rs-win\try\data'
+```
+
+It shows a tray icon of its own: click it to pause, right-click for the menu and Quit. Its
+log is `try\data\cadent-rs.log`. It writes nothing outside `try\data` unless "Start with
+Windows" is ticked, which adds the `Cadent (Rust prototype)` value under the user's `Run`
+key; untick it to take the value out.
 
 ## macOS
 

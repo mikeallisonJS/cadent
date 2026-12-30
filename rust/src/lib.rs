@@ -8,6 +8,7 @@ pub mod audio;
 pub mod bench;
 pub mod chord;
 pub mod cleanup;
+pub mod cleanup_server;
 pub mod config;
 pub mod fetch;
 pub mod history;

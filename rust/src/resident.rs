@@ -6,8 +6,8 @@
 //! comes back as a report; a model download and a model load do the same.
 
 use crate::audio::{Level, Recorder};
-use crate::chord::{Action, ChordStateMachine, Mode};
-use crate::cleanup::Cleaner;
+use crate::chord::{Action, ChordStateMachine, Mode, TapChord};
+use crate::cleanup_server::{CleanupSession, Landing, Listener, LoadRequest};
 use crate::config::{self, Config};
 use crate::fetch::{Canceller, Download, Failure, Progress};
 use crate::history::History;
@@ -28,11 +28,14 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const SPEECH_MODEL: &str = "speech model";
+const CLEANUP_MODEL: &str = "cleanup model";
 
 enum Event {
     Chord(Action, Instant),
     Tray(Command),
     Speech(Result<(), String>),
+    CleanupTap,
+    Cleanup(Result<(Landing, Duration), String>),
     Cleaning,
     Report(Box<Report>, Instant),
     Download(&'static str, Progress),
@@ -183,9 +186,11 @@ impl Inserter for OnlyInto {
     }
 }
 
-/// `CADENT_TEST_TEXT`: whatever was said, this is the transcript.
+/// `CADENT_TEST_TEXT`: whatever was said, this is the transcript. Several
+/// texts separated by `|` are given in turn, one for each dictation.
 struct Says {
-    text: String,
+    texts: Vec<String>,
+    next: std::sync::atomic::AtomicUsize,
     inner: Arc<dyn SpeechEngine>,
 }
 
@@ -195,7 +200,12 @@ impl SpeechEngine for Says {
     }
 
     fn transcribe(&self, pcm: &[f32], vocabulary: &[String]) -> Result<String, String> {
-        self.inner.transcribe(pcm, vocabulary).map(|_| self.text.clone())
+        let heard = self.inner.transcribe(pcm, vocabulary)?;
+        if pcm.iter().all(|sample| *sample == 0.0) {
+            return Ok(heard);
+        }
+        let turn = self.next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Ok(self.texts[turn % self.texts.len()].clone())
     }
 
     fn landed(&self) -> Option<Landed> {
@@ -296,6 +306,19 @@ impl Keyboard for TypingFails {
     }
 }
 
+/// The cleanup session's news, carried to the loop.
+struct Tells(Sender<Event>);
+
+impl Listener for Tells {
+    fn ready(&self, landing: Landing, load: Duration) {
+        let _ = self.0.send(Event::Cleanup(Ok((landing, load))));
+    }
+
+    fn failed(&self, detail: &str) {
+        let _ = self.0.send(Event::Cleanup(Err(detail.to_string())));
+    }
+}
+
 /// A download under way: which file, and how to stop it.
 struct Fetching {
     what: &'static str,
@@ -320,7 +343,9 @@ struct App {
     engine: Arc<dyn SpeechEngine>,
     pipeline: Arc<Pipeline>,
     overrides: Arc<Mutex<Vec<config::AppOverride>>>,
-    cleaner: Option<Arc<dyn Cleaner>>,
+    cleanup: Arc<CleanupSession>,
+    /// Cleanup is wanted and its model has to wait for another download.
+    cleanup_waits: bool,
     autostart: Option<Box<dyn Autostart>>,
     recording_until: Option<Instant>,
     speech_ready: bool,
@@ -479,13 +504,19 @@ impl App {
                 if what == SPEECH_MODEL {
                     self.ensure_speech();
                 }
+                if what == CLEANUP_MODEL || std::mem::take(&mut self.cleanup_waits) {
+                    self.reconcile_cleanup();
+                }
             }
             Err(Failure::Cancelled) => crate::info!("download: {what} stopped; what arrived is kept"),
             Err(failure) => {
                 crate::warn!("download: {what}: {failure}");
-                if what == SPEECH_MODEL {
-                    self.ledger.set_fault(Fault::ModelFailed, true);
-                }
+                let fault = if what == SPEECH_MODEL {
+                    Fault::ModelFailed
+                } else {
+                    Fault::CleanupFailed
+                };
+                self.ledger.set_fault(fault, true);
                 self.toast(
                     &format!("Cadent — {what} download failed"),
                     &format!(
@@ -705,21 +736,59 @@ impl App {
             }
             self.show_pill(State::Hidden, "");
         }
+        self.reconcile_cleanup();
         self.refresh();
     }
 
-    fn toggle_cleanup(&mut self) {
+    /// The model lives only while cleanup is wanted: on, and not paused. This
+    /// is the one place that decides, and it fetches the model first when it
+    /// is one Cadent knows and the file is not there.
+    fn reconcile_cleanup(&mut self) {
+        if !(self.cfg.cleanup_mode && !self.cfg.paused) {
+            self.cleanup.set_wanted(false);
+            return;
+        }
+        let model = PathBuf::from(&self.cfg.llm_model_path);
+        if model.is_file() {
+            self.cleanup.set_wanted(true);
+            return;
+        }
+        let name = model
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
+        match models::known(&model) {
+            None => {
+                let detail = format!(
+                    "'{name}' isn't a model Cadent can download, and there's no file at {}. Name a cleanup model in config.json, or put your own file there.",
+                    model.display()
+                );
+                let _ = self.events.send(Event::Cleanup(Err(detail)));
+            }
+            Some(_) if self.fetching.is_some() => self.cleanup_waits = true,
+            Some(known) => {
+                self.toast(
+                    "Cadent — one-time model download",
+                    &format!(
+                        "Downloading cleanup model '{name}' ({}) from Hugging Face. This is the only network activity Cadent performs. Dictation stays raw until it finishes.",
+                        megabytes(known.size)
+                    ),
+                    Tone::Information,
+                );
+                self.fetch(CLEANUP_MODEL, known, model);
+            }
+        }
+    }
+
+    fn toggle_cleanup(&mut self, announce: bool) {
         self.cfg.cleanup_mode = !self.cfg.cleanup_mode;
         self.store.set(&[("cleanup_mode", json!(self.cfg.cleanup_mode))]);
-        if self.cfg.cleanup_mode && self.cleaner.is_none() {
-            self.ledger.set_fault(Fault::CleanupFailed, true);
-            self.toast(
-                "Cadent — cleanup unavailable",
-                "This build has no cleanup worker. Dictation continues raw.",
-                Tone::Warning,
-            );
-        } else {
+        if !self.cfg.cleanup_mode {
             self.ledger.set_fault(Fault::CleanupFailed, false);
+        }
+        self.reconcile_cleanup();
+        if announce {
             self.toast(
                 "Cadent",
                 if self.cfg.cleanup_mode {
@@ -752,7 +821,29 @@ impl App {
         match event {
             Event::Quit | Event::Tray(Command::Quit) => return false,
             Event::Tray(Command::TogglePause) => self.toggle_pause(),
-            Event::Tray(Command::ToggleCleanup) => self.toggle_cleanup(),
+            Event::Tray(Command::ToggleCleanup) => self.toggle_cleanup(false),
+            Event::CleanupTap => self.toggle_cleanup(true),
+            Event::Cleanup(Ok((landing, load))) => {
+                crate::info!(
+                    "cleanup: ready on {} in {} ms",
+                    landing.as_str(),
+                    load.as_millis()
+                );
+                self.ledger.set_fault(Fault::CleanupFailed, false);
+                self.toast("Cadent", "Cleanup ready — it's running now.", Tone::Information);
+                self.refresh();
+            }
+            Event::Cleanup(Err(detail)) => {
+                crate::warn!("cleanup: {detail}");
+                self.ledger.set_fault(Fault::CleanupFailed, true);
+                let short: String = detail.chars().take(160).collect();
+                self.toast(
+                    "Cadent — cleanup unavailable",
+                    &format!("Cleanup model failed to load: {short} Dictation continues raw; toggle cleanup to retry."),
+                    Tone::Warning,
+                );
+                self.refresh();
+            }
             Event::Tray(Command::ToggleAutostart) => self.toggle_autostart(),
             Event::Tray(Command::CancelDownload) => {
                 if let Some(fetching) = &self.fetching {
@@ -888,8 +979,12 @@ fn run_loop() -> i32 {
         .map(Duration::from_secs)
         .unwrap_or(IDLE);
     let mut engine: Arc<dyn SpeechEngine> = Arc::new(WorkerEngine::new(spec, idle));
-    if let Ok(text) = std::env::var("CADENT_TEST_TEXT") {
-        engine = Arc::new(Says { text, inner: engine });
+    if let Ok(texts) = std::env::var("CADENT_TEST_TEXT") {
+        engine = Arc::new(Says {
+            texts: texts.split('|').map(str::to_string).collect(),
+            next: std::sync::atomic::AtomicUsize::new(0),
+            inner: engine,
+        });
     }
 
     let combo = platform::runnable_combo(&cfg.hotkey, &caps);
@@ -910,6 +1005,12 @@ fn run_loop() -> i32 {
             return 1;
         }
     };
+    let cleanup_combo = platform::runnable_combo(&cfg.cleanup_hotkey, &caps);
+    let cleanup_tap = Mutex::new(
+        TapChord::new(&cleanup_combo)
+            .map_err(|e| crate::warn!("cleanup hotkey: {e}"))
+            .ok(),
+    );
     let epoch = Instant::now();
     let chord_events = Mutex::new(events.clone());
     let chord_keyboard = platform.keyboard.clone();
@@ -927,6 +1028,14 @@ fn run_loop() -> i32 {
                     chord_keyboard.send_mask_key();
                 }
                 let _ = events.send(Event::Chord(action, now));
+            }
+            let tapped = cleanup_tap
+                .lock()
+                .unwrap()
+                .as_mut()
+                .is_some_and(|tap| tap.on_event(key, down, injected));
+            if tapped {
+                let _ = events.send(Event::CleanupTap);
             }
         }),
     );
@@ -985,7 +1094,16 @@ fn run_loop() -> i32 {
             crate::warn!("history: {e}");
         }
     }
-    let cleaner: Option<Arc<dyn Cleaner>> = None;
+    let cleanup = Arc::new(CleanupSession::new(
+        LoadRequest {
+            model: PathBuf::from(&cfg.llm_model_path),
+            runtime: cfg.llm_runtime.clone(),
+            max_tokens: cfg.llm_max_tokens as u32,
+            threads: speech::physical_cores() as u32,
+        },
+        Arc::new(Tells(events.clone())),
+        data_dir.join("cadent-cleanup.log"),
+    ));
     let pipeline = Arc::new(Pipeline {
         engine: engine.clone(),
         inserter,
@@ -994,7 +1112,7 @@ fn run_loop() -> i32 {
         vocab_path: Some(data_dir.join("vocabulary.json")),
         vocab_threshold: cfg.vocab_fuzzy_threshold,
         vocab_threshold_short: cfg.vocab_fuzzy_threshold_short,
-        cleaner: cleaner.clone(),
+        cleaner: Some(cleanup.clone()),
     });
 
     if let Some(pill) = &platform.pill {
@@ -1025,7 +1143,8 @@ fn run_loop() -> i32 {
         engine: engine.clone(),
         pipeline,
         overrides,
-        cleaner,
+        cleanup: cleanup.clone(),
+        cleanup_waits: false,
         autostart: platform::autostart(),
         recording_until: None,
         speech_ready: false,
@@ -1043,6 +1162,7 @@ fn run_loop() -> i32 {
     );
     app.refresh();
     app.ensure_speech();
+    app.reconcile_cleanup();
     app.refresh();
 
     loop {
@@ -1074,6 +1194,7 @@ fn run_loop() -> i32 {
     if let Some(pill) = &app.pill {
         pill.show_frame(&pill::Frame::hidden());
     }
+    cleanup.release();
     engine.release();
     0
 }

@@ -104,6 +104,60 @@ pub fn physical_cores() -> Option<usize> {
     (cores > 0).then_some(cores)
 }
 
+fn full_speed_for(process: HANDLE) -> bool {
+    let state = PROCESS_POWER_THROTTLING_STATE {
+        Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+        ControlMask: PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
+        StateMask: 0,
+    };
+    unsafe {
+        SetProcessInformation(
+            process,
+            ProcessPowerThrottling,
+            &state as *const _ as *const _,
+            std::mem::size_of::<PROCESS_POWER_THROTTLING_STATE>() as u32,
+        ) != 0
+    }
+}
+
+/// Put a child in a job that Windows ends when its last handle closes, which
+/// it does when this process ends however it ends, and opt the child out of
+/// EcoQoS from outside.
+pub fn adopt_child(child: &std::process::Child) -> Option<Box<dyn std::any::Any + Send>> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
+        SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    };
+    let process = child.as_raw_handle() as HANDLE;
+    if !full_speed_for(process) {
+        crate::warn!(
+            "platform: Windows refused the throttling opt-out for a child: {}",
+            std::io::Error::last_os_error()
+        );
+    }
+    let job = Owned::new(unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) })?;
+    let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { std::mem::zeroed() };
+    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    let tied = unsafe {
+        SetInformationJobObject(
+            job.0,
+            JobObjectExtendedLimitInformation,
+            &limits as *const _ as *const _,
+            std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+        ) != 0
+            && AssignProcessToJobObject(job.0, process) != 0
+    };
+    if !tied {
+        crate::warn!(
+            "platform: a child could not be tied to this process: {}",
+            std::io::Error::last_os_error()
+        );
+        return None;
+    }
+    Some(Box::new(job))
+}
+
 pub fn terminate_process(pid: u32) {
     if let Some(process) = Owned::new(unsafe { OpenProcess(PROCESS_TERMINATE, 0, pid) }) {
         unsafe { TerminateProcess(process.0, 1) };

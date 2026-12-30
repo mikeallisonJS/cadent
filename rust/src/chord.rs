@@ -197,6 +197,66 @@ impl ChordStateMachine {
     }
 }
 
+/// The cleanup toggle: a chord that fires once, on the release of a clean
+/// tap. Clean means every group went down with nothing else pressed and no
+/// other key arrived while it was held, so Ctrl+Shift+Alt+K stays some app's
+/// shortcut and never flips the toggle. It re-arms only after every chord
+/// key is up.
+pub struct TapChord {
+    groups: Vec<Group>,
+    chord_keys: HashSet<u32>,
+    down: HashSet<u32>,
+    primed: bool,
+    armed: bool,
+}
+
+impl TapChord {
+    pub fn new(combo: &str) -> Result<Self, String> {
+        let groups = parse_combo(combo)?;
+        let chord_keys = groups.iter().flatten().copied().collect();
+        Ok(TapChord {
+            groups,
+            chord_keys,
+            down: HashSet::new(),
+            primed: false,
+            armed: true,
+        })
+    }
+
+    fn satisfied(&self) -> bool {
+        self.groups
+            .iter()
+            .all(|g| g.iter().any(|k| self.down.contains(k)))
+    }
+
+    /// Feed one keyboard event; `true` means the tap fired.
+    pub fn on_event(&mut self, key: u32, is_down: bool, injected: bool) -> bool {
+        if injected {
+            return false;
+        }
+        if is_down {
+            if self.down.insert(key) {
+                if !self.chord_keys.contains(&key) || !self.down.is_subset(&self.chord_keys) {
+                    self.primed = false;
+                } else if self.armed && self.satisfied() {
+                    self.primed = true;
+                    self.armed = false;
+                }
+            }
+            return false;
+        }
+        self.down.remove(&key);
+        let fired = self.primed && self.chord_keys.contains(&key) && !self.satisfied();
+        if fired {
+            self.primed = false;
+        }
+        if !self.chord_keys.iter().any(|k| self.down.contains(k)) {
+            self.armed = true;
+        }
+        fired
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::Action::*;
@@ -341,5 +401,68 @@ mod tests {
         assert!(sm.on_event(CTRL, true, true, 0.0).is_empty());
         assert!(sm.on_event(WIN, true, true, 0.0).is_empty());
         assert_eq!(sm.on_event(CTRL, true, false, 0.0), vec![]);
+    }
+
+    mod tap {
+        use super::super::TapChord;
+        use crate::keys::{XK_ALT_L, XK_CONTROL_L, XK_SHIFT_L};
+
+        const KEYS: [u32; 3] = [XK_CONTROL_L, XK_SHIFT_L, XK_ALT_L];
+        const KEY_A: u32 = 0x61;
+
+        fn chord() -> TapChord {
+            TapChord::new("<ctrl>+<shift>+<alt>").unwrap()
+        }
+
+        fn all(tap: &mut TapChord, down: bool) -> bool {
+            KEYS.map(|key| tap.on_event(key, down, false)).contains(&true)
+        }
+
+        #[test]
+        fn a_clean_tap_fires_on_release_once_and_rearms_after_a_full_release() {
+            let mut tap = chord();
+            assert!(!all(&mut tap, true));
+            assert!(tap.on_event(XK_CONTROL_L, false, false));
+            assert!(!tap.on_event(XK_SHIFT_L, false, false));
+            assert!(!tap.on_event(XK_ALT_L, false, false));
+            assert!(!all(&mut tap, true));
+            assert!(all(&mut tap, false));
+        }
+
+        #[test]
+        fn another_key_while_held_makes_it_some_apps_shortcut() {
+            let mut tap = chord();
+            all(&mut tap, true);
+            assert!(!tap.on_event(KEY_A, true, false));
+            assert!(!tap.on_event(KEY_A, false, false));
+            assert!(!all(&mut tap, false));
+
+            let mut early = chord();
+            early.on_event(KEY_A, true, false);
+            all(&mut early, true);
+            early.on_event(KEY_A, false, false);
+            assert!(!all(&mut early, false));
+        }
+
+        #[test]
+        fn it_does_not_fire_again_without_a_full_release_or_on_a_partial_chord() {
+            let mut tap = chord();
+            all(&mut tap, true);
+            assert!(tap.on_event(XK_ALT_L, false, false));
+            assert!(!tap.on_event(XK_ALT_L, true, false));
+            assert!(!tap.on_event(XK_ALT_L, false, false));
+
+            let mut partial = chord();
+            partial.on_event(XK_CONTROL_L, true, false);
+            assert!(!partial.on_event(XK_CONTROL_L, false, false));
+        }
+
+        #[test]
+        fn injected_events_never_reach_it() {
+            let mut tap = chord();
+            all(&mut tap, true);
+            assert!(!tap.on_event(XK_CONTROL_L, false, true));
+            assert!(tap.on_event(XK_CONTROL_L, false, false));
+        }
     }
 }
