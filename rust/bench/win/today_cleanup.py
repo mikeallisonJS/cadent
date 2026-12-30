@@ -2,25 +2,69 @@
 
 usage: today_cleanup.py MODEL auto|cpu TEXTS [GAP_SECONDS]
 """
-import sys, time, statistics as st, json, gc
+
+import gc
+import json
+import statistics
+import sys
+import time
+
 import psutil
+
 from cadent.cleanup import Cleaner
-model, runtime = sys.argv[1], sys.argv[2]
-texts = [l.strip() for l in open(sys.argv[3], encoding="utf-8") if l.strip()]
-def mem():
-    i = psutil.Process().memory_full_info(); return {"private": round(i.private / 2**20), "uss": round(i.uss / 2**20), "rss": round(i.rss / 2**20)}
-out = {"runtime": runtime, "before": mem()}
-c = Cleaner(model, runtime=runtime)
-t = time.perf_counter(); c.load(); out["load_s"] = round(time.perf_counter() - t, 2); out["landed"] = c.landed_on; out["loaded"] = mem()
-first = time.perf_counter(); c.clean(texts[0]); out["first_s"] = round(time.perf_counter() - first, 3)
-rows = []
-gap = float(sys.argv[4]) if len(sys.argv) > 4 else 0.0
-for text in texts[1:] + texts[:1]:
-    time.sleep(gap); t = time.perf_counter(); cleaned = c.clean(text); rows.append((len(text.split()), time.perf_counter() - t, cleaned != text, cleaned))
-out["after"] = mem()
-by = {}
-for words, s, changed, cleaned in rows: by.setdefault("short" if words < 15 else "medium" if words < 40 else "long", []).append(s)
-out["median_s"] = {k: round(st.median(v), 3) for k, v in by.items()}
-out["cleaned"] = sum(1 for r in rows if r[2]); out["texts"] = [r[3] for r in rows]
-c.unload(); gc.collect(); time.sleep(1); out["unloaded"] = mem()
-print(json.dumps(out))
+
+
+def memory() -> dict[str, int]:
+    info = psutil.Process().memory_full_info()
+    mib = 2**20
+    return {"private": round(info.private / mib), "uss": round(info.uss / mib),
+            "rss": round(info.rss / mib)}
+
+
+def length_class(words: int) -> str:
+    if words < 15:
+        return "short"
+    return "medium" if words < 40 else "long"
+
+
+def main() -> None:
+    model, runtime, texts_path = sys.argv[1], sys.argv[2], sys.argv[3]
+    gap = float(sys.argv[4]) if len(sys.argv) > 4 else 0.0
+    with open(texts_path, encoding="utf-8") as handle:
+        texts = [line.strip() for line in handle if line.strip()]
+
+    out: dict[str, object] = {"runtime": runtime, "before": memory()}
+    cleaner = Cleaner(model, runtime=runtime)
+    started = time.perf_counter()
+    cleaner.load()
+    out["load_s"] = round(time.perf_counter() - started, 2)
+    out["landed"] = cleaner.landed_on
+    out["loaded"] = memory()
+
+    started = time.perf_counter()
+    cleaner.clean(texts[0])
+    out["first_s"] = round(time.perf_counter() - started, 3)
+
+    seconds: dict[str, list[float]] = {}
+    cleaned_texts = []
+    for text in texts[1:] + texts[:1]:
+        time.sleep(gap)
+        started = time.perf_counter()
+        cleaned = cleaner.clean(text)
+        seconds.setdefault(length_class(len(text.split())), []).append(
+            time.perf_counter() - started)
+        cleaned_texts.append(cleaned)
+    out["after"] = memory()
+    out["median_s"] = {name: round(statistics.median(taken), 3)
+                       for name, taken in seconds.items()}
+    out["texts"] = cleaned_texts
+
+    cleaner.unload()
+    gc.collect()
+    time.sleep(1)
+    out["unloaded"] = memory()
+    print(json.dumps(out))
+
+
+if __name__ == "__main__":
+    main()
