@@ -18,9 +18,15 @@ const SHADER_TIMEOUT: Duration = Duration::from_secs(180);
 const RUN_TIMEOUT: Duration = Duration::from_secs(120);
 const EXIT_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// ggml picks shaders by tensor size, so one length builds only what that
-/// length needs. The first GPU load of a run pays for all of these.
-const SHADER_BUILDING_SECONDS: [u32; 4] = [1, 4, 12, 30];
+/// ggml picks Vulkan shaders by tensor size, so one length builds only what
+/// that length needs. The first GPU load of a run pays for all of these.
+/// Metal builds its whole library when the backend starts, whatever the
+/// length, so macOS proves the device with one.
+const SHADER_BUILDING_SECONDS: &[u32] = if cfg!(target_os = "macos") {
+    &PROVING_SECONDS
+} else {
+    &[1, 4, 12, 30]
+};
 const PROVING_SECONDS: [u32; 1] = [1];
 
 pub const WORKER_NAME: &str = "cadent-speech";
@@ -181,7 +187,7 @@ impl Inner {
             };
             let loaded_ms = started.elapsed().as_millis();
             let seconds: &[u32] = if rung == Rung::Gpu && build_shaders {
-                &SHADER_BUILDING_SECONDS
+                SHADER_BUILDING_SECONDS
             } else {
                 &PROVING_SECONDS
             };

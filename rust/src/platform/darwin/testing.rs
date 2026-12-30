@@ -1,0 +1,269 @@
+//! What the bench and the live checks drive the resident process with: a
+//! window to dictate into, a driver that holds a chord, and a report of the
+//! grants. None of it runs unless asked for by name.
+
+use super::ffi::{
+    CGEventSourceSecondsSinceLastEventType, CGPreflightListenEventAccess, ANY_INPUT_EVENT, HID_SYSTEM_STATE,
+};
+use super::focus::{accessibility_granted, frontmost, identity, screen_locked, secure_input_notice};
+use super::input::post_chord;
+use super::shell;
+use crate::keys::{keys_for, mac_keycode_for_keysym};
+use crate::platform::PillState;
+use dispatch2::DispatchQueue;
+use objc2::rc::Retained;
+use objc2::runtime::AnyClass;
+use objc2::{msg_send, sel, MainThreadMarker, MainThreadOnly};
+use objc2_app_kit::{
+    NSApplication, NSApplicationActivationOptions, NSApplicationActivationPolicy, NSBackingStoreType,
+    NSEventMask, NSMenu, NSMenuItem, NSTextView, NSWindow, NSWindowStyleMask,
+};
+use objc2_foundation::{NSDate, NSDefaultRunLoopMode, NSPoint, NSRect, NSSize, NSString};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+/// Seconds since anyone last touched the keyboard or the mouse.
+pub fn idle_seconds() -> f64 {
+    unsafe { CGEventSourceSecondsSinceLastEventType(HID_SYSTEM_STATE, ANY_INPUT_EVENT) }
+}
+
+fn frontmost_pid() -> Option<i32> {
+    frontmost().map(|app| app.processIdentifier())
+}
+
+/// The microphone grant, read without asking for it.
+fn microphone_grant() -> &'static str {
+    let framework = c"/System/Library/Frameworks/AVFoundation.framework/AVFoundation";
+    unsafe { libc::dlopen(framework.as_ptr(), libc::RTLD_LAZY) };
+    let Some(device) = AnyClass::get(c"AVCaptureDevice") else {
+        return "unknown";
+    };
+    let audio = NSString::from_str("soun");
+    let status: isize = unsafe { msg_send![device, authorizationStatusForMediaType: &*audio] };
+    match status {
+        0 => "not-determined",
+        1 => "restricted",
+        2 => "denied",
+        3 => "authorized",
+        _ => "unknown",
+    }
+}
+
+fn granted(yes: bool) -> &'static str {
+    if yes {
+        "granted"
+    } else {
+        "missing"
+    }
+}
+
+/// `cadent permissions`: the grants as macOS sees this process. Asks for nothing.
+pub fn permissions() -> i32 {
+    println!(
+        "accessibility={} input_monitoring={} microphone={} secure_input={:?} screen_locked={} frontmost={} input={}",
+        granted(accessibility_granted()),
+        granted(unsafe { CGPreflightListenEventAccess() }),
+        microphone_grant(),
+        secure_input_notice().unwrap_or_else(|| "off".into()),
+        screen_locked(),
+        frontmost().map(|app| identity(&app)).unwrap_or_default(),
+        crate::audio::default_input().unwrap_or_else(|| "none".into()),
+    );
+    0
+}
+
+/// `cadent press-keys <combo> <hold-ms> <pid>`: hold a chord as a keyboard
+/// would, but only while `pid` is the app in front.
+pub fn press_keys(combo: &str, hold: Duration, only_into: i32) -> i32 {
+    let keysyms = match keys_for(combo) {
+        Ok(keysyms) => keysyms,
+        Err(e) => {
+            eprintln!("cadent: {e}");
+            return 2;
+        }
+    };
+    let codes: Vec<u16> = keysyms
+        .iter()
+        .filter_map(|k| mac_keycode_for_keysym(*k))
+        .collect();
+    if frontmost_pid() != Some(only_into) {
+        eprintln!("cadent: process {only_into} is not in front; nothing was pressed");
+        return 3;
+    }
+    if !accessibility_granted() {
+        eprintln!("cadent: no Accessibility permission; macOS would drop the keys");
+        return 1;
+    }
+    match post_chord(&codes, false, hold) {
+        Ok(()) => {
+            println!("pressed {combo} for {} ms", hold.as_millis());
+            0
+        }
+        Err(e) => {
+            eprintln!("cadent: {e}");
+            1
+        }
+    }
+}
+
+fn record(log: &Path, line: &str) {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(log) {
+        let _ = writeln!(file, "{{\"t\": {:.3}, {line}}}", now.as_secs_f64());
+    }
+}
+
+/// Cmd+V and its neighbours are menu key equivalents: a window in an app
+/// with no Edit menu does not paste.
+fn edit_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
+    let bar = NSMenu::new(mtm);
+    let edit = NSMenu::initWithTitle(NSMenu::alloc(mtm), &NSString::from_str("Edit"));
+    for (title, action, key) in [
+        ("Cut", sel!(cut:), "x"),
+        ("Copy", sel!(copy:), "c"),
+        ("Paste", sel!(paste:), "v"),
+        ("Select All", sel!(selectAll:), "a"),
+    ] {
+        let item = unsafe {
+            NSMenuItem::initWithTitle_action_keyEquivalent(
+                NSMenuItem::alloc(mtm),
+                &NSString::from_str(title),
+                Some(action),
+                &NSString::from_str(key),
+            )
+        };
+        edit.addItem(&item);
+    }
+    let holder = NSMenuItem::new(mtm);
+    holder.setSubmenu(Some(&edit));
+    bar.addItem(&holder);
+    bar
+}
+
+/// `cadent text-target <log> <lifetime-s> <idle-s>`: a window with one text
+/// box, which writes down what arrives in it. It comes to the front only when
+/// nobody has touched the machine for `idle-s`, gives the front back when it
+/// closes, and says in its log whether it got it.
+pub fn text_target(log: PathBuf, lifetime: Duration, take_focus_after_idle: f64) -> i32 {
+    let Some(mtm) = MainThreadMarker::new() else {
+        return 1;
+    };
+    let app = NSApplication::sharedApplication(mtm);
+    app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
+    app.setMainMenu(Some(&edit_menu(mtm)));
+    let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(560.0, 220.0));
+    let window = unsafe {
+        NSWindow::initWithContentRect_styleMask_backing_defer(
+            NSWindow::alloc(mtm),
+            frame,
+            NSWindowStyleMask::Titled | NSWindowStyleMask::Closable,
+            NSBackingStoreType::Buffered,
+            false,
+        )
+    };
+    unsafe { window.setReleasedWhenClosed(false) };
+    window.setTitle(&NSString::from_str("cadent test target"));
+    window.center();
+    let text = NSTextView::initWithFrame(NSTextView::alloc(mtm), frame);
+    text.setRichText(false);
+    text.setAutomaticQuoteSubstitutionEnabled(false);
+    text.setAutomaticDashSubstitutionEnabled(false);
+    text.setAutomaticTextReplacementEnabled(false);
+    text.setAutomaticSpellingCorrectionEnabled(false);
+    window.setContentView(Some(&text));
+
+    let before = frontmost();
+    let idle = idle_seconds();
+    let me = std::process::id() as i32;
+    if idle >= take_focus_after_idle {
+        window.makeKeyAndOrderFront(None);
+        window.makeFirstResponder(Some(&text));
+        #[allow(deprecated)]
+        app.activateIgnoringOtherApps(true);
+    } else {
+        window.orderFrontRegardless();
+    }
+
+    let started = Instant::now();
+    let mut announced = false;
+    let mut last = String::new();
+    let mut tick = move || -> bool {
+        if !announced && started.elapsed() >= Duration::from_millis(600) {
+            announced = true;
+            let focused = frontmost_pid() == Some(me) && window.isKeyWindow();
+            record(
+                &log,
+                &format!("\"pid\": {me}, \"focused\": {focused}, \"idle_s\": {idle:.1}"),
+            );
+            println!("pid={me} focused={focused} idle_s={idle:.1}");
+        }
+        let now = text.string().to_string();
+        if now != last {
+            let quoted = serde_json::to_string(&now).unwrap_or_default();
+            record(
+                &log,
+                &format!("\"text\": {quoted}, \"front\": {}", frontmost_pid() == Some(me)),
+            );
+            last = now;
+        }
+        if started.elapsed() < lifetime {
+            return true;
+        }
+        let was_front = frontmost_pid() == Some(me);
+        window.close();
+        if let (true, Some(before)) = (was_front, &before) {
+            before.activateWithOptions(NSApplicationActivationOptions::empty());
+        }
+        false
+    };
+    app.finishLaunching();
+    loop {
+        let until = NSDate::dateWithTimeIntervalSinceNow(0.05);
+        while let Some(event) = app.nextEventMatchingMask_untilDate_inMode_dequeue(
+            NSEventMask::Any,
+            Some(&until),
+            unsafe { NSDefaultRunLoopMode },
+            true,
+        ) {
+            app.sendEvent(&event);
+        }
+        if !tick() {
+            return 0;
+        }
+    }
+}
+
+/// `cadent pill-check`: show the pill in each state without a dictation and
+/// print what the window server was given, then who is in front.
+pub fn pill_check() -> i32 {
+    let Some(mtm) = MainThreadMarker::new() else {
+        return 1;
+    };
+    let app = NSApplication::sharedApplication(mtm);
+    app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
+    let before = frontmost_pid();
+    std::thread::spawn(move || {
+        for state in [PillState::Recording, PillState::Working, PillState::Hidden] {
+            DispatchQueue::main().exec_async(move || {
+                if let Some(mtm) = MainThreadMarker::new() {
+                    println!("{}", shell::pill_for_tests(mtm, state));
+                }
+            });
+            std::thread::sleep(Duration::from_millis(700));
+            let front = frontmost_pid();
+            println!(
+                "  after {state:?}: frontmost_unchanged={} cadent_in_front={}",
+                front == before,
+                front == Some(std::process::id() as i32)
+            );
+        }
+        DispatchQueue::main().exec_async(|| {
+            if let Some(mtm) = MainThreadMarker::new() {
+                super::stop_app(mtm);
+            }
+        });
+    });
+    app.run();
+    0
+}

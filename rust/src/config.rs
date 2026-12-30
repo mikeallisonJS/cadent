@@ -22,6 +22,10 @@ pub fn data_dir() -> PathBuf {
     }
     let base = if cfg!(windows) {
         set("LOCALAPPDATA").unwrap_or_else(|| set("USERPROFILE").unwrap_or_default().join("AppData/Local"))
+    } else if cfg!(target_os = "macos") {
+        set("HOME")
+            .unwrap_or_default()
+            .join("Library/Application Support")
     } else {
         set("XDG_DATA_HOME").unwrap_or_else(|| set("HOME").unwrap_or_default().join(".local/share"))
     };

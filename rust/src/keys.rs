@@ -1,6 +1,7 @@
 //! The keycode table: chord parts as X keysyms (`LINUX_KEYCODES` in
 //! `cadent/platform/keycodes.py`), the freedesktop spelling of a chord, and
-//! the Windows virtual-key codes those keysyms stand for (`WIN32_KEYCODES`).
+//! the Windows virtual-key codes those keysyms stand for (`WIN32_KEYCODES`),
+//! and the macOS virtual key codes (`DARWIN_KEYCODES`).
 
 pub const XK_F1: u32 = 0xFFBE;
 pub const XK_SHIFT_L: u32 = 0xFFE1;
@@ -188,6 +189,90 @@ pub fn vk_for_keysym(keysym: u32, sided: bool) -> Option<u16> {
     Some(vk[sided as usize] as u16)
 }
 
+const MAC_MODIFIERS: [(u16, u32); 8] = [
+    (59, XK_CONTROL_L),
+    (62, XK_CONTROL_R),
+    (56, XK_SHIFT_L),
+    (60, XK_SHIFT_R),
+    (58, XK_ALT_L),
+    (61, XK_ALT_R),
+    (55, XK_SUPER_L),
+    (54, XK_SUPER_R),
+];
+
+const MAC_CHARS: [(u16, char); 37] = [
+    (0, 'a'),
+    (1, 's'),
+    (2, 'd'),
+    (3, 'f'),
+    (4, 'h'),
+    (5, 'g'),
+    (6, 'z'),
+    (7, 'x'),
+    (8, 'c'),
+    (9, 'v'),
+    (11, 'b'),
+    (12, 'q'),
+    (13, 'w'),
+    (14, 'e'),
+    (15, 'r'),
+    (16, 'y'),
+    (17, 't'),
+    (18, '1'),
+    (19, '2'),
+    (20, '3'),
+    (21, '4'),
+    (22, '6'),
+    (23, '5'),
+    (25, '9'),
+    (26, '7'),
+    (28, '8'),
+    (29, '0'),
+    (31, 'o'),
+    (32, 'u'),
+    (34, 'i'),
+    (35, 'p'),
+    (37, 'l'),
+    (38, 'j'),
+    (40, 'k'),
+    (45, 'n'),
+    (46, 'm'),
+    (49, ' '),
+];
+
+const MAC_FUNCTION_KEYS: [u16; 20] = [
+    122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111, 105, 107, 113, 106, 64, 79, 80, 90,
+];
+
+/// A macOS virtual key code as the keysym the chord grammar names it by.
+/// The codes are positions on an ANSI keyboard, as `DARWIN_KEYCODES` has
+/// them: `v` is the key that types V on a US layout, whatever the layout in
+/// use prints. A key no chord can name still gets a value of its own.
+pub fn keysym_for_mac_keycode(code: u16) -> u32 {
+    if let Some((_, keysym)) = MAC_MODIFIERS.iter().find(|(c, _)| *c == code) {
+        return *keysym;
+    }
+    if let Some((_, c)) = MAC_CHARS.iter().find(|(k, _)| *k == code) {
+        return *c as u32;
+    }
+    match MAC_FUNCTION_KEYS.iter().position(|k| *k == code) {
+        Some(n) => XK_F1 + n as u32,
+        None => UNNAMED_VK_BASE | code as u32,
+    }
+}
+
+/// The macOS virtual key code a synthetic chord presses for a keysym.
+pub fn mac_keycode_for_keysym(keysym: u32) -> Option<u16> {
+    if let Some((code, _)) = MAC_MODIFIERS.iter().find(|(_, k)| *k == keysym) {
+        return Some(*code);
+    }
+    if let Some((code, _)) = MAC_CHARS.iter().find(|(_, c)| *c as u32 == keysym) {
+        return Some(*code);
+    }
+    let n = keysym.checked_sub(XK_F1)? as usize;
+    MAC_FUNCTION_KEYS.get(n).copied()
+}
+
 pub fn keysym_for_char(c: char) -> u32 {
     match c {
         '\n' | '\r' => XK_RETURN,
@@ -287,6 +372,52 @@ mod tests {
         assert_eq!(vk_for_keysym(XK_CONTROL_R, true), Some(0xA3));
         assert_eq!(vk_for_keysym(XK_F1 + 8, true), Some(0x78));
         assert_eq!(vk_for_keysym(keysym_for_char('€'), false), None);
+    }
+
+    #[test]
+    fn mac_keys_map_onto_the_chord_grammar() {
+        let default_chord = parse_combo("<ctrl>+<cmd>").unwrap();
+        for (ctrl, cmd) in [(59, 55), (62, 54), (59, 54)] {
+            assert!(default_chord[0].contains(&keysym_for_mac_keycode(ctrl)));
+            assert!(default_chord[1].contains(&keysym_for_mac_keycode(cmd)));
+        }
+        assert_eq!(
+            parse_combo("<rctrl>+f9+a+7+space").unwrap(),
+            vec![
+                vec![keysym_for_mac_keycode(62)],
+                vec![keysym_for_mac_keycode(101)],
+                vec![keysym_for_mac_keycode(0)],
+                vec![keysym_for_mac_keycode(26)],
+                vec![keysym_for_mac_keycode(49)],
+            ]
+        );
+        assert_eq!(keysym_for_mac_keycode(23), '5' as u32);
+        assert_eq!(keysym_for_mac_keycode(22), '6' as u32);
+        let escape = keysym_for_mac_keycode(53);
+        assert!(!default_chord.iter().flatten().any(|k| *k == escape));
+        assert_ne!(escape, keysym_for_mac_keycode(36));
+    }
+
+    #[test]
+    fn a_mac_paste_chord_presses_the_keys_todays_adapter_presses() {
+        let codes = |chord: &str| -> Vec<u16> {
+            parse_paste_chord(chord)
+                .into_iter()
+                .filter_map(mac_keycode_for_keysym)
+                .collect()
+        };
+        assert_eq!(codes("cmd+v"), vec![55, 9]);
+        assert_eq!(codes("cmd+shift+v"), vec![55, 56, 9]);
+        assert_eq!(codes("ctrl+option+7"), vec![59, 58, 26]);
+        assert_eq!(mac_keycode_for_keysym(XK_F1 + 19), Some(90));
+        assert_eq!(mac_keycode_for_keysym(XK_F1 + 20), None);
+        assert_eq!(mac_keycode_for_keysym(keysym_for_char('€')), None);
+        for code in 0..128u16 {
+            let keysym = keysym_for_mac_keycode(code);
+            if keysym & UNNAMED_VK_BASE == 0 {
+                assert_eq!(mac_keycode_for_keysym(keysym), Some(code));
+            }
+        }
     }
 
     #[test]

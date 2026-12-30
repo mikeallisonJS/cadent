@@ -21,8 +21,6 @@ enum Event {
     Quit,
 }
 
-const HEALTH_POLL: Duration = Duration::from_secs(10);
-
 #[cfg(unix)]
 fn block_signals(signals: &[libc::c_int]) -> libc::sigset_t {
     unsafe {
@@ -136,6 +134,10 @@ fn level(samples: &[f32]) -> f32 {
 }
 
 pub fn run() -> i32 {
+    platform::host(run_loop)
+}
+
+fn run_loop() -> i32 {
     let data_dir = config::data_dir();
     let _ = std::fs::create_dir_all(&data_dir);
     crate::log::init(&data_dir.join("cadent-rs.log"));
@@ -281,7 +283,10 @@ pub fn run() -> i32 {
         } else if !hotkey_ok {
             (Mark::Attention, "Hotkey unavailable in this session".to_string())
         } else if !granted {
-            (Mark::Attention, "Needs your desktop's permission".to_string())
+            (
+                Mark::Attention,
+                format!("Needs {}", platform.focused_app.permission_name()),
+            )
         } else if paused {
             (Mark::Paused, "Paused".to_string())
         } else if let Some(activity) = activity {
@@ -306,13 +311,8 @@ pub fn run() -> i32 {
     };
     refresh(paused, Some("Loading the speech model"), &engine);
 
-    let poll = if caps.tier == Tier::Whole {
-        Duration::from_secs(3600)
-    } else {
-        HEALTH_POLL
-    };
     loop {
-        let event = match inbox.recv_timeout(poll) {
+        let event = match inbox.recv_timeout(caps.health_poll) {
             Ok(event) => event,
             Err(RecvTimeoutError::Timeout) => {
                 refresh(paused, None, &engine);

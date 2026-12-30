@@ -15,9 +15,12 @@ fn value<'a>(args: &'a [String], flag: &str) -> Option<&'a str> {
 
 pub fn run(args: &[String]) -> i32 {
     let Some(model) = value(args, "--model") else {
-        eprintln!("usage: cadent bench --model FILE --clips A.wav,B.wav [--rung gpu|cpu] [--runs N] [--threads N] [--in-process]");
+        eprintln!("usage: cadent bench --model FILE --clips A.wav,B.wav [--rung gpu|cpu] [--runs N] [--threads N] [--in-process] [--engine-env NAME=VALUE]");
         return 2;
     };
+    if let Some((name, value)) = value(args, "--engine-env").and_then(|pair| pair.split_once('=')) {
+        crate::speech::runtime::set_for_engine(name, value);
+    }
     let rung = if value(args, "--rung") == Some("cpu") {
         Rung::Cpu
     } else {

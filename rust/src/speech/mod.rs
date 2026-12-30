@@ -90,8 +90,30 @@ pub fn spec_for(cfg: &Config, data_dir: &Path) -> ModelSpec {
     }
 }
 
+/// The performance cores of an Apple chip: its efficiency cores slow a run
+/// that waits for every thread.
+#[cfg(target_os = "macos")]
+fn performance_cores() -> Option<usize> {
+    let mut count: libc::c_int = 0;
+    let mut size = std::mem::size_of::<libc::c_int>();
+    let read = unsafe {
+        libc::sysctlbyname(
+            c"hw.perflevel0.physicalcpu".as_ptr(),
+            &mut count as *mut _ as *mut libc::c_void,
+            &mut size,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    (read == 0 && count > 0).then_some(count as usize)
+}
+
 /// Physical cores, capped at eight: the engine's threads spin while they wait.
 pub fn worker_threads() -> u32 {
+    #[cfg(target_os = "macos")]
+    if let Some(cores) = performance_cores() {
+        return cores.clamp(1, 8) as u32;
+    }
     let mut cores = std::collections::HashSet::new();
     if let Ok(text) = std::fs::read_to_string("/proc/cpuinfo") {
         let (mut package, mut core) = (None, None);

@@ -49,6 +49,47 @@ fn settle_signals() {
 #[cfg(not(unix))]
 fn settle_signals() {}
 
+/// On macOS a process that ends with a Metal model still open aborts inside
+/// the engine's own teardown. A worker told to terminate therefore closes
+/// its model first: the signal is taken on a thread of its own, which waits
+/// for a run in flight, closes the model and only then exits. A worker that
+/// is stuck is left by the door that runs no teardown at all.
+#[cfg(target_os = "macos")]
+fn close_the_model_when_told_to_end(runtime: &Shared) {
+    const PATIENCE: std::time::Duration = std::time::Duration::from_secs(5);
+    let runtime = runtime.clone();
+    unsafe {
+        let mut ending: libc::sigset_t = std::mem::zeroed();
+        libc::sigemptyset(&mut ending);
+        for signal in [libc::SIGTERM, libc::SIGHUP] {
+            libc::sigaddset(&mut ending, signal);
+        }
+        libc::pthread_sigmask(libc::SIG_BLOCK, &ending, std::ptr::null_mut());
+        let _ = std::thread::Builder::new()
+            .name("cadent-speech-signals".into())
+            .spawn(move || {
+                let mut signal: libc::c_int = 0;
+                if libc::sigwait(&ending, &mut signal) != 0 {
+                    return;
+                }
+                let deadline = Instant::now() + PATIENCE;
+                while Instant::now() < deadline {
+                    if let Ok(mut runtime) = runtime.try_lock() {
+                        runtime.close();
+                        std::process::exit(0);
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                }
+                libc::_exit(1);
+            });
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn close_the_model_when_told_to_end(_runtime: &Shared) {}
+
+type Shared = std::sync::Arc<std::sync::Mutex<Runtime>>;
+
 fn answer(runtime: &mut Runtime, request: Request, input: &mut impl std::io::Read) -> Reply {
     let started = Instant::now();
     let outcome = match request {
@@ -93,18 +134,19 @@ pub fn serve() -> i32 {
     crate::platform::keep_full_speed();
     let mut output = BufWriter::new(private_stdout());
     let mut input = BufReader::new(std::io::stdin().lock());
-    let mut runtime = Runtime::default();
+    let runtime = Shared::default();
+    close_the_model_when_told_to_end(&runtime);
     loop {
         match read_frame::<Request>(&mut input) {
             Ok(Request::Unload) | Err(_) => break,
             Ok(request) => {
-                let reply = answer(&mut runtime, request, &mut input);
+                let reply = answer(&mut runtime.lock().unwrap(), request, &mut input);
                 if write_frame(&mut output, &reply).is_err() {
                     break;
                 }
             }
         }
     }
-    runtime.close();
+    runtime.lock().unwrap().close();
     0
 }

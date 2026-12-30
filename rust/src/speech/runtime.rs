@@ -13,7 +13,7 @@ static INIT: Once = Once::new();
 
 /// Set a variable where the engine's `getenv` will find it.
 #[cfg(not(windows))]
-fn set_for_engine(name: &str, value: &str) {
+pub(crate) fn set_for_engine(name: &str, value: &str) {
     std::env::set_var(name, value);
 }
 
@@ -22,7 +22,7 @@ fn set_for_engine(name: &str, value: &str) {
 /// the process's environment and leaves that copy as it was, so the engine
 /// would never see the switch; `_putenv_s` changes both.
 #[cfg(windows)]
-fn set_for_engine(name: &str, value: &str) {
+pub(crate) fn set_for_engine(name: &str, value: &str) {
     extern "C" {
         fn _putenv_s(name: *const std::ffi::c_char, value: *const std::ffi::c_char) -> std::ffi::c_int;
     }
@@ -131,5 +131,20 @@ mod tests {
             std::env::var("CADENT_TEST_SWITCH_FOR_THE_ENGINE").as_deref(),
             Ok("1")
         );
+    }
+}
+
+#[cfg(all(test, unix))]
+mod unix_tests {
+    use super::set_for_engine;
+
+    #[test]
+    fn the_c_library_sees_a_switch_set_for_the_engine() {
+        let name = c"CADENT_TEST_SWITCH_FOR_THE_ENGINE";
+        assert!(unsafe { libc::getenv(name.as_ptr()) }.is_null());
+        set_for_engine("CADENT_TEST_SWITCH_FOR_THE_ENGINE", "1");
+        let seen = unsafe { libc::getenv(name.as_ptr()) };
+        assert!(!seen.is_null());
+        assert_eq!(unsafe { std::ffi::CStr::from_ptr(seen) }.to_bytes(), b"1");
     }
 }

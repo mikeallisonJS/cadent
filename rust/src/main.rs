@@ -44,6 +44,32 @@ fn driver(args: &[String]) -> Option<i32> {
     }
 }
 
+#[cfg(target_os = "macos")]
+fn driver(args: &[String]) -> Option<i32> {
+    use cadent::platform::darwin::testing;
+    use std::time::Duration;
+    let number = |index: usize| args.get(index).and_then(|v| v.parse::<u64>().ok());
+    match (args.first().map(String::as_str), args.get(1)) {
+        (Some("press-keys"), Some(combo)) => Some(testing::press_keys(
+            combo,
+            Duration::from_millis(number(2).unwrap_or(1500)),
+            number(3).unwrap_or(0) as i32,
+        )),
+        (Some("text-target"), Some(log)) => Some(testing::text_target(
+            log.into(),
+            Duration::from_secs(number(2).unwrap_or(30)),
+            number(3).unwrap_or(120) as f64,
+        )),
+        (Some("idle-seconds"), _) => {
+            println!("{:.1}", testing::idle_seconds());
+            Some(0)
+        }
+        (Some("permissions"), _) => Some(testing::permissions()),
+        (Some("pill-check"), _) => Some(testing::pill_check()),
+        _ => None,
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let code = match (driver(&args), args.first()) {

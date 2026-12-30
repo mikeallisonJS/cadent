@@ -5,11 +5,14 @@
 //! selections. Wayland is Portal, or Reduced on GNOME: the GlobalShortcuts
 //! portal for the hotkey, and for paste whichever mechanism the compositor
 //! offers. Windows is Whole: a low-level keyboard hook, `SendInput` and the
-//! Win32 clipboard (ADR 0001).
+//! Win32 clipboard (ADR 0001). macOS is Whole too, with the ladder the other
+//! way up: it pastes, and types only where an override says so (ADR 0001).
 //!
 //! Keys cross the seam as X keysyms on every OS. An adapter whose OS names
 //! keys differently translates at its own edge.
 
+#[cfg(target_os = "macos")]
+pub mod darwin;
 #[cfg(target_os = "linux")]
 pub mod datacontrol;
 #[cfg(target_os = "linux")]
@@ -24,6 +27,7 @@ pub mod x11;
 #[cfg(target_os = "linux")]
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::Duration;
 
 pub trait Keyboard: Send + Sync {
     /// `Ok(false)` is a short send; `Err` is a failure the platform can detect.
@@ -46,6 +50,10 @@ pub trait Clipboard: Send + Sync {
 pub trait FocusedApp: Send + Sync {
     fn name(&self) -> String;
     fn permission_granted(&self) -> bool;
+    /// What the grant is called where it is given (ADR 0012).
+    fn permission_name(&self) -> &'static str {
+        "your desktop's permission"
+    }
     /// Why input sent to the focused window would be silently dropped, where
     /// the OS can tell: an elevated window on Windows.
     fn injection_blocked(&self) -> Option<String> {
@@ -126,7 +134,16 @@ pub fn detect_session(env: &HashMap<String, String>) -> Session {
 }
 
 pub const WAYLAND_DEFAULT_COMBO: &str = "<ctrl>+<cmd>+space";
-pub const PASTE_CHORD: &str = "ctrl+v";
+pub const PASTE_CHORD: &str = if cfg!(target_os = "macos") {
+    "cmd+v"
+} else {
+    "ctrl+v"
+};
+
+/// How often the tray is refreshed where a grant or a binding can change
+/// under a running process.
+pub const HEALTH_POLL: Duration = Duration::from_secs(10);
+const NO_HEALTH_POLL: Duration = Duration::from_secs(3600);
 
 #[derive(Debug, Clone)]
 pub struct Capabilities {
@@ -137,6 +154,8 @@ pub struct Capabilities {
     pub hotkey_available: bool,
     pub paste: Option<Paste>,
     pub notes: Vec<String>,
+    /// How long the resident loop waits before it looks at the tray again.
+    pub health_poll: Duration,
 }
 
 pub fn capabilities_for(tier: Tier, hotkey_available: bool, paste: Option<Paste>) -> Capabilities {
@@ -170,6 +189,7 @@ pub fn capabilities_for(tier: Tier, hotkey_available: bool, paste: Option<Paste>
         hotkey_available,
         paste,
         notes,
+        health_poll: if whole { NO_HEALTH_POLL } else { HEALTH_POLL },
     }
 }
 
@@ -197,6 +217,21 @@ pub struct Platform {
 #[cfg(windows)]
 pub fn create(_data_dir: &std::path::Path) -> Result<Platform, String> {
     win32::create()
+}
+
+#[cfg(target_os = "macos")]
+pub fn create(_data_dir: &std::path::Path) -> Result<Platform, String> {
+    darwin::create()
+}
+
+/// Run the resident loop where the OS wants it. AppKit owns the main thread
+/// on macOS, so the loop runs on a thread beside it; everywhere else it runs
+/// on the caller's.
+pub fn host(resident_loop: impl FnOnce() -> i32 + Send + 'static) -> i32 {
+    #[cfg(target_os = "macos")]
+    return darwin::host(resident_loop);
+    #[cfg(not(target_os = "macos"))]
+    resident_loop()
 }
 
 /// Ask the OS not to slow this process down for being in the background.
@@ -286,6 +321,8 @@ mod tests {
         assert_eq!(reduced.injection_rungs, vec!["type"]);
         assert_eq!(reduced.default_strategy, "type");
         assert_eq!(reduced.notes.len(), 2);
+        assert_eq!(whole.health_poll, NO_HEALTH_POLL);
+        assert_eq!(portal.health_poll, HEALTH_POLL);
     }
 
     #[test]

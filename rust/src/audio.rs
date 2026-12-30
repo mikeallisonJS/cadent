@@ -1,8 +1,8 @@
 //! Microphone capture: open on press, close on release, hand back 16 kHz mono.
 //!
 //! As today's app does it: the system's default input (the ALSA route on
-//! Linux, with PipeWire or PulseAudio behind it; WASAPI on Windows), and
-//! nothing open while no dictation is in progress.
+//! Linux, with PipeWire or PulseAudio behind it; WASAPI on Windows; CoreAudio
+//! on macOS), and nothing open while no dictation is in progress.
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use std::sync::mpsc::{channel, Sender};
@@ -79,6 +79,17 @@ fn open(wanted: Option<&str>, max_samples: usize) -> Result<Capture, String> {
         }
     }
     Err(last)
+}
+
+/// The default microphone and the format it offers, read without opening it.
+pub fn default_input() -> Option<String> {
+    let device = cpal::default_host().default_input_device()?;
+    let name = device.description().map(|d| d.name().to_string()).ok()?;
+    let format = device
+        .default_input_config()
+        .map(|c| format!("{} Hz, {} ch", c.sample_rate(), c.channels()))
+        .unwrap_or_else(|e| e.to_string());
+    Some(format!("{name:?} ({format})"))
 }
 
 /// Box-filtered linear resampling: enough for speech going down to 16 kHz.

@@ -1,13 +1,18 @@
 //! The tray, with no UI toolkit in the process: a StatusNotifierItem over
-//! D-Bus on Linux, `Shell_NotifyIcon` on Windows. The mark is the app's own
-//! silhouette, painted in an ink that suits the panel (ADR 0006, ADR 0014);
+//! D-Bus on Linux, `Shell_NotifyIcon` on Windows, an `NSStatusItem` on macOS.
+//! The mark is the app's own silhouette, painted in an ink that suits the
+//! panel (ADR 0006, ADR 0014), or handed to the menu bar as a mask on macOS;
 //! shape, not colour, says state.
 
+#[cfg(target_os = "macos")]
+mod darwin;
 #[cfg(target_os = "linux")]
 mod sni;
 #[cfg(windows)]
 mod win32;
 
+#[cfg(target_os = "macos")]
+pub use darwin::Tray;
 #[cfg(target_os = "linux")]
 pub use sni::Tray;
 #[cfg(windows)]

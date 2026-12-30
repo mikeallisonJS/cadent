@@ -1,4 +1,4 @@
-//! Cadent's resident process, prototyped in Rust for Linux and Windows.
+//! Cadent's resident process, prototyped in Rust for Linux, Windows and macOS.
 //!
 //! Two executables share this library. `cadent` is the resident process: tray,
 //! hotkey, microphone and injection, with no speech runtime linked into it.
