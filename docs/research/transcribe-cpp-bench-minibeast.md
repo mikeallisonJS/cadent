@@ -34,7 +34,7 @@ the pure-Rust engine of [`pure-rust-speech-engines.md`](pure-rust-speech-engines
 engine" is still `transcribe.cpp` 0.6.0. **Where this section and §1 to §3 disagree on speed, use this
 section**: it has more runs, a known throttling state and 19 s clips as well.
 
-- **CPU: `wavo` is 2.0 to 3.9 times faster than the engine** on the same Q8_0 file (throttling off).
+- **CPU: `wavo` is 1.8 to 3.9 times faster than the engine** on the same Q8_0 file (throttling off).
   Against ONNX Runtime it is level or slower at 4 threads and 1.2 to 1.6 times faster at 8 and at the
   defaults.
 - **The CPU lead is all VNNI.** With `wavo`'s VNNI path off it is within 18% of the engine at 4 and 8 threads
