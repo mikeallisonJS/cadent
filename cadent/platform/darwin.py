@@ -38,6 +38,7 @@ log = logging.getLogger(__name__)
 STT_RUNTIMES: dict[str, tuple[str, ...]] = {
     "faster-whisper": ("auto", "cpu"),
     "parakeet": ("auto", "cpu"),
+    "transcribe-cpp": ("auto", "cpu"),
 }
 
 
@@ -144,6 +145,9 @@ class DarwinDesktop:
             subprocess.Popen(["open", ACCESSIBILITY_SETTINGS_URL])
         except Exception:
             log.debug("could not open System Settings", exc_info=True)
+
+    def keep_full_speed(self) -> None:
+        pass
 
     def text_scale_factor(self) -> float:
         """An honest no-op: macOS exposes no readable global text scale, and

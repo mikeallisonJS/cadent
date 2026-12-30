@@ -1,8 +1,10 @@
 """STT engine construction: models must live under the app's own data dir."""
 
 import sys
+import threading
 import types
 
+import numpy as np
 import pytest
 from conftest import pin_one_rung_platform
 
@@ -104,8 +106,6 @@ class FakeTokenizer:
 
 
 def test_transcribe_passes_hotwords_through(fake_whisper):
-    import numpy as np
-
     fake_whisper.transcribe_calls = []
 
     def transcribe(self, audio, **kwargs):
@@ -351,8 +351,6 @@ def test_parakeet_ships_int8_weights(fake_parakeet):
 
 
 def test_parakeet_transcribes_and_strips(fake_parakeet):
-    import numpy as np
-
     engine = make_engine("parakeet", "parakeet-tdt-0.6b-v3", "cpu")
     assert engine.transcribe(np.ones(16, dtype=np.float32), 16_000) == "Hello there."
 
@@ -360,8 +358,6 @@ def test_parakeet_transcribes_and_strips(fake_parakeet):
 def test_parakeet_ignores_hotwords_rather_than_failing_on_them(fake_parakeet):
     """No Parakeet equivalent of faster-whisper's hotwords; biasing falls to
     the layer-2 post-correction pass, and the engine says so."""
-    import numpy as np
-
     engine = make_engine("parakeet", "parakeet-tdt-0.6b-v3", "cpu")
     assert engine.supports_hotwords is False
     assert engine.transcribe(np.ones(16, dtype=np.float32), 16_000,
@@ -369,8 +365,6 @@ def test_parakeet_ignores_hotwords_rather_than_failing_on_them(fake_parakeet):
 
 
 def test_parakeet_empty_audio_short_circuits(fake_parakeet):
-    import numpy as np
-
     engine = make_engine("parakeet", "parakeet-tdt-0.6b-v3", "cpu")
     assert engine.transcribe(np.zeros(0, dtype=np.float32), 16_000) == ""
 
@@ -385,8 +379,9 @@ def fetched(monkeypatch):
     """Every `downloads.fetch` the prefetch would have made."""
     calls = []
 
-    def fake_fetch(repo, patterns, download, *, cache_dir=None, local_dir=None):
-        calls.append({"repo": repo, "patterns": patterns,
+    def fake_fetch(repo, patterns, download, *, revision=None, cache_dir=None,
+                   local_dir=None):
+        calls.append({"repo": repo, "patterns": patterns, "revision": revision,
                       "cache_dir": cache_dir, "local_dir": local_dir})
 
     monkeypatch.setattr(downloads, "fetch", fake_fetch)
@@ -452,3 +447,116 @@ def test_landed_runtime_finds_the_session_inside_the_real_onnx_asr_adapter(caplo
         landed = stt._landed_runtime(adapter, "CUDAExecutionProvider")
     assert landed == "directml"
     assert caplog.records == []
+
+
+GGUF = "parakeet-tdt-0.6b-v2-Q4_K_M.gguf"
+
+
+class FakeSession:
+    made: list["FakeSession"] = []
+
+    def __init__(self, model_path, ladder, threads):
+        self.model_path, self.ladder, self.threads = model_path, ladder, threads
+        self.landed_on = ""
+        self.loads = 0
+        self.runs = []
+        self.closed = threading.Event()
+        FakeSession.made.append(self)
+
+    def load(self):
+        self.loads += 1
+        self.landed_on = self.ladder[0]
+
+    def run(self, pcm, vocabulary=()):
+        self.runs.append((pcm, vocabulary))
+        return "hello"
+
+    def close_in_background(self):
+        self.closed.set()
+
+
+@pytest.fixture
+def transcribe_cpp(monkeypatch, tmp_path):
+    FakeSession.made = []
+    monkeypatch.setattr(stt, "SpeechSession", FakeSession)
+    monkeypatch.setattr(stt, "MODELS_DIR", tmp_path)
+    (tmp_path / "transcribe-cpp").mkdir()
+    (tmp_path / "transcribe-cpp" / GGUF).write_bytes(b"gguf")
+    return FakeSession
+
+
+@pytest.mark.parametrize(("device", "ladder"), [
+    ("auto", ("vulkan", "cpu")), ("vulkan", ("vulkan", "cpu")), ("cpu", ("cpu",))])
+def test_transcribe_cpp_walks_the_ladder_the_setting_names(transcribe_cpp, device, ladder):
+    engine = make_engine("transcribe-cpp", GGUF, device)
+    (session,) = transcribe_cpp.made
+    assert session.ladder == ladder
+    assert session.loads == 1
+    assert engine.device == ladder[0]
+
+
+def test_transcribe_cpp_stays_on_the_cpu_where_the_platform_has_no_vulkan(
+        transcribe_cpp, monkeypatch):
+    monkeypatch.setattr(stt, "_allowed_runtimes", lambda engine: ("auto", "cpu"))
+    make_engine("transcribe-cpp", GGUF, "auto")
+    assert transcribe_cpp.made[0].ladder == ("cpu",)
+
+
+@pytest.mark.parametrize(("physical", "threads"), [(24, 8), (8, 8), (4, 4), (None, 8)])
+def test_transcribe_cpp_threads_are_physical_cores_capped_at_eight(
+        transcribe_cpp, monkeypatch, physical, threads):
+    monkeypatch.setattr("psutil.cpu_count", lambda logical: physical)
+    make_engine("transcribe-cpp", GGUF, "cpu")
+    assert transcribe_cpp.made[0].threads == threads
+
+
+def test_transcribe_cpp_sends_float32_and_splits_the_packed_hotwords(transcribe_cpp):
+    engine = make_engine("transcribe-cpp", GGUF, "cpu")
+    audio = np.ones(4, dtype=np.float32)
+    assert engine.supports_hotwords
+    assert engine.transcribe(audio, 16_000, hotwords="Cadent, Zyxel NAS") == "hello"
+    assert engine.transcribe(audio, 16_000) == "hello"
+    assert transcribe_cpp.made[0].runs == [
+        (audio.tobytes(), ("Cadent", "Zyxel NAS")), (audio.tobytes(), ())]
+
+
+def test_transcribe_cpp_empty_audio_never_reaches_the_worker(transcribe_cpp):
+    engine = make_engine("transcribe-cpp", GGUF, "cpu")
+    assert engine.transcribe(np.zeros(0, dtype=np.float32), 16_000) == ""
+    assert transcribe_cpp.made[0].runs == []
+
+
+def test_transcribe_cpp_refuses_a_rate_it_would_mishear(transcribe_cpp):
+    engine = make_engine("transcribe-cpp", GGUF, "cpu")
+    with pytest.raises(ValueError, match="16000"):
+        engine.transcribe(np.zeros(8, dtype=np.float32), 44_100)
+
+
+def test_dropping_a_transcribe_cpp_engine_lets_its_worker_go(transcribe_cpp):
+    """What the app does to every engine it replaces is drop the reference."""
+    engine = make_engine("transcribe-cpp", GGUF, "cpu")
+    (session,) = transcribe_cpp.made
+    assert not session.closed.is_set()
+    del engine
+    assert session.closed.is_set()
+
+
+def test_transcribe_cpp_does_not_download_when_told_to_stay_local(transcribe_cpp):
+    with pytest.raises(FileNotFoundError):
+        make_engine("transcribe-cpp", "parakeet-tdt_ctc-110m-Q8_0.gguf", "cpu",
+                    local_files_only=True)
+
+
+def test_transcribe_cpp_rejects_a_model_of_another_engine(transcribe_cpp):
+    with pytest.raises(ValueError):
+        make_engine("transcribe-cpp", "parakeet-tdt-0.6b-v2", "cpu")
+
+
+def test_prefetching_a_gguf_pins_its_revision(fetched):
+    from cadent import models
+
+    assert stt.prefetch(GGUF, downloads.Download()) is True
+    (call,) = fetched
+    assert call["patterns"] == [GGUF]
+    assert call["revision"] == models.speech_model(GGUF).revision
+    assert call["local_dir"] == cfg.MODELS_DIR / "transcribe-cpp"

@@ -60,12 +60,14 @@ ENGINE_MODEL_CHOICES: dict[str, tuple[str, ...]] = {
 DEFAULT_MODELS: dict[str, str] = {
     "faster-whisper": "distil-small.en",
     "parakeet": "parakeet-tdt-0.6b-v2",
+    "transcribe-cpp": "parakeet-tdt-0.6b-v2-Q4_K_M.gguf",
 }
 
 RUNTIME_LABELS: dict[str, str] = {
     "auto": "Automatic — use the GPU if it works",
     "cuda": "NVIDIA GPU (CUDA)",
     "directml": "Graphics card (DirectML)",
+    "vulkan": "Graphics card (Vulkan)",
     "cpu": "Processor only",
 }
 

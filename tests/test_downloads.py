@@ -121,8 +121,10 @@ class FakeHub:
         self.cached = cached
         self.downloaded: list[str] = []
         self.kwargs: list[dict] = []
+        self.sized_at: str | None = None
 
-    def repo_files(self, repo):
+    def repo_files(self, repo, revision):
+        self.sized_at = revision
         return dict(self.files)
 
     def download_file(self, repo, name, *, download, **kwargs):
@@ -143,6 +145,14 @@ def hub(monkeypatch):
         return fake
 
     return install
+
+
+def test_a_pinned_fetch_sizes_and_downloads_the_same_commit(hub):
+    fake = hub({"model.gguf": 10})
+    downloads.fetch("repo", ["*.gguf"], downloads.Download(), revision="abc123",
+                    local_dir=Path("models"))
+    assert fake.sized_at == "abc123"
+    assert [k["revision"] for k in fake.kwargs] == ["abc123"]
 
 
 def test_fetch_sizes_the_whole_job_before_the_first_byte(hub):
@@ -210,7 +220,8 @@ def test_fetch_hands_hub_the_destination_it_was_given(hub):
 
     downloads.fetch("repo", ["*"], downloads.Download(), local_dir=Path("here"))
 
-    assert fake.kwargs[0] == {"cache_dir": None, "local_dir": Path("here")}
+    assert fake.kwargs[0] == {"revision": None, "cache_dir": None,
+                              "local_dir": Path("here")}
 
 
 def test_downloads_go_over_plain_http_rather_than_xet(hub):

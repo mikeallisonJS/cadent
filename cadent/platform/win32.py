@@ -528,6 +528,28 @@ def _is_cadent_file(path: Path) -> bool:
         return False
 
 
+_PROCESS_POWER_THROTTLING = 4
+_THROTTLING_VERSION = 1
+_THROTTLE_EXECUTION_SPEED = 1
+
+
+class _PowerThrottlingState(ctypes.Structure):
+    _fields_ = [("Version", wintypes.ULONG), ("ControlMask", wintypes.ULONG),
+                ("StateMask", wintypes.ULONG)]
+
+
+def _refuse_power_throttling() -> None:
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+    kernel32.SetProcessInformation.argtypes = [
+        wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+    state = _PowerThrottlingState(_THROTTLING_VERSION, _THROTTLE_EXECUTION_SPEED, 0)
+    if not kernel32.SetProcessInformation(
+            kernel32.GetCurrentProcess(), _PROCESS_POWER_THROTTLING,
+            ctypes.byref(state), ctypes.sizeof(state)):
+        raise ctypes.WinError(ctypes.get_last_error())
+
+
 class Win32Desktop:
     def register_identity(self) -> None:
         pass
@@ -546,6 +568,12 @@ class Win32Desktop:
 
     def request_permission(self) -> None:
         pass
+
+    def keep_full_speed(self) -> None:
+        try:
+            _refuse_power_throttling()
+        except OSError:
+            log.warning("could not opt out of power throttling", exc_info=True)
 
     def text_scale_factor(self) -> float:
         """Windows' accessibility **Text size** setting (100-225%) as a

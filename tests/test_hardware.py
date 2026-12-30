@@ -225,6 +225,13 @@ def test_a_parakeet_install_also_counts_as_an_existing_install(tmp_path):
     assert hardware.any_speech_model_downloaded(tmp_path) is True
 
 
+def test_a_transcribe_cpp_model_also_counts_as_an_existing_install(tmp_path):
+    weights = tmp_path / "transcribe-cpp"
+    weights.mkdir()
+    (weights / "parakeet-tdt_ctc-110m-Q8_0.gguf").write_bytes(b"gguf")
+    assert hardware.any_speech_model_downloaded(tmp_path) is True
+
+
 def test_a_cleanup_llm_alone_is_not_a_speech_model(tmp_path):
     llm = tmp_path / "llm"
     llm.mkdir()

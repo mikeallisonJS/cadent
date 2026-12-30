@@ -94,6 +94,9 @@ class PortalDesktop(fallback.NullDesktop):
     def _get(self, namespace: str, key: str) -> object | None:
         return self._snapshot().get((namespace, key))
 
+    def keep_full_speed(self) -> None:
+        pass
+
     def text_scale_factor(self) -> float:
         value = self._get(GNOME_INTERFACE, "text-scaling-factor")
         return float(value) if isinstance(value, (int, float)) and value > 0 else 1.0

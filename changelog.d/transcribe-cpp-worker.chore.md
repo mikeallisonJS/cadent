@@ -1,0 +1,1 @@
+A prototype speech engine, `transcribe-cpp`, runs Parakeet on Vulkan or the CPU in a process of its own. No default points at it and Settings does not offer it: only a config.json that names one of its models selects it.

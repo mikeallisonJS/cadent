@@ -37,6 +37,7 @@ def app():
         started=Sig(instance.calls, "started"),
         reported=Sig(instance.calls, "reported"))
     instance._recording = False
+    instance._served = None
     return instance
 
 
@@ -52,3 +53,19 @@ def test_the_mic_monitor_is_suspended_before_the_recorder_starts(app):
     app._max_timer.cancel()
     assert app.calls == ["suspend", "record", "started"]
     assert app._recording
+
+
+def test_a_press_tells_the_speech_engine_before_the_recorder_starts(app):
+    engine = types.SimpleNamespace(prepare=lambda: app.calls.append("prepare"))
+    app._served = app_mod.ServedStt(engine, request=None)
+    app._on_start()
+    app._max_timer.cancel()
+    assert app.calls == ["prepare", "suspend", "record", "started"]
+
+
+def test_a_press_while_paused_leaves_the_speech_engine_alone(app):
+    engine = types.SimpleNamespace(prepare=lambda: app.calls.append("prepare"))
+    app._served = app_mod.ServedStt(engine, request=None)
+    app.config.paused = True
+    app._on_start()
+    assert app.calls == ["paused_press"]

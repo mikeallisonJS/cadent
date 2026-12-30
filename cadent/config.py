@@ -34,10 +34,11 @@ def canonical_strategy(strategy: str) -> str:
     """The current spelling of an injection strategy, aliases resolved."""
     return _STRATEGY_ALIASES.get(strategy, strategy)
 
-STT_ENGINES = ("faster-whisper", "parakeet")
+STT_ENGINES = ("faster-whisper", "parakeet", "transcribe-cpp")
 STT_RUNTIMES: dict[str, tuple[str, ...]] = {
     "faster-whisper": ("auto", "cuda", "cpu"),
     "parakeet": ("auto", "directml", "cuda", "cpu"),
+    "transcribe-cpp": ("auto", "vulkan", "cpu"),
 }
 
 LLM_RUNTIMES = ("auto", "cpu")

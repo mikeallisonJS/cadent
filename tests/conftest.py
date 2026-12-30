@@ -408,6 +408,9 @@ class FakeDesktop:
     def register_identity(self):
         pass
 
+    def keep_full_speed(self):
+        pass
+
     def text_scale_factor(self):
         return 1.0
 

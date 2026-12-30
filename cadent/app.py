@@ -483,6 +483,9 @@ class CadentApp:
             self.bridge.paused_press.emit()
             return
         log.debug("dictation start")
+        engine = self._stt
+        if engine is not None:
+            engine.prepare()
         self.mic_monitor.suspend()
         try:
             self.recorder.start()

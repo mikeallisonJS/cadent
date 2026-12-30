@@ -180,19 +180,20 @@ def _tqdm() -> type:
     return tqdm
 
 
-def _repo_files(repo: str) -> dict[str, int]:
+def _repo_files(repo: str, revision: str | None) -> dict[str, int]:
     from huggingface_hub import HfApi
 
-    info = HfApi().model_info(repo, files_metadata=True)
+    info = HfApi().model_info(repo, revision=revision, files_metadata=True)
     return {f.rfilename: f.size or 0 for f in info.siblings or ()}
 
 
-def _download_file(repo: str, name: str, *, download: Download,
+def _download_file(repo: str, name: str, *, download: Download, revision: str | None,
                    cache_dir: Path | None, local_dir: Path | None) -> Path:
     from huggingface_hub import hf_hub_download
 
     return Path(hf_hub_download(
         repo, name,
+        revision=revision,
         cache_dir=str(cache_dir) if cache_dir else None,
         local_dir=str(local_dir) if local_dir else None,
         tqdm_class=download.tqdm_class,
@@ -206,6 +207,7 @@ def _disable_xet() -> None:
 
 
 def fetch(repo: str, patterns: list[str], download: Download, *,
+          revision: str | None = None,
           cache_dir: Path | None = None, local_dir: Path | None = None) -> None:
     """Download every file in `repo` matching `patterns`, reporting as it goes.
 
@@ -213,7 +215,8 @@ def fetch(repo: str, patterns: list[str], download: Download, *,
     faster-whisper resolves against, `local_dir` for a plain directory of files,
     which is how Parakeet's weights and the cleanup GGUFs are stored. They stay
     two arguments rather than one because they mean two different layouts to
-    hub, not two spellings of the same place.
+    hub, not two spellings of the same place. `revision` names the commit to
+    take the files from, and None takes whatever the repo's main branch holds.
 
     Raises `Cancelled` if the download was stopped, `FileNotFoundError` if
     nothing in the repo matches — an empty destination handed to an engine
@@ -223,7 +226,7 @@ def fetch(repo: str, patterns: list[str], download: Download, *,
     _disable_xet()
     download.raise_if_cancelled()
 
-    sizes = _repo_files(repo)
+    sizes = _repo_files(repo, revision)
     wanted = {name: size for name, size in sizes.items()
               if any(fnmatch.fnmatch(name, p) for p in patterns)}
     if not wanted:
@@ -235,6 +238,6 @@ def fetch(repo: str, patterns: list[str], download: Download, *,
              len(wanted), sum(wanted.values()), repo)
     for name, size in wanted.items():
         download.raise_if_cancelled()
-        _download_file(repo, name, download=download,
+        _download_file(repo, name, download=download, revision=revision,
                        cache_dir=cache_dir, local_dir=local_dir)
         download.credit(size)

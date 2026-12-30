@@ -1,14 +1,16 @@
 """Speech-to-text engines behind a pluggable interface.
 
-Two engines, one protocol. **faster-whisper** (CTranslate2) is the default and
+Three engines, one protocol. **faster-whisper** (CTranslate2) is the default and
 the only one that runs well on any PC. **Parakeet** (NVIDIA's TDT model, as
 ONNX, through ONNX Runtime's DirectML provider) is the GPU option: faster, and
 punctuated and capitalised without being asked — see
 docs/research/parakeet-runtime.md for why DirectML and not CUDA.
+**transcribe.cpp** is a prototype that no default points at: Parakeet again, as
+GGUF, on Vulkan or the CPU and in a process of its own (`speech_session.py`).
 
-Both share the same hard-won load rule. A model that *constructs* on an
+All share the same hard-won load rule. A model that *constructs* on an
 accelerator has proved nothing: ctranslate2 loads cuBLAS lazily and ONNX
-Runtime's CUDA provider loads cuDNN lazily, so on both paths a broken runtime
+Runtime's CUDA provider loads cuDNN lazily, so on those paths a broken runtime
 first shows itself at the first dictation (#38). Each engine therefore commits
 to a device only after a **real encode**, and drops a rung when that fails.
 """
@@ -16,6 +18,8 @@ to a device only after a **real encode**, and drops a rung when that fails.
 from __future__ import annotations
 
 import logging
+import threading
+import weakref
 from pathlib import Path
 from typing import Protocol
 
@@ -23,6 +27,8 @@ import numpy as np
 
 from . import downloads, models, platform
 from .config import MODELS_DIR
+from .speech_session import SpeechSession, WorkerError
+from .speech_worker import SAMPLE_RATE as WORKER_SAMPLE_RATE
 
 log = logging.getLogger(__name__)
 
@@ -32,6 +38,12 @@ _PROBE_AUDIO = np.zeros(_PROBE_SAMPLE_RATE // 10, dtype=np.float32)
 
 class SttEngine(Protocol):
     supports_hotwords: bool
+
+    def prepare(self) -> None:
+        """A dictation has begun and `transcribe` will follow. Called on the
+        hotkey's thread, so it returns at once; an engine that lets go of its
+        model between dictations starts getting it back here."""
+        ...
 
     def transcribe(self, audio: np.ndarray, sample_rate: int,
                    hotwords: str | None = None) -> str: ...
@@ -69,6 +81,9 @@ class FasterWhisperEngine:
                 log.warning("CUDA unusable; falling back to CPU", exc_info=True)
         self.model = load("cpu", "float16" if device == "cuda" else "int8")
         self.device = "cpu"
+
+    def prepare(self) -> None:
+        pass
 
     def transcribe(self, audio: np.ndarray, sample_rate: int,
                    hotwords: str | None = None) -> str:
@@ -168,6 +183,9 @@ class ParakeetEngine:
             return
         raise RuntimeError(f"Parakeet could not start on any provider: {last}") from last
 
+    def prepare(self) -> None:
+        pass
+
     def transcribe(self, audio: np.ndarray, sample_rate: int,
                    hotwords: str | None = None) -> str:
         if audio.size == 0:
@@ -176,6 +194,85 @@ class ParakeetEngine:
 
     def count_tokens(self, text: str) -> int:
         return len(text) // 4 + 1
+
+
+_DEVICE_LADDERS: dict[str, tuple[str, ...]] = {
+    "auto": ("vulkan", "cpu"),
+    "vulkan": ("vulkan", "cpu"),
+    "cpu": ("cpu",),
+}
+
+MAX_THREADS = 8
+
+
+def _worker_threads() -> int:
+    import psutil
+
+    return min(psutil.cpu_count(logical=False) or MAX_THREADS, MAX_THREADS)
+
+
+class TranscribeCppEngine:
+    supports_hotwords = True
+
+    def __init__(self, model_name: str = "parakeet-tdt-0.6b-v2-Q4_K_M.gguf",
+                 device: str = "auto", local_files_only: bool = False) -> None:
+        weights = _gguf_file(model_name, local_files_only)
+        runtimes = _allowed_runtimes("transcribe-cpp")
+        ladder = tuple(d for d in _DEVICE_LADDERS.get(device, _DEVICE_LADDERS["auto"])
+                       if d in runtimes)
+        self._session = SpeechSession(str(weights), ladder, _worker_threads())
+        weakref.finalize(self, self._session.close_in_background).atexit = False
+        self._session.load()
+
+    @property
+    def device(self) -> str:
+        return self._session.landed_on
+
+    def prepare(self) -> None:
+        threading.Thread(target=_load_quietly, args=(self._session,),
+                         daemon=True).start()
+
+    def transcribe(self, audio: np.ndarray, sample_rate: int,
+                   hotwords: str | None = None) -> str:
+        if audio.size == 0:
+            return ""
+        if sample_rate != WORKER_SAMPLE_RATE:
+            raise ValueError(f"transcribe.cpp needs {WORKER_SAMPLE_RATE} Hz audio, "
+                             f"not {sample_rate}")
+        terms = tuple(t for t in (hotwords or "").split(", ") if t)
+        return self._session.run(np.ascontiguousarray(audio, np.float32).tobytes(),
+                                 terms)
+
+    def count_tokens(self, text: str) -> int:
+        """An estimate, as Parakeet boosts terms and has no prompt to overfill."""
+        return len(text) // 4 + 1
+
+
+def _load_quietly(session: SpeechSession) -> None:
+    try:
+        session.load()
+    except WorkerError:
+        log.warning("could not reload the speech model ahead of the dictation",
+                    exc_info=True)
+
+
+def _gguf_dir() -> Path:
+    return MODELS_DIR / "transcribe-cpp"
+
+
+def _gguf_file(model_name: str, local_files_only: bool) -> Path:
+    model = models.speech_model(model_name)
+    if model is None or model.engine != "transcribe-cpp":
+        raise ValueError(f"Unknown transcribe.cpp model: {model_name}")
+    path = _gguf_dir() / model.id
+    if path.exists():
+        return path
+    if local_files_only:
+        raise FileNotFoundError(f"speech model not downloaded: {path}")
+    from huggingface_hub import hf_hub_download
+
+    return Path(hf_hub_download(model.hf_repo, model.id, revision=model.revision,
+                                local_dir=str(_gguf_dir())))
 
 
 _WHISPER_PATTERNS = ["config.json", "preprocessor_config.json", "model.bin",
@@ -207,6 +304,9 @@ def prefetch(model_name: str, download: downloads.Download) -> bool:
     if model.engine == "parakeet":
         downloads.fetch(model.hf_repo, _WEIGHT_PATTERNS, download,
                         local_dir=_parakeet_dir(model_name))
+    elif model.engine == "transcribe-cpp":
+        downloads.fetch(model.hf_repo, [model.id], download,
+                        revision=model.revision, local_dir=_gguf_dir())
     else:
         downloads.fetch(model.hf_repo, _WHISPER_PATTERNS, download,
                         cache_dir=MODELS_DIR)
@@ -227,6 +327,7 @@ def _fetch_weights(repo: str, model_name: str, local_files_only: bool) -> Path:
 ENGINES: dict[str, type] = {
     "faster-whisper": FasterWhisperEngine,
     "parakeet": ParakeetEngine,
+    "transcribe-cpp": TranscribeCppEngine,
 }
 
 

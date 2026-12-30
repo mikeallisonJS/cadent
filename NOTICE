@@ -17,6 +17,10 @@ NVIDIA Parakeet TDT 0.6B v2 / v3 — CC-BY-4.0. Attribution required:
 these models are by NVIDIA (https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2,
 https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3).
 
+NVIDIA Parakeet TDT-CTC 110M — CC-BY-4.0. Attribution required: this model is by
+NVIDIA (https://huggingface.co/nvidia/parakeet-tdt_ctc-110m). The GGUF
+conversions of it and of Parakeet TDT 0.6B v2 are published by handy-computer.
+
 Cleanup models
 --------------
 
