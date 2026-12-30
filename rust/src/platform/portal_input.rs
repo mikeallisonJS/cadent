@@ -1,0 +1,899 @@
+//! The Wayland tiers: the hotkey through the GlobalShortcuts portal, typing
+//! and the paste chord through a RemoteDesktop session with a restore token,
+//! and the clipboard through data-control or the Clipboard portal riding that
+//! session (ADR 0007, ADR 0008).
+//!
+//! The grant is one fact across the adapters here: Cadent is usable only while
+//! the shortcut is bound and, where the run's mechanisms need one, the input
+//! session is live.
+
+use super::datacontrol::{self, DataControlClipboard, HIDE_FROM_HISTORY, HIDE_VALUE, TEXT_MIMES};
+use super::portal::{self as P, Options, Portal, Results};
+use super::{capabilities_for, Clipboard, FocusedApp, HotkeyTap, KeyEvent, Keyboard, Paste, Platform, Tier};
+use crate::keys::{keys_for, keysym_for_char, trigger_for};
+use std::collections::{HashMap, HashSet};
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use zbus::Message;
+use zbus::{ObjectPath, OwnedVariant as OwnedValue, Variant as Value};
+
+pub const DICTATE: &str = "dictate";
+const DESCRIPTION: &str = "Dictate with Cadent";
+const TOKENS_FILENAME: &str = "portal-tokens.json";
+const TOKEN_KEY: &str = "remote_desktop";
+const HEALTH_TTL: Duration = Duration::from_secs(2);
+const KEYBOARD_DEVICE: u32 = 1;
+const PERSIST_UNTIL_REVOKED: u32 = 2;
+const READ_TIMEOUT: Duration = Duration::from_secs(1);
+
+/// `DATA_DIR/portal-tokens.json`: the RemoteDesktop restore token. Not in
+/// `config.json`: an opaque credential has no place in a hand-edited file.
+pub struct TokenStore {
+    path: PathBuf,
+}
+
+impl TokenStore {
+    pub fn new(data_dir: &Path) -> Self {
+        TokenStore {
+            path: data_dir.join(TOKENS_FILENAME),
+        }
+    }
+
+    pub fn get(&self) -> Option<String> {
+        let text = std::fs::read_to_string(&self.path).ok()?;
+        let raw: serde_json::Value = serde_json::from_str(&text).ok()?;
+        raw.get(TOKEN_KEY)?
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+    }
+
+    pub fn put(&self, token: &str) {
+        use std::os::unix::fs::OpenOptionsExt;
+        let tmp = self.path.with_extension("json.tmp");
+        let written = (|| -> std::io::Result<()> {
+            if let Some(parent) = self.path.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            let mut file = std::fs::OpenOptions::new()
+                .create(true)
+                .write(true)
+                .truncate(true)
+                .mode(0o600)
+                .open(&tmp)?;
+            file.write_all(serde_json::json!({ TOKEN_KEY: token }).to_string().as_bytes())?;
+            std::fs::rename(&tmp, &self.path)
+        })();
+        if let Err(e) = written {
+            crate::warn!("could not save the portal restore token: {e}");
+        }
+    }
+}
+
+fn object_path(path: &str) -> Result<ObjectPath<'_>, String> {
+    ObjectPath::try_from(path).map_err(|e| e.to_string())
+}
+
+fn trigger_descriptions(results: &Results) -> HashMap<String, String> {
+    let mut bound = HashMap::new();
+    let Some(value) = results.get("shortcuts").and_then(|v| v.try_clone().ok()) else {
+        return bound;
+    };
+    let Ok(entries) = <Vec<(String, HashMap<String, OwnedValue>)>>::try_from(value) else {
+        return bound;
+    };
+    for (id, properties) in entries {
+        if let Some(words) = P::text(&properties, "trigger_description") {
+            bound.insert(id, words);
+        }
+    }
+    bound
+}
+
+#[derive(Default)]
+struct InputState {
+    combo: Option<String>,
+    on_shortcut: Option<Arc<dyn Fn(bool) + Send + Sync>>,
+    shortcuts_session: Option<String>,
+    input_session: Option<String>,
+    bindings: HashMap<String, String>,
+    granted: bool,
+    checked_at: Option<Instant>,
+    refreshing: bool,
+    recovering: HashSet<&'static str>,
+}
+
+pub struct PortalInput {
+    portal: Arc<Portal>,
+    tokens: TokenStore,
+    needs_input: bool,
+    clipboard: Option<Arc<PortalClipboard>>,
+    state: Mutex<InputState>,
+}
+
+fn spawn(name: &str, work: impl FnOnce() + Send + 'static) {
+    let _ = std::thread::Builder::new().name(name.into()).spawn(work);
+}
+
+impl PortalInput {
+    fn new(
+        portal: Arc<Portal>,
+        tokens: TokenStore,
+        needs_input: bool,
+        clipboard: Option<Arc<PortalClipboard>>,
+    ) -> Arc<Self> {
+        let input = Arc::new(PortalInput {
+            portal,
+            tokens,
+            needs_input,
+            clipboard,
+            state: Mutex::default(),
+        });
+        let weak = Arc::downgrade(&input);
+        input
+            .portal
+            .on_signal(Box::new(move |interface, member, path, message| {
+                if let Some(input) = weak.upgrade() {
+                    input.on_signal(interface, member, path, message);
+                }
+            }));
+        input
+    }
+
+    fn on_signal(self: &Arc<Self>, interface: &str, member: &str, path: &str, message: &Message) {
+        if interface == P::GLOBAL_SHORTCUTS && (member == "Activated" || member == "Deactivated") {
+            let Ok((_session, id, _time, _options)) =
+                message
+                    .body()
+                    .deserialize::<(ObjectPath, String, u64, HashMap<String, OwnedValue>)>()
+            else {
+                return;
+            };
+            let callback = self.state.lock().unwrap().on_shortcut.clone();
+            if let (Some(callback), DICTATE) = (callback, id.as_str()) {
+                callback(member == "Activated");
+            }
+        } else if interface == P::SESSION_IFACE && member == "Closed" {
+            let kind = {
+                let state = self.state.lock().unwrap();
+                if state.shortcuts_session.as_deref() == Some(path) {
+                    "shortcuts"
+                } else if state.input_session.as_deref() == Some(path) {
+                    "input"
+                } else {
+                    return;
+                }
+            };
+            self.on_closed(kind);
+        }
+    }
+
+    /// Start listening for `combo`. Returns at once; the sessions are made on
+    /// a worker thread.
+    pub fn attach(self: &Arc<Self>, combo: &str, on_shortcut: Arc<dyn Fn(bool) + Send + Sync>) {
+        {
+            let mut state = self.state.lock().unwrap();
+            state.combo = Some(combo.to_string());
+            state.on_shortcut = Some(on_shortcut);
+        }
+        let input = self.clone();
+        spawn("cadent-portal-attach", move || {
+            let opened = (|| -> Result<(), String> {
+                input.open_shortcuts()?;
+                if input.needs_input && input.tokens.get().is_some() {
+                    input.bind()?;
+                    input.open_input()?;
+                }
+                Ok(())
+            })();
+            if let Err(e) = opened {
+                crate::warn!("portal input could not start: {e}");
+            }
+            input.refresh();
+        });
+    }
+
+    fn create_session(&self, interface: &str, handle: &str) -> Result<String, String> {
+        let (code, results) = self.portal.bounded_request(interface, "CreateSession", |token| {
+            let mut options: Options = HashMap::new();
+            options.insert("handle_token", Value::from(token.to_string()));
+            options.insert("session_handle_token", Value::from(handle.to_string()));
+            (options,)
+        })?;
+        match (code, P::text(&results, "session_handle")) {
+            (0, Some(session)) => Ok(session),
+            _ => Err(format!("{interface}.CreateSession refused (response {code})")),
+        }
+    }
+
+    fn open_shortcuts(&self) -> Result<(), String> {
+        let handle = self.portal.new_token();
+        let session = self.create_session(P::GLOBAL_SHORTCUTS, &handle)?;
+        self.state.lock().unwrap().shortcuts_session = Some(session);
+        Ok(())
+    }
+
+    /// Ask for the binding. On a desktop that already holds it, this answers
+    /// without a dialog; otherwise the compositor shows its own.
+    fn bind(self: &Arc<Self>) -> Result<(), String> {
+        let (session, combo) = {
+            let state = self.state.lock().unwrap();
+            (state.shortcuts_session.clone(), state.combo.clone())
+        };
+        let (Some(session), Some(combo)) = (session, combo) else {
+            return Ok(());
+        };
+        let trigger = trigger_for(&combo);
+        let input = self.clone();
+        self.portal.consent_request(
+            P::GLOBAL_SHORTCUTS,
+            "BindShortcuts",
+            |token| {
+                let mut properties: Options = HashMap::new();
+                properties.insert("description", Value::from(DESCRIPTION));
+                properties.insert("preferred_trigger", Value::from(trigger.clone()));
+                let mut options: Options = HashMap::new();
+                options.insert("handle_token", Value::from(token.to_string()));
+                (
+                    object_path(&session)
+                        .expect("a session handle is a path")
+                        .into_owned(),
+                    vec![(DICTATE, properties)],
+                    "",
+                    options,
+                )
+            },
+            move |code, results| {
+                if code != 0 {
+                    crate::info!("the shortcut binding was not granted (response {code})");
+                    return;
+                }
+                let bound = trigger_descriptions(&results);
+                crate::info!("portal: shortcuts bound: {bound:?}");
+                {
+                    let mut state = input.state.lock().unwrap();
+                    state.bindings = bound;
+                    state.recovering.remove("shortcuts");
+                }
+                input.refresh();
+            },
+        )
+    }
+
+    fn open_input(self: &Arc<Self>) -> Result<(), String> {
+        let handle = self.portal.new_token();
+        let session = self.create_session(P::REMOTE_DESKTOP, &handle)?;
+        let restore = self.tokens.get();
+        let (code, _) = self
+            .portal
+            .bounded_request(P::REMOTE_DESKTOP, "SelectDevices", |token| {
+                let mut options: Options = HashMap::new();
+                options.insert("handle_token", Value::from(token.to_string()));
+                options.insert("types", Value::from(KEYBOARD_DEVICE));
+                options.insert("persist_mode", Value::from(PERSIST_UNTIL_REVOKED));
+                if let Some(restore) = restore.clone() {
+                    options.insert("restore_token", Value::from(restore));
+                }
+                (
+                    object_path(&session)
+                        .expect("a session handle is a path")
+                        .into_owned(),
+                    options,
+                )
+            })?;
+        if code != 0 {
+            return Err(format!("SelectDevices refused (response {code})"));
+        }
+        if let Some(clipboard) = &self.clipboard {
+            clipboard.request(&session)?;
+        }
+        let input = self.clone();
+        let started = session.clone();
+        self.portal.consent_request(
+            P::REMOTE_DESKTOP,
+            "Start",
+            |token| {
+                let mut options: Options = HashMap::new();
+                options.insert("handle_token", Value::from(token.to_string()));
+                (
+                    object_path(&session)
+                        .expect("a session handle is a path")
+                        .into_owned(),
+                    "",
+                    options,
+                )
+            },
+            move |code, results| {
+                if code != 0 {
+                    crate::info!("the input session was not granted (response {code})");
+                    return;
+                }
+                if let Some(token) = P::text(&results, "restore_token") {
+                    input.tokens.put(&token);
+                }
+                crate::info!(
+                    "portal: input session started (restore token {})",
+                    if P::text(&results, "restore_token").is_some() {
+                        "saved"
+                    } else {
+                        "not offered"
+                    }
+                );
+                {
+                    let mut state = input.state.lock().unwrap();
+                    state.input_session = Some(started);
+                    state.recovering.remove("input");
+                }
+                input.refresh();
+            },
+        )
+    }
+
+    pub fn input_session(&self) -> Option<String> {
+        self.state.lock().unwrap().input_session.clone()
+    }
+
+    /// `(keysym, pressed)` in order. False when there is no live session or
+    /// the portal does not answer in time: the rung fails, it never raises.
+    pub fn send_keysyms(&self, presses: &[(u32, bool)]) -> bool {
+        let Some(session) = self.input_session() else {
+            return false;
+        };
+        let Ok(path) = object_path(&session) else {
+            return false;
+        };
+        for (keysym, pressed) in presses {
+            let options: Options = HashMap::new();
+            let body = (&path, options, *keysym as i32, u32::from(*pressed));
+            if let Err(e) = self.portal.call(P::REMOTE_DESKTOP, "NotifyKeyboardKeysym", &body) {
+                crate::warn!("typing through the portal failed: {e}");
+                return false;
+            }
+        }
+        true
+    }
+
+    /// Raise whichever dialogs are still owed. Fire-and-forget, and never
+    /// retried on its own: a denial leaves the menu item for the user.
+    pub fn request_permission(self: &Arc<Self>) {
+        let input = self.clone();
+        spawn("cadent-portal-grant", move || {
+            let asked = (|| -> Result<(), String> {
+                let (have_shortcuts, have_input) = {
+                    let state = input.state.lock().unwrap();
+                    (state.shortcuts_session.is_some(), state.input_session.is_some())
+                };
+                if !have_shortcuts {
+                    input.open_shortcuts()?;
+                }
+                input.bind()?;
+                if input.needs_input && !have_input {
+                    input.open_input()?;
+                }
+                Ok(())
+            })();
+            if let Err(e) = asked {
+                crate::warn!("the portal permission request failed: {e}");
+            }
+        });
+    }
+
+    /// The last health reading; a stale one starts a refresh. Never blocks.
+    pub fn granted(self: &Arc<Self>) -> bool {
+        let mut state = self.state.lock().unwrap();
+        let stale = state
+            .checked_at
+            .map(|t| t.elapsed() >= HEALTH_TTL)
+            .unwrap_or(true);
+        if stale && !state.refreshing {
+            state.refreshing = true;
+            let input = self.clone();
+            spawn("cadent-portal-health", move || input.refresh());
+        }
+        state.granted
+    }
+
+    /// The honest health check: the desktop lists our shortcut, and the input
+    /// session the run needs is live. Never the listener's own flag.
+    fn refresh(&self) {
+        let (session, have_input) = {
+            let mut state = self.state.lock().unwrap();
+            state.refreshing = true;
+            (
+                state.shortcuts_session.clone(),
+                state.input_session.is_some() || !self.needs_input,
+            )
+        };
+        let mut granted = false;
+        let mut listed = None;
+        if let (Some(session), true) = (session, have_input) {
+            let outcome = self
+                .portal
+                .bounded_request(P::GLOBAL_SHORTCUTS, "ListShortcuts", |token| {
+                    let mut options: Options = HashMap::new();
+                    options.insert("handle_token", Value::from(token.to_string()));
+                    (
+                        object_path(&session)
+                            .expect("a session handle is a path")
+                            .into_owned(),
+                        options,
+                    )
+                });
+            match outcome {
+                Ok((_, results)) => {
+                    let bound = trigger_descriptions(&results);
+                    granted = bound.contains_key(DICTATE);
+                    listed = Some(bound);
+                }
+                Err(e) => crate::info!("portal health check failed: {e}"),
+            }
+        }
+        let mut state = self.state.lock().unwrap();
+        if let Some(bound) = listed {
+            state.bindings = bound;
+        }
+        if state.granted != granted {
+            crate::info!(
+                "portal: permission {}",
+                if granted { "granted" } else { "not granted" }
+            );
+        }
+        state.granted = granted;
+        state.checked_at = Some(Instant::now());
+        state.refreshing = false;
+    }
+
+    /// A dead session is recovered once, silently, on the restore token; a
+    /// second death is admitted and `granted()` goes false.
+    fn on_closed(self: &Arc<Self>, kind: &'static str) {
+        {
+            let mut state = self.state.lock().unwrap();
+            if kind == "shortcuts" {
+                state.shortcuts_session = None;
+            } else {
+                state.input_session = None;
+            }
+            state.granted = false;
+            if state.recovering.contains(kind) || state.on_shortcut.is_none() {
+                crate::warn!("the {kind} session closed again; leaving it closed");
+                return;
+            }
+            state.recovering.insert(kind);
+        }
+        crate::warn!("the {kind} session closed; recovering it once");
+        let input = self.clone();
+        spawn("cadent-portal-recover", move || {
+            let recovered = if kind == "shortcuts" {
+                input.open_shortcuts().and_then(|()| input.bind())
+            } else {
+                input.open_input()
+            };
+            if let Err(e) = recovered {
+                crate::warn!("could not recover the {kind} session: {e}");
+            }
+        });
+    }
+
+    pub fn binding(&self) -> Option<String> {
+        self.state.lock().unwrap().bindings.get(DICTATE).cloned()
+    }
+}
+
+type SessionLookup = Arc<dyn Fn() -> Option<String> + Send + Sync>;
+
+#[derive(Default)]
+struct PortalClipState {
+    seq: u64,
+    mimes: Vec<String>,
+    own: Option<String>,
+    wired: bool,
+}
+
+/// The clipboard through the Clipboard portal, riding the RemoteDesktop
+/// session: what gives GNOME its paste rung. Only changes by someone else are
+/// counted, so Cadent's own write never reads as a foreign one.
+pub struct PortalClipboard {
+    portal: Arc<Portal>,
+    session: Mutex<Option<SessionLookup>>,
+    state: Mutex<PortalClipState>,
+}
+
+impl PortalClipboard {
+    fn new(portal: Arc<Portal>) -> Arc<Self> {
+        Arc::new(PortalClipboard {
+            portal,
+            session: Mutex::new(None),
+            state: Mutex::default(),
+        })
+    }
+
+    fn live_session(&self) -> Option<String> {
+        self.session.lock().unwrap().as_ref().and_then(|f| f())
+    }
+
+    /// Ask for the clipboard on `session`, before it is started.
+    fn request(self: &Arc<Self>, session: &str) -> Result<(), String> {
+        let options: Options = HashMap::new();
+        self.portal.call(
+            P::CLIPBOARD,
+            "RequestClipboard",
+            &(object_path(session)?, options),
+        )?;
+        let mut state = self.state.lock().unwrap();
+        if !state.wired {
+            state.wired = true;
+            let weak = Arc::downgrade(self);
+            self.portal
+                .on_signal(Box::new(move |interface, member, _path, message| {
+                    if interface != P::CLIPBOARD {
+                        return;
+                    }
+                    let Some(clipboard) = weak.upgrade() else { return };
+                    match member {
+                        "SelectionOwnerChanged" => clipboard.on_owner(message),
+                        "SelectionTransfer" => clipboard.on_transfer(message),
+                        _ => {}
+                    }
+                }));
+        }
+        Ok(())
+    }
+
+    fn on_owner(&self, message: &Message) {
+        let Ok((_session, options)) = message
+            .body()
+            .deserialize::<(ObjectPath, HashMap<String, OwnedValue>)>()
+        else {
+            return;
+        };
+        let ours = options
+            .get("session_is_owner")
+            .and_then(|v| v.try_clone().ok())
+            .and_then(|v| bool::try_from(v).ok())
+            .unwrap_or(false);
+        if ours {
+            return;
+        }
+        let mimes = options
+            .get("mime_types")
+            .and_then(|v| v.try_clone().ok())
+            .and_then(|v| <Vec<String>>::try_from(v).ok())
+            .unwrap_or_default();
+        let mut state = self.state.lock().unwrap();
+        state.seq += 1;
+        state.mimes = mimes;
+        state.own = None;
+    }
+
+    fn on_transfer(self: &Arc<Self>, message: &Message) {
+        let body = message.body();
+        let Ok((session, mime, serial)) = body.deserialize::<(ObjectPath, String, u32)>() else {
+            return;
+        };
+        let (clipboard, session) = (self.clone(), session.to_string());
+        spawn("cadent-portal-clipboard", move || {
+            clipboard.answer(&session, &mime, serial)
+        });
+    }
+
+    fn pipe(&self, reply: Result<Message, String>) -> Result<std::fs::File, String> {
+        let fd = reply?
+            .body()
+            .deserialize::<zbus::OwnedFd>()
+            .map_err(|e| format!("the portal sent no pipe: {e}"))?;
+        Ok(std::fs::File::from(std::os::fd::OwnedFd::from(fd)))
+    }
+
+    fn answer(&self, session: &str, mime: &str, serial: u32) {
+        let text = self.state.lock().unwrap().own.clone();
+        let Ok(path) = object_path(session) else { return };
+        let mut ok = false;
+        if let Some(text) = text {
+            match self.pipe(self.portal.call(P::CLIPBOARD, "SelectionWrite", &(&path, serial))) {
+                Ok(mut file) => {
+                    let data = if mime == HIDE_FROM_HISTORY {
+                        HIDE_VALUE
+                    } else {
+                        text.as_bytes()
+                    };
+                    ok = file.write_all(data).is_ok();
+                }
+                Err(e) => crate::warn!("could not hand the clipboard to the portal: {e}"),
+            }
+        }
+        if let Err(e) = self
+            .portal
+            .call(P::CLIPBOARD, "SelectionWriteDone", &(&path, serial, ok))
+        {
+            crate::warn!("could not finish the clipboard transfer: {e}");
+        }
+    }
+}
+
+fn read_with_timeout(mut file: std::fs::File, timeout: Duration) -> Option<Vec<u8>> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    spawn("cadent-clipboard-read", move || {
+        let mut data = Vec::new();
+        let _ = tx.send(file.read_to_end(&mut data).ok().map(|_| data));
+    });
+    rx.recv_timeout(timeout).ok().flatten()
+}
+
+impl Clipboard for PortalClipboard {
+    fn get_text(&self) -> Option<String> {
+        let (own, mimes) = {
+            let state = self.state.lock().unwrap();
+            (state.own.clone(), state.mimes.clone())
+        };
+        if own.is_some() {
+            return own;
+        }
+        let session = self.live_session()?;
+        let mime = TEXT_MIMES
+            .iter()
+            .find(|m| mimes.iter().any(|have| have == *m))
+            .unwrap_or(&TEXT_MIMES[0]);
+        let file = self
+            .pipe(self.portal.call(
+                P::CLIPBOARD,
+                "SelectionRead",
+                &(object_path(&session).ok()?, *mime),
+            ))
+            .ok()?;
+        read_with_timeout(file, READ_TIMEOUT).map(|data| String::from_utf8_lossy(&data).into_owned())
+    }
+
+    fn set_text(&self, text: &str, exclude_from_history: bool) -> Result<(), String> {
+        let session = self
+            .live_session()
+            .ok_or("no input session to own the clipboard on")?;
+        let mut mimes: Vec<&str> = TEXT_MIMES.to_vec();
+        if exclude_from_history {
+            mimes.push(HIDE_FROM_HISTORY);
+        }
+        self.state.lock().unwrap().own = Some(text.to_string());
+        let mut options: Options = HashMap::new();
+        options.insert("mime_types", Value::from(mimes));
+        self.portal
+            .call(P::CLIPBOARD, "SetSelection", &(object_path(&session)?, options))
+            .map(|_| ())
+    }
+
+    fn sequence_number(&self) -> u64 {
+        self.state.lock().unwrap().seq
+    }
+}
+
+/// Typing and chords as RemoteDesktop keysyms on the input session.
+struct PortalKeyboard {
+    grants: Option<Arc<PortalInput>>,
+}
+
+impl Keyboard for PortalKeyboard {
+    fn send_text(&self, text: &str) -> Result<bool, String> {
+        let Some(grants) = &self.grants else {
+            return Ok(false);
+        };
+        let mut presses = Vec::with_capacity(text.len() * 2);
+        for c in text.chars() {
+            let keysym = keysym_for_char(c);
+            presses.push((keysym, true));
+            presses.push((keysym, false));
+        }
+        Ok(grants.send_keysyms(&presses))
+    }
+
+    fn send_chord(&self, keys: &[u32]) -> Result<(), String> {
+        let Some(grants) = &self.grants else { return Ok(()) };
+        let mut presses: Vec<(u32, bool)> = keys.iter().map(|k| (*k, true)).collect();
+        presses.extend(keys.iter().rev().map(|k| (*k, false)));
+        if grants.send_keysyms(&presses) {
+            Ok(())
+        } else {
+            Err("the input session did not take the chord".into())
+        }
+    }
+
+    fn modifiers_down(&self) -> bool {
+        false
+    }
+}
+
+/// A clipboard that holds text in this process only: the seam stays harmless
+/// on a run whose ladder has no paste rung.
+#[derive(Default)]
+struct MemoryClipboard {
+    text: Mutex<(Option<String>, u64)>,
+}
+
+impl Clipboard for MemoryClipboard {
+    fn get_text(&self) -> Option<String> {
+        self.text.lock().unwrap().0.clone()
+    }
+
+    fn set_text(&self, text: &str, _exclude_from_history: bool) -> Result<(), String> {
+        let mut held = self.text.lock().unwrap();
+        held.0 = Some(text.to_string());
+        held.1 += 1;
+        Ok(())
+    }
+
+    fn sequence_number(&self) -> u64 {
+        self.text.lock().unwrap().1
+    }
+}
+
+/// Wayland gives a background client no portal for "which window is focused".
+/// Today's app asks KWin's window-management protocol; the prototype does not,
+/// so per-app overrides never match on these tiers.
+struct PortalFocusedApp {
+    grants: Option<Arc<PortalInput>>,
+}
+
+impl FocusedApp for PortalFocusedApp {
+    fn name(&self) -> String {
+        "unknown".into()
+    }
+
+    fn permission_granted(&self) -> bool {
+        self.grants.as_ref().map(|g| g.granted()).unwrap_or(true)
+    }
+}
+
+/// GlobalShortcuts: the chord bound through the portal, and the keysym events
+/// it stands for synthesized from `Activated` and `Deactivated`, so the chord
+/// state machine runs unchanged.
+struct PortalHotkeyTap {
+    grants: Option<Arc<PortalInput>>,
+}
+
+impl HotkeyTap for PortalHotkeyTap {
+    fn start(&self, combo: &str, on_event: KeyEvent) -> Result<(), String> {
+        let Some(grants) = &self.grants else {
+            return Err("this desktop has no GlobalShortcuts portal; the hotkey is off".into());
+        };
+        let keys = keys_for(combo)?;
+        grants.attach(
+            combo,
+            Arc::new(move |down: bool| {
+                if down {
+                    keys.iter().for_each(|k| on_event(*k, true, false));
+                } else {
+                    keys.iter().rev().for_each(|k| on_event(*k, false, false));
+                }
+            }),
+        );
+        Ok(())
+    }
+
+    fn binding(&self) -> Option<String> {
+        self.grants.as_ref().and_then(|g| g.binding())
+    }
+
+    fn request_permission(&self) {
+        if let Some(grants) = &self.grants {
+            grants.request_permission();
+        }
+    }
+}
+
+/// What this run pastes with, fixed at startup from what the compositor and
+/// the portals offer: data-control where the compositor lists it (KWin,
+/// wlroots), else the Clipboard portal, else no paste rung.
+pub fn choose_paste(probe: &datacontrol::Probe, clipboard_portal: impl FnOnce() -> bool) -> Option<Paste> {
+    match std::env::var("CADENT_PASTE").as_deref() {
+        Ok("portal") => return Some(Paste::Portal),
+        Ok("data-control") => return Some(Paste::DataControl),
+        Ok("none") => return None,
+        _ => {}
+    }
+    if probe.data_control {
+        Some(Paste::DataControl)
+    } else if clipboard_portal() {
+        Some(Paste::Portal)
+    } else {
+        None
+    }
+}
+
+pub fn create(
+    portal: Arc<Portal>,
+    data_dir: &Path,
+    tier: Tier,
+    tray_ink_is_dark: bool,
+) -> Result<Platform, String> {
+    let hotkey_available = portal.has_interface(P::GLOBAL_SHORTCUTS);
+    let probe = datacontrol::probe();
+    let paste = choose_paste(&probe, || portal.has_interface(P::CLIPBOARD));
+    let remote_desktop = portal.has_interface(P::REMOTE_DESKTOP);
+    crate::info!(
+        "platform: hotkey portal {hotkey_available}, remote desktop {remote_desktop}, paste {paste:?}, compositor offers data-control {} virtual-keyboard {}",
+        probe.data_control, probe.virtual_keyboard
+    );
+    if probe.virtual_keyboard {
+        crate::info!("platform: the compositor offers a virtual keyboard; the prototype types through RemoteDesktop anyway");
+    }
+    let mut capabilities = capabilities_for(tier, hotkey_available, paste);
+    if !remote_desktop {
+        capabilities
+            .notes
+            .push("This desktop has no RemoteDesktop portal, so Cadent cannot type or paste here.".into());
+    }
+    let portal_clipboard = (paste == Some(Paste::Portal)).then(|| PortalClipboard::new(portal.clone()));
+    let grants = PortalInput::new(
+        portal,
+        TokenStore::new(data_dir),
+        remote_desktop,
+        portal_clipboard.clone(),
+    );
+    if let Some(clipboard) = &portal_clipboard {
+        let weak = Arc::downgrade(&grants);
+        *clipboard.session.lock().unwrap() =
+            Some(Arc::new(move || weak.upgrade().and_then(|g| g.input_session())));
+    }
+    let clipboard: Arc<dyn Clipboard> = match paste {
+        Some(Paste::DataControl) => Arc::new(DataControlClipboard::connect()?),
+        Some(Paste::Portal) => portal_clipboard.expect("made above"),
+        None => Arc::new(MemoryClipboard::default()),
+    };
+    let grants = hotkey_available.then_some(grants);
+    Ok(Platform {
+        capabilities,
+        keyboard: Arc::new(PortalKeyboard {
+            grants: grants.clone(),
+        }),
+        clipboard,
+        focused_app: Arc::new(PortalFocusedApp {
+            grants: grants.clone(),
+        }),
+        hotkey_tap: Arc::new(PortalHotkeyTap { grants }),
+        pill: None,
+        tray_ink_is_dark,
+    })
+}
+
+/// `cadent press-keys <chord> <hold-ms>`: holds a chord through a RemoteDesktop
+/// session of its own. A test driver: it is how a hold of the real hotkey is
+/// produced on a session with nobody at the keyboard.
+pub fn press_keys(combo: &str, hold: Duration) -> i32 {
+    let outcome = (|| -> Result<(), String> {
+        let portal = Portal::connect()?;
+        let scratch = std::env::temp_dir().join(format!("cadent-press-keys-{}", std::process::id()));
+        let input = PortalInput::new(portal, TokenStore::new(&scratch), true, None);
+        input.open_input()?;
+        let deadline = Instant::now() + Duration::from_secs(60);
+        while input.input_session().is_none() {
+            if Instant::now() > deadline {
+                return Err("the input session was not granted in time".into());
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let _ = std::fs::remove_dir_all(&scratch);
+        let keys = match combo.strip_prefix("0x") {
+            Some(hex) => vec![u32::from_str_radix(hex, 16).map_err(|e| e.to_string())?],
+            None => keys_for(combo)?,
+        };
+        let down: Vec<(u32, bool)> = keys.iter().map(|k| (*k, true)).collect();
+        let up: Vec<(u32, bool)> = keys.iter().rev().map(|k| (*k, false)).collect();
+        if !input.send_keysyms(&down) {
+            return Err("the chord was not pressed".into());
+        }
+        std::thread::sleep(hold);
+        if !input.send_keysyms(&up) {
+            return Err("the chord was not released".into());
+        }
+        Ok(())
+    })();
+    match outcome {
+        Ok(()) => {
+            println!("pressed {combo} for {} ms", hold.as_millis());
+            0
+        }
+        Err(e) => {
+            eprintln!("press-keys: {e}");
+            1
+        }
+    }
+}
