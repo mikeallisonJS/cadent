@@ -3,7 +3,8 @@
 //! grants. None of it runs unless asked for by name.
 
 use super::ffi::{
-    CGEventSourceSecondsSinceLastEventType, CGPreflightListenEventAccess, ANY_INPUT_EVENT, HID_SYSTEM_STATE,
+    CGEventSourceSecondsSinceLastEventType, CGPreflightListenEventAccess, CGPreflightScreenCaptureAccess,
+    ANY_INPUT_EVENT, HID_SYSTEM_STATE,
 };
 use super::focus::{accessibility_granted, frontmost, identity, screen_locked, secure_input_notice};
 use super::input::post_chord;
@@ -16,7 +17,7 @@ use objc2::runtime::AnyClass;
 use objc2::{msg_send, sel, MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationOptions, NSApplicationActivationPolicy, NSBackingStoreType,
-    NSEventMask, NSMenu, NSMenuItem, NSTextView, NSWindow, NSWindowStyleMask,
+    NSEventMask, NSMenu, NSMenuItem, NSPasteboard, NSTextView, NSWindow, NSWindowStyleMask,
 };
 use objc2_foundation::{NSDate, NSDefaultRunLoopMode, NSPoint, NSRect, NSSize, NSString};
 use std::io::Write;
@@ -27,6 +28,20 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 pub fn idle_seconds() -> f64 {
     unsafe { CGEventSourceSecondsSinceLastEventType(HID_SYSTEM_STATE, ANY_INPUT_EVENT) }
 }
+
+/// Seconds since the pointer last moved, clicked or scrolled. Cadent's test
+/// drivers never post such an event, so this is a person's doing alone.
+pub fn pointer_idle_seconds() -> f64 {
+    const POINTER_EVENTS: [u32; 11] = [1, 2, 3, 4, 5, 6, 7, 22, 25, 26, 27];
+    POINTER_EVENTS
+        .iter()
+        .map(|kind| unsafe { CGEventSourceSecondsSinceLastEventType(HID_SYSTEM_STATE, *kind) })
+        .fold(f64::INFINITY, f64::min)
+}
+
+/// How long the keyboard must have been quiet as well, for the window to
+/// come forward. Short, because the driver's own key presses count.
+const QUIET_KEYS_S: f64 = 3.0;
 
 fn frontmost_pid() -> Option<i32> {
     frontmost().map(|app| app.processIdentifier())
@@ -61,9 +76,10 @@ fn granted(yes: bool) -> &'static str {
 /// `cadent permissions`: the grants as macOS sees this process. Asks for nothing.
 pub fn permissions() -> i32 {
     println!(
-        "accessibility={} input_monitoring={} microphone={} secure_input={:?} screen_locked={} frontmost={} input={}",
+        "accessibility={} input_monitoring={} screen_recording={} microphone={} secure_input={:?} screen_locked={} frontmost={} input={}",
         granted(accessibility_granted()),
         granted(unsafe { CGPreflightListenEventAccess() }),
+        granted(unsafe { CGPreflightScreenCaptureAccess() }),
         microphone_grant(),
         secure_input_notice().unwrap_or_else(|| "off".into()),
         screen_locked(),
@@ -74,7 +90,8 @@ pub fn permissions() -> i32 {
 }
 
 /// `cadent press-keys <combo> <hold-ms> <pid>`: hold a chord as a keyboard
-/// would, but only while `pid` is the app in front.
+/// would, but only while `pid` is the app in front. The keys are let go the
+/// moment it is not.
 pub fn press_keys(combo: &str, hold: Duration, only_into: i32) -> i32 {
     let keysyms = match keys_for(combo) {
         Ok(keysyms) => keysyms,
@@ -95,7 +112,17 @@ pub fn press_keys(combo: &str, hold: Duration, only_into: i32) -> i32 {
         eprintln!("cadent: no Accessibility permission; macOS would drop the keys");
         return 1;
     }
-    match post_chord(&codes, false, hold) {
+    let started = Instant::now();
+    let held = post_chord(&codes, false, || {
+        while started.elapsed() < hold && frontmost_pid() == Some(only_into) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    });
+    match held {
+        Ok(()) if started.elapsed() < hold => {
+            eprintln!("cadent: process {only_into} left the front; the keys were let go early");
+            4
+        }
         Ok(()) => {
             println!("pressed {combo} for {} ms", hold.as_millis());
             0
@@ -143,8 +170,8 @@ fn edit_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
 
 /// `cadent text-target <log> <lifetime-s> <idle-s>`: a window with one text
 /// box, which writes down what arrives in it. It comes to the front only when
-/// nobody has touched the machine for `idle-s`, gives the front back when it
-/// closes, and says in its log whether it got it.
+/// nobody has touched the pointer for `idle-s` or a key for a few seconds,
+/// gives the front back when it closes, and says in its log whether it got it.
 pub fn text_target(log: PathBuf, lifetime: Duration, take_focus_after_idle: f64) -> i32 {
     let Some(mtm) = MainThreadMarker::new() else {
         return 1;
@@ -174,9 +201,9 @@ pub fn text_target(log: PathBuf, lifetime: Duration, take_focus_after_idle: f64)
     window.setContentView(Some(&text));
 
     let before = frontmost();
-    let idle = idle_seconds();
+    let idle = pointer_idle_seconds();
     let me = std::process::id() as i32;
-    if idle >= take_focus_after_idle {
+    if idle >= take_focus_after_idle && idle_seconds() >= QUIET_KEYS_S.min(take_focus_after_idle) {
         window.makeKeyAndOrderFront(None);
         window.makeFirstResponder(Some(&text));
         #[allow(deprecated)]
@@ -196,7 +223,10 @@ pub fn text_target(log: PathBuf, lifetime: Duration, take_focus_after_idle: f64)
                 &log,
                 &format!("\"pid\": {me}, \"focused\": {focused}, \"idle_s\": {idle:.1}"),
             );
-            println!("pid={me} focused={focused} idle_s={idle:.1}");
+            println!(
+                "pid={me} focused={focused} idle_s={idle:.1} window={}",
+                window.windowNumber()
+            );
         }
         let now = text.string().to_string();
         if now != last {
@@ -234,23 +264,69 @@ pub fn text_target(log: PathBuf, lifetime: Duration, take_focus_after_idle: f64)
     }
 }
 
-/// `cadent pill-check`: show the pill in each state without a dictation and
-/// print what the window server was given, then who is in front.
-pub fn pill_check() -> i32 {
+/// `cadent clipboard types` prints what kinds of data the clipboard holds
+/// and its change count, never the data. `cadent clipboard clear` empties it,
+/// which is how a test puts back a clipboard it found empty.
+pub fn clipboard(verb: &str) -> i32 {
+    let pasteboard = NSPasteboard::generalPasteboard();
+    match verb {
+        "types" => {
+            let types: Vec<String> = pasteboard
+                .types()
+                .map(|types| types.iter().map(|t| t.to_string()).collect())
+                .unwrap_or_default();
+            println!("types={types:?} change_count={}", pasteboard.changeCount());
+            0
+        }
+        "clear" => {
+            pasteboard.clearContents();
+            0
+        }
+        _ => 2,
+    }
+}
+
+/// `cadent shown-check [<dir>]`: put up the status item and the pill with no
+/// dictation, and print what AppKit and the window server say of each: where
+/// it is, whether any of it is unobscured on screen, and who is in front.
+/// With a directory, each view's own drawing is saved there as a PNG.
+pub fn shown_check(pictures: Option<PathBuf>) -> i32 {
     let Some(mtm) = MainThreadMarker::new() else {
         return 1;
     };
     let app = NSApplication::sharedApplication(mtm);
     app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
     let before = frontmost_pid();
+    let (commands, _unheard) = std::sync::mpsc::channel();
+    shell::show_tray(crate::tray::View::starting(), commands);
     std::thread::spawn(move || {
-        for state in [PillState::Recording, PillState::Working, PillState::Hidden] {
+        let on_main = |work: Box<dyn FnOnce(MainThreadMarker) + Send>| {
             DispatchQueue::main().exec_async(move || {
                 if let Some(mtm) = MainThreadMarker::new() {
-                    println!("{}", shell::pill_for_tests(mtm, state));
+                    work(mtm);
                 }
             });
-            std::thread::sleep(Duration::from_millis(700));
+        };
+        for mark in [
+            crate::tray::Mark::Attention,
+            crate::tray::Mark::Ready,
+            crate::tray::Mark::Paused,
+        ] {
+            shell::change_view(move |view| view.mark = mark);
+            std::thread::sleep(Duration::from_millis(900));
+            let pictures = pictures.clone();
+            on_main(Box::new(move |mtm| {
+                println!("{}", shell::describe_tray(mtm, pictures.as_deref()));
+            }));
+        }
+        for state in [PillState::Recording, PillState::Working, PillState::Hidden] {
+            let pictures = pictures.clone();
+            on_main(Box::new(move |mtm| shell::pill_for_tests(mtm, state)));
+            std::thread::sleep(Duration::from_millis(900));
+            on_main(Box::new(move |mtm| {
+                println!("{}", shell::describe_pill(mtm, pictures.as_deref()));
+            }));
+            std::thread::sleep(Duration::from_millis(100));
             let front = frontmost_pid();
             println!(
                 "  after {state:?}: frontmost_unchanged={} cadent_in_front={}",
@@ -258,11 +334,8 @@ pub fn pill_check() -> i32 {
                 front == Some(std::process::id() as i32)
             );
         }
-        DispatchQueue::main().exec_async(|| {
-            if let Some(mtm) = MainThreadMarker::new() {
-                super::stop_app(mtm);
-            }
-        });
+        shell::hide_tray();
+        on_main(Box::new(super::stop_app));
     });
     app.run();
     0

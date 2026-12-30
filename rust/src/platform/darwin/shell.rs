@@ -12,12 +12,14 @@ use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{define_class, msg_send, sel, AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
-    NSBackingStoreType, NSBezierPath, NSBitmapImageRep, NSColor, NSDeviceRGBColorSpace, NSImage, NSMenu,
-    NSMenuItem, NSPanel, NSScreen, NSStatusBar, NSStatusItem, NSStatusWindowLevel, NSView,
-    NSWindowCollectionBehavior, NSWindowStyleMask,
+    NSBackingStoreType, NSBezierPath, NSBitmapImageFileType, NSBitmapImageRep, NSColor,
+    NSDeviceRGBColorSpace, NSImage, NSMenu, NSMenuItem, NSPanel, NSScreen, NSStatusBar, NSStatusItem,
+    NSStatusWindowLevel, NSView, NSWindow, NSWindowCollectionBehavior, NSWindowOcclusionState,
+    NSWindowStyleMask,
 };
-use objc2_foundation::{NSObject, NSPoint, NSRect, NSSize, NSString};
+use objc2_foundation::{NSDictionary, NSObject, NSPoint, NSRect, NSSize, NSString};
 use std::cell::{Cell, RefCell};
+use std::path::Path;
 use std::sync::mpsc::Sender;
 
 /// The side of the mark in the menu bar, in points.
@@ -70,6 +72,16 @@ define_class!(
         #[unsafe(method(togglePause:))]
         fn toggle_pause(&self, _sender: Option<&AnyObject>) {
             send(Command::TogglePause);
+        }
+
+        #[unsafe(method(toggleCleanup:))]
+        fn toggle_cleanup(&self, _sender: Option<&AnyObject>) {
+            send(Command::ToggleCleanup);
+        }
+
+        #[unsafe(method(cancelDownload:))]
+        fn cancel_download(&self, _sender: Option<&AnyObject>) {
+            send(Command::CancelDownload);
         }
 
         #[unsafe(method(askPermission:))]
@@ -181,7 +193,7 @@ fn draw(mtm: MainThreadMarker, shown: &mut Shown) {
             button.setImage(Some(&template_image(view.mark)));
             shown.drawn = Some(view.mark);
         }
-        button.setToolTip(Some(&NSString::from_str(&format!("Cadent: {}", view.status))));
+        button.setToolTip(Some(&NSString::from_str(&view.tooltip)));
     }
     let menu = &shown.menu;
     menu.removeAllItems();
@@ -189,7 +201,18 @@ fn draw(mtm: MainThreadMarker, shown: &mut Shown) {
     status.setEnabled(false);
     menu.addItem(&status);
     menu.addItem(&NSMenuItem::separatorItem(mtm));
-    let mut actions = vec![(view.pause_label(), sel!(togglePause:))];
+    let cleanup = if view.cleanup {
+        "Stop cleaning up transcripts (AI)"
+    } else {
+        "Clean up transcripts (AI)"
+    };
+    let mut actions = vec![
+        (view.pause_label(), sel!(togglePause:)),
+        (cleanup, sel!(toggleCleanup:)),
+    ];
+    if view.downloading {
+        actions.push(("Cancel download", sel!(cancelDownload:)));
+    }
     if view.permission_owed {
         actions.push(("Open System Settings", sel!(askPermission:)));
     }
@@ -303,22 +326,79 @@ impl Pill for DarwinPill {
     }
 }
 
-/// What the pill is doing, for the test driver: where it is, whether it is
-/// on screen, and that it can neither take the focus nor a click.
-pub(crate) fn describe_pill(_mtm: MainThreadMarker) -> String {
+/// Save a view's own drawing as a PNG: what AppKit paints for it, without
+/// reading the screen.
+fn save_drawing(view: &NSView, path: &Path) {
+    let bounds = view.bounds();
+    let Some(rep) = view.bitmapImageRepForCachingDisplayInRect(bounds) else {
+        return;
+    };
+    view.cacheDisplayInRect_toBitmapImageRep(bounds, &rep);
+    let png =
+        unsafe { rep.representationUsingType_properties(NSBitmapImageFileType::PNG, &NSDictionary::new()) };
+    if let Some(png) = png {
+        let _ = std::fs::write(path, png.to_vec());
+    }
+}
+
+/// A window as AppKit and the window server have it: its frame, and whether
+/// any part of it is on screen with nothing over it.
+fn describe_window(window: &NSWindow) -> String {
+    let frame = window.frame();
+    format!(
+        "window={} x={:.0} y={:.0} w={:.0} h={:.0} level={} visible={} unobscured_on_screen={}",
+        window.windowNumber(),
+        frame.origin.x,
+        frame.origin.y,
+        frame.size.width,
+        frame.size.height,
+        window.level(),
+        window.isVisible(),
+        window.occlusionState().contains(NSWindowOcclusionState::Visible),
+    )
+}
+
+/// The status item, for the test driver.
+pub(crate) fn describe_tray(mtm: MainThreadMarker, pictures: Option<&Path>) -> String {
+    SHOWN.with_borrow(|shown| {
+        let Some(shown) = shown else {
+            return "tray: not shown".to_string();
+        };
+        let Some(button) = shown.item.button(mtm) else {
+            return "tray: no button".to_string();
+        };
+        if let Some(dir) = pictures {
+            save_drawing(
+                &button,
+                &dir.join(format!("tray-{:?}.png", shown.view.mark).to_lowercase()),
+            );
+        }
+        format!(
+            "tray: mark={:?} item_visible={} template={} {}",
+            shown.view.mark,
+            shown.item.isVisible(),
+            button.image().map(|image| image.isTemplate()).unwrap_or(false),
+            button
+                .window()
+                .map(|window| describe_window(&window))
+                .unwrap_or_else(|| "no window".into()),
+        )
+    })
+}
+
+/// The pill, for the test driver: where it is, whether it is on screen, and
+/// that it can neither take the focus nor a click.
+pub(crate) fn describe_pill(_mtm: MainThreadMarker, pictures: Option<&Path>) -> String {
     PILL.with_borrow(|pill| match pill {
         None => "pill: never shown".to_string(),
         Some((panel, view)) => {
-            let frame = panel.frame();
+            let state = view.ivars().get();
+            if let (Some(dir), true) = (pictures, state != PillState::Hidden) {
+                save_drawing(view, &dir.join(format!("pill-{state:?}.png").to_lowercase()));
+            }
             format!(
-                "pill: state={:?} visible={} x={:.0} y={:.0} w={:.0} h={:.0} level={} can_become_key={} is_key={} ignores_mouse={} opaque={} nonactivating={}",
-                view.ivars().get(),
-                panel.isVisible(),
-                frame.origin.x,
-                frame.origin.y,
-                frame.size.width,
-                frame.size.height,
-                panel.level(),
+                "pill: state={state:?} {} can_become_key={} is_key={} ignores_mouse={} opaque={} nonactivating={}",
+                describe_window(panel),
                 panel.canBecomeKeyWindow(),
                 panel.isKeyWindow(),
                 panel.ignoresMouseEvents(),
@@ -329,9 +409,8 @@ pub(crate) fn describe_pill(_mtm: MainThreadMarker) -> String {
     })
 }
 
-pub(crate) fn pill_for_tests(mtm: MainThreadMarker, state: PillState) -> String {
+pub(crate) fn pill_for_tests(mtm: MainThreadMarker, state: PillState) {
     draw_pill(mtm, state);
-    describe_pill(mtm)
 }
 
 #[cfg(test)]

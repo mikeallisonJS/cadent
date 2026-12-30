@@ -470,8 +470,10 @@ go to the log there. They compile on Linux in a container and were not compiled 
 
 The third platform layer, behind the same traits: the same resident process does the
 dictation loop on macOS. The sections above are the Linux and Windows prototypes and are
-unchanged. The Mac's screen was locked for the whole session and nobody was at it, so nothing
-that needs a window in front could be exercised: see "Could not be tested".
+unchanged. The measurements were first taken with the Mac's screen locked. It was then
+unlocked: the checks that need a window in front were run into a window the test opened, and
+the measurements were taken again. Only the microphone is still untested: its prompt is
+waiting to be answered.
 
 ### What is here
 
@@ -513,10 +515,8 @@ Decisions made here:
 - `platform/mod.rs`: `host`, above. `PASTE_CHORD` was Ctrl+V on every OS and is Cmd+V on
   macOS. The tray's refresh interval was tied to the tier; it is now `Capabilities.health_poll`,
   with the same values as before on Linux and Windows and 2 s on macOS, where a grant can
-  come and go under a running process. `FocusedApp::permission_name` has a default that
-  keeps the old wording.
-- `resident.rs`: `run` hands its loop to `host`; the "needs permission" status takes the
-  platform's name for the grant.
+  come and go under a running process.
+- `resident.rs`: `run` hands its loop to `host`.
 - `keys.rs`: the macOS key codes, beside the Windows ones.
 - `config.rs`: the macOS data directory, `~/Library/Application Support/Cadent`.
 - `speech/mod.rs`: on macOS the worker's threads are the chip's performance cores.
@@ -531,8 +531,12 @@ Decisions made here:
 - `Cargo.toml`: a `metal` feature and the macOS dependencies. `build.rs` is new: on macOS
   the resident executable's link drops the frameworks it never calls.
 
-Linux and Windows were not built here. Both were type-checked and linted from this Mac with
-the native dependencies stubbed out (`bench/mac/cross-check.sh`), and both were clean.
+Linux and Windows were not built here. For the first macOS commit both were type-checked
+and linted from this Mac with the native dependencies stubbed out
+(`bench/mac/cross-check.sh`), and both were clean. Since the downloader and SQLite arrived
+that script needs a C cross-compiler this Mac does not have, so the second macOS commit was
+not checked that way. What it changes outside `platform/darwin` is the removal of a trait
+method only macOS used, a macOS-only dependency feature, and the macOS test drivers.
 
 ### Build
 
@@ -541,12 +545,13 @@ Needs Rust 1.82 or later, CMake and the Xcode command-line tools. No Vulkan SDK.
 ```sh
 cd rust
 cargo build --release --no-default-features --features metal
-cargo test --release --no-default-features --features metal                # 50 tests, one more with --ignored
+cargo test --release --no-default-features --features metal                # 100 tests, one more with --ignored
 cargo test --release --no-default-features --features metal -- --ignored   # writes the real pasteboard, and puts it back
 ```
 
 The default feature is still `vulkan`, which does not build on macOS, so the two flags are
-needed. `cadent` is 1.0 MiB and `cadent-speech` 9.7 MiB.
+needed. `cadent` is 2.8 MiB and `cadent-speech` 14.2 MiB, with the shared modules that
+arrived after this layer; before them they were 1.0 and 9.7 MiB.
 
 ### Run
 
@@ -561,17 +566,21 @@ because the executable is not in a bundle:
 - **Accessibility**, for the event tap and for Cmd+V. System Settings, Privacy & Security,
   Accessibility. Without it the tray shows the attention mark and offers the settings page,
   and no tap is made.
-- **Microphone.** macOS asks at the first dictation.
+- **Microphone.** macOS asks at the first dictation. While the prompt is unanswered the
+  resident loop waits inside that dictation and takes no other event, `SIGTERM` included.
+  Left unanswered, the open failed after 9 minutes and the loop went on.
 
 Test drivers added with macOS, besides the switches in the tables above:
 
 | Argument | Effect |
 |---|---|
 | `cadent permissions` | The grants as macOS sees this process, whether the screen is locked, the app in front and the default microphone. Asks for nothing |
-| `cadent text-target <log> <lifetime-s> <idle-s>` | A window with one text box that writes down what arrives. Comes to the front only if nobody has touched the machine for `idle-s` |
-| `cadent press-keys <combo> <ms> <pid>` | Hold a chord as a keyboard would, only while `pid` is the app in front |
-| `cadent pill-check` | Show the pill in each state with no dictation and print what AppKit holds |
-| `cadent idle-seconds` | Seconds since the last key or pointer event |
+| `cadent text-target <log> <lifetime-s> <idle-s>` | A window with one text box that writes down what arrives. Comes to the front only if nobody has moved the pointer for `idle-s`, or pressed a key for 3 s |
+| `cadent press-keys <combo> <ms> <pid>` | Hold a chord as a keyboard would, only while `pid` is the app in front. Lets go at once if it is not |
+| `cadent shown-check [<dir>]` | Put up the status item and the pill with no dictation and print where each is and whether it is on screen with nothing over it. With a directory, save each view's own drawing there |
+| `cadent clipboard types` and `clear` | The kinds of data on the clipboard, never the data; and empty it, which is how a test puts back a clipboard it found empty |
+| `cadent idle-seconds`, `pointer-idle-seconds` | Seconds since the last key or pointer event, and since the last pointer event alone |
+| `CADENT_LOG_POSTED_KEYS` | Log the key events another program posted, and whether the tap ignored them. A person's keys are never logged |
 
 `SIGUSR1` and `SIGUSR2` stand in for the hotkey under `CADENT_TEST_SIGNALS`, as on Linux.
 
@@ -580,7 +589,10 @@ Test drivers added with macOS, besides the switches in the tables above:
 On agentx: MacBook Pro, Apple M1 Max (8 performance and 2 efficiency cores), 32 GB, macOS
 27.3.1 (26C91), on mains power. Parakeet v2 Q4_K_M throughout, 8 threads on the CPU. The load
 average was 1.2 to 2.8 from other work on the machine. Scripts are in `bench/mac/`; they read
-`data-<name>/config.json`, `audio/` and `target/release/` under `CADENT_SCRATCH`. Every run
+`data-<name>/config.json`, `audio/` and `target/release/` under `CADENT_SCRATCH`. Sections 1
+to 3 were taken with the screen locked and taken again with it unlocked; the two agree, and
+the tables hold the locked-screen figures with the unlocked ones beside or below. Every run
+but `live.sh`
 had `injection_method` `notify-only` and `CADENT_ONLY_APP` set, so nothing was inserted
 anywhere, and a clip stood in for the microphone.
 
@@ -596,6 +608,8 @@ resident process loads the model at launch, so "before" is after that load and i
 | After a dictation from a clip | **14.8 MiB** | 46.6 | 0.019% |
 | The same code as **one** executable, before a dictation | 12.7 MiB | 44.6 | 0.019% |
 | One executable, after a dictation | 14.5 MiB | 46.5 | 0.019% |
+| Screen unlocked: before, then after a dictation | 12.9, then 14.8 MiB | 44.4, 46.4 | 0.023% |
+| After the rebase onto the shared modules, unlocked: before, then after | 13.0, then 14.9 MiB | 45.6, 47.6 | 0.053% |
 | Today's app | not measured | | |
 
 Every sample in a run was the same to 0.1 MiB. Of the 13 MiB, 7.5 is the heap of a process
@@ -619,6 +633,8 @@ Today's app has one rung on macOS, the CPU (ADR 0003); `auto` and `cpu` gave the
 | Today: v2 int8, ONNX Runtime, CPU | 0.104 | 0.237 | 0.496 |
 | **Prototype, `auto`: Metal** | **0.096** | **0.147** | **0.247** |
 | **Prototype, `cpu`** | **0.129** | **0.386** | **0.829** |
+| Prototype, `auto`, screen unlocked | 0.095 | 0.140 | 0.238 |
+| Prototype, `cpu`, screen unlocked | 0.128 | 0.387 | 0.831 |
 | Engine alone, back to back, Metal (`bench/mac/engine.sh`) | 0.056 | 0.102 | 0.203 |
 | Engine alone, back to back, CPU | 0.105 | 0.363 | 0.841 |
 
@@ -626,7 +642,8 @@ Each prototype row's seven runs lay within 10 ms, but for Metal on the longest c
 24 ms. Metal loses about 40 ms to a GPU that has been idle: the 2.8 s clip takes
 0.056 s back to back, 0.078 s after a pause of half a second, and 0.095 s after 2 s or more,
 flat out to 15 s. A dictation always follows a pause, so the rows in bold are the ones a
-person gets. Inserting was not timed, because nothing was inserted.
+person gets. Inserting adds 170 to 176 ms for a paste, 150 of which is the settle delay, and
+16 to 18 ms for typing 54 to 64 characters (`bench/mac/live.sh`).
 
 #### 3. Launch to ready, and memory with the model loaded
 
@@ -634,9 +651,10 @@ From process start to the model having answered its warm-up (`bench/mac/launch.s
 
 | | Metal | CPU |
 |---|---|---|
-| The first load on this Mac | 5.5 s, of which the load was 4.7 s. Seen once, with four warm-up lengths | not applicable |
+| The first load from a build directory | 5.5 s, of which the load was 4.7 s. Seen twice: see "Contradictions" | 5.7 s, the second time |
 | A worker under a new file name, or a rebuilt one | 0.38 to 0.58 s (load 0.24 to 0.32 s) | not measured |
 | Later runs | 0.23 to 0.24 s | 0.27 to 0.29 s |
+| Later runs, screen unlocked | 0.24 to 0.25 s | 0.29 to 0.30 s |
 | Later runs with the four warm-up lengths the other platforms use | 0.58 to 0.60 s | unchanged |
 | Today's app: its engine's load alone, same harness | not applicable | 1.1 to 1.2 s |
 | First dictation after an idle unload, 10.2 s clip, a hold of 0.4 s | 0.133 s | 0.391 s |
@@ -663,18 +681,39 @@ itself between the fourth and fifth idle minute, which is the research note's fi
 
 #### 4. Behaviour against the ADRs and the darwin tests
 
-Exercised live, with no input sent and nothing in front (`bench/mac/behave.sh`, and the
-runs above):
+Exercised on the live desktop (`bench/mac/live.sh`), into a window the script opened in a
+scratch app bundle, after two minutes with the pointer still. All nine steps were run twice,
+before and after the rebase onto the shared modules, with the same results:
 
-- The whole loop but its two ends: the stand-in hotkey, the clip, the worker on Metal, the
-  transcript, and the injector's decision. All 48 timed dictations returned their text.
-- The event tap was made and reported listening, with Accessibility granted to T3 Code.
-- The app in front named by bundle identifier: `com.apple.loginwindow`.
-- Secure input found and its owner named: `secure keyboard input is on (loginwindow)`.
-- The pill: AppKit reports it at the status level, 72 by 28 points, centred 24 points above
-  the Dock, visible in both states and not visible after; never key, never able to become
-  key, ignoring the mouse; the app in front unchanged.
-- The status item was made and reports itself visible.
+- A hold of Ctrl+Cmd, seen by the real event tap as flags-changed events with their sides,
+  started and stopped a dictation. The same with right Ctrl and right Cmd.
+- The transcript was pasted into the window with Cmd+V, and the clipboard went back to the
+  sentinel it held.
+- A paste of `naïve café — ✓ 日本語 😀`, and the same typed, surrogate pair included, with a
+  line long enough to need four events.
+- The window named by its bundle identifier, `com.mikeallisonjs.cadent.livetarget`.
+- A per-app override written in capitals matched that identifier and typed instead of
+  pasting. One of `notify-only` inserted nothing and left the clipboard alone. One for
+  another app changed nothing.
+- `clipboard-no-restore` left the transcript on the clipboard, with the transient marker.
+- Events carrying Cadent's tag were ignored by the tap, even when it was told to count
+  posted keys. That is the rule that keeps Cadent's own Cmd+V out of the chord (the first
+  two passes, by accident: the driver's keys still carried the tag).
+- When the pointer moved between two steps the script sent nothing for the rest.
+- The clipboard was empty before the script and empty after it.
+
+Seen on the screen (`cadent shown-check`, and screenshots of only those two places):
+
+- The mark in the menu bar, in the menu bar's ink, in all three states by shape.
+- The pill above the Dock: one red dot while recording, three grey dots while working, and
+  gone afterwards. Never key, ignoring the mouse, the app in front unchanged.
+
+Exercised with no input sent (`bench/mac/behave.sh`, and the runs above):
+
+- The loop from the stand-in hotkey to the injector's decision. All 96 timed dictations
+  returned their text.
+- Secure input found and its owner named, while the screen was locked:
+  `secure keyboard input is on (loginwindow)`.
 - The real pasteboard: text round trip, the transient marker present and absent, the change
   count moving, and the pasteboard left as it was found (the `--ignored` test).
 - `SIGTERM` to the resident process: the worker closed its model and exited 0.
@@ -689,46 +728,48 @@ runs above):
 
 In tests only:
 
-- The ladder as ADR 0001 has it: paste first with Cmd+V as key codes 55 and 9, the clipboard
-  put back, a typing failure never turned into a paste, and an override matched on the
-  bundle identifier whatever its case.
+- A typing failure never turned into a paste.
 - A chord's events and their flags, as `test_chord_events_drain_modifier_flags_on_release`.
-- Typing cut at 20 units and never inside a surrogate pair.
-- Which side of a modifier is held, from a keyboard's flags and from a posted event's.
+- Typing never cut inside a surrogate pair at the 20-unit edge.
+- A posted modifier with no side on it.
 - The key table against the chord grammar, and back.
-- The mark as a template image holding all five rasters, and the pill's shapes.
+- The mark as a template image holding all five rasters.
 
 Not reproduced yet:
 
 - The single-instance lock and "Start at login" (`DarwinSingleInstance`, `DarwinAutostart`).
+  The shared code now asks the platform for both, and macOS answers that it has neither.
+- The pill's labels, level meter, placement and theme, which the shared code now offers a
+  pill. The macOS pill draws the three states and takes the defaults for the rest.
+- Notifications: the words go to the log, as on Linux.
 - The window rectangle, the running-apps picker and the display-name lookup, which only the
   windows that are out of scope use.
 - The microphone hint after a silent capture, the Reduce Motion probe and the hardware probes.
-- The cleanup chord, the overlay settings, the level meter, and any display but the main one.
+- The cleanup chord, and any display but the main one.
 - A restore of anything but text. Today's adapter is the same.
-- The wizard's and the banner's permission wording (ADR 0012); only the grant's name and
-  the menu item are here.
+- The wizard's and the banner's permission wording (ADR 0012); only the menu item is here.
 
 Could not be tested:
 
-- **Anything in front of a person.** The screen was locked: a key through the tap, a hold of
-  Ctrl+Cmd, Cmd+V into a window, typing, the clipboard after a paste, an override matching a
-  live app, and how the status item, its menu and the pill look. `bench/mac/live.sh` does
-  all of these into a window it opens, and refuses while the screen is locked or in use.
-- **The microphone.** The grant is not determined, and opening the device would have raised
-  the prompt on a locked screen. `cpal` found the default device (MacBook Pro Microphone,
-  48 kHz, one channel) and nothing was opened.
+- **The microphone.** The grant was not determined. Opening the device raised macOS's
+  prompt, which was left unanswered, so no sample was captured and the open failed. `cpal` found the default
+  device (MacBook Pro Microphone, 48 kHz, one channel).
+- **A key pressed by hand, and a click on the status item or its menu.** The tap saw keys
+  posted by a test driver and was told to count them.
 - **ADR 0002's open question**, whether a listen-only tap hears keys with Accessibility
   alone. T3 Code holds Input Monitoring as well, so this Mac cannot answer it.
-- Whether the window server ever drew the pill. Under the lock screen it lists every window
-  scaled to 92% and still on screen after it is closed, a plain AppKit window included.
-- The first-load cost again, a worker that hangs, an Intel Mac, and a Mac with no Metal.
+- A real app: a terminal, a browser, a remote desktop client. The window was Cadent's own.
+- A password field in front on an unlocked desktop, a worker that hangs, an Intel Mac, and a
+  Mac with no Metal.
 
 ### Contradictions
 
-- **"About 5 s once per app."** The first load took 4.7 s once. A copy of the worker under
-  a new file name took 0.32 s, and a rebuilt worker 0.24 s. Whatever macOS keys its shader
-  cache on, it is not the executable's name or contents. No cache directory was found for it.
+- **"About 5 s once per app."** The first load took 4.7 s. A copy of the worker under a new
+  file name in the same directory took 0.32 s, and a rebuilt worker in place 0.24 s. The
+  first load from a second build directory, of a worker with different code, took 5.7 s
+  again, on the CPU rung, because the backends start whichever rung is asked for. So the
+  cost comes back with a new build in a new place, and what exactly macOS keys it on was
+  not found.
 - **Metal's lead over today's app is smaller in use than in the bench.** The research note
   has 2.2 times back to back and 1.6 times after a pause. Through the whole loop it is 1.1
   times at 2.8 s, 1.6 at 10 s and 2.0 at 22 s, because every dictation finds the GPU idle.
@@ -749,6 +790,13 @@ Could not be tested:
   the main thread), `speech/session.rs` (the warm-up lengths are Vulkan's), `speech/mod.rs`
   (the thread count read `/proc`), `speech/worker.rs` (no way to end it cleanly but its
   pipe) or `Cargo.toml` (the default feature cannot be built on macOS).
+- **Writing zero does not take Cadent's tag off a keyboard event.** The test driver's keys
+  kept the tag until they were made without it. Nothing in the app depends on clearing it.
+- **A paste onto an empty clipboard leaves the transcript there.** There is nothing to
+  restore, so nothing is put back. Today's `inject.py` does the same.
+- **The first dictation waits on the microphone prompt.** The loop is inside that dictation
+  until the prompt is answered or, as here, until macOS gives up on the open 9 minutes
+  later (`Unknown property`): the tray's commands and `SIGTERM` wait with it.
 - **A worker ended politely is treated as a failed GPU.** After `SIGTERM` to the worker the
   next dictation runs on the CPU for the rest of the session. That is the shared code's rule
   for a worker that died, and on macOS it fires for one that did not.

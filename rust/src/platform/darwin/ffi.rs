@@ -56,6 +56,7 @@ extern "C" {
     pub fn CGEventSourceSecondsSinceLastEventType(state: i32, event_type: u32) -> f64;
     pub fn CGSessionCopyCurrentDictionary() -> *mut c_void;
     pub fn CGPreflightListenEventAccess() -> bool;
+    pub fn CGPreflightScreenCaptureAccess() -> bool;
 }
 
 #[link(name = "CoreFoundation", kind = "framework")]

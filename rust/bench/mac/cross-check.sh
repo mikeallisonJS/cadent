@@ -2,6 +2,8 @@
 # usage: cross-check.sh   type-check and lint the Linux and Windows code from a Mac
 # Nothing is linked: the engine's build script is pointed at an empty install
 # prefix, and a stand-in pkg-config answers for ALSA.
+# The downloader's TLS library and the bundled SQLite compile C for the target,
+# so this also needs a C cross-compiler for each.
 S=${CADENT_SCRATCH:-$HOME/bench-agentx}
 mkdir -p $S/stub-engine/lib $S/stub-bin
 echo '{"shared": false, "libraries": [], "system_libs": []}' > $S/stub-engine/lib/transcribe-link.json

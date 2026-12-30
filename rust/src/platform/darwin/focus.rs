@@ -86,10 +86,6 @@ impl FocusedApp for DarwinFocusedApp {
         accessibility_granted()
     }
 
-    fn permission_name(&self) -> &'static str {
-        "the Accessibility permission"
-    }
-
     fn injection_blocked(&self) -> Option<String> {
         if !accessibility_granted() {
             return Some(ACCESSIBILITY_MISSING.to_string());

@@ -36,6 +36,6 @@ echo "== a switch set from Rust reaches the engine"
 CADENT_ENGINE_LOG=1 $B/cadent-speech bench --in-process --model $D/models/transcribe-cpp/parakeet-tdt-0.6b-v2-Q4_K_M.gguf --clips $S/audio/03.wav --runs 1 --engine-env GGML_METAL_RESIDENCY_KEEP_ALIVE_S=7 > $S/logs/engine-env.txt 2>&1
 echo "in-process bench exit status $?"; grep -E "keep_alive|^clip=" $S/logs/engine-env.txt | sed 's/ text=.*//'
 
-echo "== the pill, with no dictation"; $B/cadent pill-check
+echo "== the status item and the pill, with no dictation"; $B/cadent shown-check
 
 echo "== crash reports named cadent: $R0 before, $(reports) after"

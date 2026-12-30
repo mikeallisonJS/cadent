@@ -88,12 +88,16 @@ pub(crate) fn utf16_chunks(units: &[u16], size: usize) -> Vec<&[u16]> {
 struct Event(CGEventRef);
 
 impl Event {
-    fn key(code: u16, down: bool) -> Result<Event, String> {
+    /// A keyboard event, carrying Cadent's tag unless it stands in for a
+    /// person's key press.
+    fn key(code: u16, down: bool, tagged_as_own: bool) -> Result<Event, String> {
         let event = unsafe { CGEventCreateKeyboardEvent(std::ptr::null(), code, down) };
         if event.is_null() {
             return Err("macOS would not make a keyboard event".into());
         }
-        unsafe { CGEventSetIntegerValueField(event, FIELD_SOURCE_USER_DATA, OWN_EVENT_TAG) };
+        if tagged_as_own {
+            unsafe { CGEventSetIntegerValueField(event, FIELD_SOURCE_USER_DATA, OWN_EVENT_TAG) };
+        }
         Ok(Event(event))
     }
 
@@ -109,10 +113,11 @@ impl Drop for Event {
 }
 
 /// Post a chord of key codes as a keyboard would send it.
-pub(crate) fn post_chord(keys: &[u16], tagged_as_own: bool, hold: Duration) -> Result<(), String> {
+pub(crate) fn post_chord(keys: &[u16], tagged_as_own: bool, hold: impl FnOnce()) -> Result<(), String> {
+    let mut hold = Some(hold);
     let events = chord_events(keys);
     for (index, (key, down, mask)) in events.iter().enumerate() {
-        let event = Event::key(*key, *down)?;
+        let event = Event::key(*key, *down, tagged_as_own)?;
         let held = if *down {
             keys
         } else {
@@ -122,15 +127,12 @@ pub(crate) fn post_chord(keys: &[u16], tagged_as_own: bool, hold: Duration) -> R
             .iter()
             .filter_map(|key| modifier_flags(*key))
             .fold(0, |all, (_, side)| all | side);
-        unsafe {
-            CGEventSetFlags(event.0, mask | if tagged_as_own { 0 } else { sides });
-            if !tagged_as_own {
-                CGEventSetIntegerValueField(event.0, FIELD_SOURCE_USER_DATA, 0);
-            }
-        }
+        unsafe { CGEventSetFlags(event.0, mask | if tagged_as_own { 0 } else { sides }) };
         event.post();
         if index + 1 == keys.len() {
-            std::thread::sleep(hold);
+            if let Some(hold) = hold.take() {
+                hold();
+            }
         }
     }
     Ok(())
@@ -143,7 +145,7 @@ impl Keyboard for DarwinKeyboard {
         let units: Vec<u16> = text.encode_utf16().collect();
         for chunk in utf16_chunks(&units, TYPE_CHUNK_UNITS) {
             for down in [true, false] {
-                let event = Event::key(0, down)?;
+                let event = Event::key(0, down, true)?;
                 unsafe { CGEventKeyboardSetUnicodeString(event.0, chunk.len() as _, chunk.as_ptr()) };
                 event.post();
             }
@@ -159,7 +161,7 @@ impl Keyboard for DarwinKeyboard {
         if codes.len() != keys.len() {
             return Err("the chord names a key macOS has no code for".into());
         }
-        post_chord(&codes, true, Duration::ZERO)
+        post_chord(&codes, true, || {})
     }
 
     fn modifiers_down(&self) -> bool {
@@ -171,6 +173,7 @@ impl Keyboard for DarwinKeyboard {
 struct Tap {
     on_event: KeyEvent,
     count_posted_keys: bool,
+    log_posted_keys: bool,
     port: Cell<CFMachPortRef>,
     modifiers_down: RefCell<HashSet<u16>>,
 }
@@ -205,6 +208,12 @@ unsafe extern "C" fn on_tap(
                 let ours = CGEventGetIntegerValueField(event, FIELD_SOURCE_USER_DATA) == OWN_EVENT_TAG;
                 let posted = CGEventGetIntegerValueField(event, FIELD_SOURCE_PID) != 0;
                 let injected = ours || (posted && !tap.count_posted_keys);
+                if tap.log_posted_keys && posted {
+                    crate::info!(
+                        "hotkey: posted event kind={kind} code={code} flags={:#x} down={down} own={ours} ignored={injected}",
+                        CGEventGetFlags(event)
+                    );
+                }
                 (tap.on_event)(keysym_for_mac_keycode(code), down, injected);
             }
         }
@@ -268,6 +277,7 @@ impl HotkeyTap for DarwinHotkeyTap {
                 let tap = Tap {
                     on_event,
                     count_posted_keys: std::env::var_os("CADENT_TEST_INJECTED_KEYS").is_some(),
+                    log_posted_keys: std::env::var_os("CADENT_LOG_POSTED_KEYS").is_some(),
                     port: Cell::new(std::ptr::null_mut()),
                     modifiers_down: RefCell::default(),
                 };

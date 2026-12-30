@@ -65,7 +65,12 @@ fn driver(args: &[String]) -> Option<i32> {
             Some(0)
         }
         (Some("permissions"), _) => Some(testing::permissions()),
-        (Some("pill-check"), _) => Some(testing::pill_check()),
+        (Some("pointer-idle-seconds"), _) => {
+            println!("{:.1}", testing::pointer_idle_seconds());
+            Some(0)
+        }
+        (Some("clipboard"), Some(verb)) => Some(testing::clipboard(verb)),
+        (Some("shown-check"), dir) => Some(testing::shown_check(dir.map(Into::into))),
         _ => None,
     }
 }

@@ -50,10 +50,6 @@ pub trait Clipboard: Send + Sync {
 pub trait FocusedApp: Send + Sync {
     fn name(&self) -> String;
     fn permission_granted(&self) -> bool;
-    /// What the grant is called where it is given (ADR 0012).
-    fn permission_name(&self) -> &'static str {
-        "your desktop's permission"
-    }
     /// Why input sent to the focused window would be silently dropped, where
     /// the OS can tell: an elevated window on Windows.
     fn injection_blocked(&self) -> Option<String> {
