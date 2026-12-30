@@ -145,6 +145,9 @@ class DarwinDesktop:
         except Exception:
             log.debug("could not open System Settings", exc_info=True)
 
+    def keep_full_speed(self) -> None:
+        pass
+
     def text_scale_factor(self) -> float:
         """An honest no-op: macOS exposes no readable global text scale, and
         Qt's devicePixelRatio already handles display scaling."""

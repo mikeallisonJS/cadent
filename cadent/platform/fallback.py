@@ -147,6 +147,9 @@ class NullDesktop:
     def request_permission(self) -> None:
         pass
 
+    def keep_full_speed(self) -> None:
+        pass
+
     def text_scale_factor(self) -> float:
         return 1.0
 
