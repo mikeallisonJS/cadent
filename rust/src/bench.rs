@@ -32,6 +32,7 @@ pub fn run(args: &[String]) -> i32 {
         .unwrap_or_else(crate::speech::worker_threads);
     let spec = ModelSpec {
         path: PathBuf::from(model),
+        cpu_path: None,
         ladder: vec![rung],
         threads,
     };

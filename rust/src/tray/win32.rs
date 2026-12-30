@@ -26,6 +26,12 @@ impl Tray {
     }
 }
 
+impl Tray {
+    pub fn notify(&self, title: &str, body: &str, tone: super::Tone) {
+        shell::notify(title, body, tone);
+    }
+}
+
 impl Drop for Tray {
     fn drop(&mut self) {
         if self.shown {

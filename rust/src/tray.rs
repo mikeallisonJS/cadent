@@ -30,6 +30,9 @@ pub enum Mark {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Command {
     TogglePause,
+    ToggleCleanup,
+    ToggleAutostart,
+    CancelDownload,
     AskPermission,
     Quit,
 }
@@ -73,27 +76,56 @@ const ATTENTION: [&[u8]; 5] = [
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct View {
     pub mark: Mark,
+    /// The disabled first line of the menu.
     pub status: String,
+    /// What hovering over the mark says.
+    pub tooltip: String,
     pub paused: bool,
+    pub cleanup: bool,
+    /// Whether Cadent runs at login, and what that is called here. `None`
+    /// where the platform has no such thing.
+    pub autostart: Option<(&'static str, bool)>,
+    pub downloading: bool,
     pub permission_owed: bool,
+}
+
+/// What a notification is about, which decides its icon.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tone {
+    Information,
+    Warning,
 }
 
 impl View {
     pub(crate) fn starting() -> View {
         View {
             mark: Mark::Attention,
-            status: "Starting".into(),
+            status: "Cadent — starting".into(),
+            tooltip: "Cadent — starting".into(),
             paused: false,
+            cleanup: false,
+            autostart: None,
+            downloading: false,
             permission_owed: false,
         }
     }
 
+    #[cfg(not(windows))]
     pub(crate) fn pause_label(&self) -> &'static str {
         if self.paused {
             "Resume dictation"
         } else {
             "Pause dictation"
         }
+    }
+}
+
+/// Where the tray has no notification of its own yet, the words go to the
+/// log. Windows shows them from its icon.
+#[cfg(not(windows))]
+impl Tray {
+    pub fn notify(&self, title: &str, body: &str, tone: Tone) {
+        crate::info!("notice ({tone:?}): {title}: {body}");
     }
 }
 

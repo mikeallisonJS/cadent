@@ -1,10 +1,10 @@
-//! `config.json` as today's Cadent writes it, parsed tolerantly and never written.
+//! `config.json` as today's Cadent writes it, parsed tolerantly.
 //!
 //! Unknown keys are ignored and a wrong-typed value falls back to its default,
-//! as `cadent/config.py` does. The prototype has no settings window, so the
-//! file is read once at start.
+//! as `cadent/config.py` does. The file is read once at start; `store.rs`
+//! owns every write to it.
 
-use serde_json::Value;
+use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
 
 pub const APP_NAME: &str = "Cadent";
@@ -41,6 +41,7 @@ pub struct AppOverride {
     pub chunk_delay_ms: u64,
     pub settle_delay_ms: u64,
     pub restore_clipboard: bool,
+    pub learned: bool,
 }
 
 impl AppOverride {
@@ -53,7 +54,23 @@ impl AppOverride {
             chunk_delay_ms: 0,
             settle_delay_ms: 150,
             restore_clipboard: true,
+            learned: false,
         }
+    }
+
+    /// The entry as `config.json` holds it, keys in the order today's app
+    /// writes them.
+    pub fn to_raw(&self) -> Value {
+        json!({
+            "process": self.process,
+            "strategy": self.strategy,
+            "paste_chord": self.paste_chord,
+            "chunk_size": self.chunk_size,
+            "chunk_delay_ms": self.chunk_delay_ms,
+            "settle_delay_ms": self.settle_delay_ms,
+            "restore_clipboard": self.restore_clipboard,
+            "learned": self.learned,
+        })
     }
 
     pub fn effective_restore_clipboard(&self) -> bool {
@@ -83,8 +100,37 @@ pub struct Config {
     pub stt_engine: String,
     pub stt_model: String,
     pub stt_device: String,
+    pub vocab_fuzzy_threshold: f64,
+    pub vocab_fuzzy_threshold_short: f64,
+    pub cleanup_mode: bool,
+    pub cleanup_hotkey: String,
+    pub llm_model_path: String,
+    pub llm_max_tokens: u64,
+    pub llm_runtime: String,
     pub injection_method: Option<String>,
     pub app_overrides: Vec<AppOverride>,
+    pub history_enabled: bool,
+    pub history_retention_days: u64,
+    pub autostart: bool,
+    pub setup_complete: bool,
+    pub theme: String,
+    pub show_overlay: bool,
+    pub overlay_position_custom: bool,
+    pub overlay_anchor_x: f64,
+    pub overlay_anchor_y: f64,
+    pub overlay_snap: bool,
+}
+
+pub const DEFAULT_CLEANUP_MODEL: &str = "Qwen3-4B-Instruct-2507-Q4_K_M.gguf";
+
+/// Where today's app keeps the cleanup model it downloads.
+pub fn default_llm_model_path(data_dir: &Path) -> String {
+    data_dir
+        .join("models")
+        .join("llm")
+        .join(DEFAULT_CLEANUP_MODEL)
+        .to_string_lossy()
+        .into_owned()
 }
 
 impl Default for Config {
@@ -100,8 +146,25 @@ impl Default for Config {
             stt_engine: "faster-whisper".into(),
             stt_model: "distil-small.en".into(),
             stt_device: "auto".into(),
+            vocab_fuzzy_threshold: 0.85,
+            vocab_fuzzy_threshold_short: 0.90,
+            cleanup_mode: false,
+            cleanup_hotkey: "<ctrl>+<shift>+<alt>".into(),
+            llm_model_path: default_llm_model_path(&data_dir()),
+            llm_max_tokens: 1024,
+            llm_runtime: "auto".into(),
             injection_method: None,
             app_overrides: default_overrides(),
+            history_enabled: true,
+            history_retention_days: 0,
+            autostart: false,
+            setup_complete: false,
+            theme: "system".into(),
+            show_overlay: true,
+            overlay_position_custom: false,
+            overlay_anchor_x: 0.5,
+            overlay_anchor_y: 1.0,
+            overlay_snap: true,
         }
     }
 }
@@ -156,6 +219,16 @@ fn default_overrides() -> Vec<AppOverride> {
     }
 }
 
+/// A number that is not a boolean; today's app takes an integer where it
+/// expects a fraction.
+fn number(raw: &Value, key: &str) -> Option<f64> {
+    let value = raw.get(key)?;
+    if value.is_boolean() {
+        return None;
+    }
+    value.as_f64()
+}
+
 fn parse_overrides(raw: Option<&Value>) -> Vec<AppOverride> {
     let Some(entries) = raw.and_then(Value::as_array) else {
         return default_overrides();
@@ -184,6 +257,9 @@ fn parse_overrides(raw: Option<&Value>) -> Vec<AppOverride> {
         }
         if let Some(flag) = entry.get("restore_clipboard").and_then(Value::as_bool) {
             item.restore_clipboard = flag;
+        }
+        if let Some(flag) = entry.get("learned").and_then(Value::as_bool) {
+            item.learned = flag;
         }
         out.push(item);
     }
@@ -226,7 +302,110 @@ pub fn parse(raw: &Value) -> Config {
         .map(|s| canonical_strategy(&s).to_string())
         .filter(|s| INJECTION_STRATEGIES.contains(&s.as_str()));
     cfg.app_overrides = parse_overrides(raw.get("app_overrides"));
+    for (name, slot) in [
+        ("vocab_fuzzy_threshold", &mut cfg.vocab_fuzzy_threshold),
+        (
+            "vocab_fuzzy_threshold_short",
+            &mut cfg.vocab_fuzzy_threshold_short,
+        ),
+        ("overlay_anchor_x", &mut cfg.overlay_anchor_x),
+        ("overlay_anchor_y", &mut cfg.overlay_anchor_y),
+    ] {
+        if let Some(v) = number(raw, name) {
+            *slot = v;
+        }
+    }
+    for (name, slot) in [
+        ("cleanup_mode", &mut cfg.cleanup_mode),
+        ("history_enabled", &mut cfg.history_enabled),
+        ("autostart", &mut cfg.autostart),
+        ("setup_complete", &mut cfg.setup_complete),
+        ("show_overlay", &mut cfg.show_overlay),
+        ("overlay_position_custom", &mut cfg.overlay_position_custom),
+        ("overlay_snap", &mut cfg.overlay_snap),
+    ] {
+        if let Some(v) = raw.get(name).and_then(Value::as_bool) {
+            *slot = v;
+        }
+    }
+    if let Some(v) = string(raw, "cleanup_hotkey") {
+        if crate::keys::parse_combo(&v).is_ok() {
+            cfg.cleanup_hotkey = v;
+        }
+    }
+    if let Some(v) = string(raw, "llm_model_path") {
+        cfg.llm_model_path = v;
+    }
+    if let Some(v) = unsigned(raw, "llm_max_tokens") {
+        cfg.llm_max_tokens = v;
+    }
+    if let Some(v) = string(raw, "llm_runtime") {
+        if ["auto", "cpu"].contains(&v.as_str()) {
+            cfg.llm_runtime = v;
+        }
+    }
+    if let Some(v) = unsigned(raw, "history_retention_days") {
+        cfg.history_retention_days = v;
+    }
+    if let Some(v) = string(raw, "theme") {
+        if ["system", "light", "dark"].contains(&v.as_str()) {
+            cfg.theme = v;
+        }
+    }
     cfg
+}
+
+impl Config {
+    /// How `app_overrides` is written.
+    pub fn overrides_to_raw(&self) -> Value {
+        Value::Array(self.app_overrides.iter().map(AppOverride::to_raw).collect())
+    }
+
+    /// Every field as plain JSON, in the order today's app writes them. Used
+    /// to seed a new file only; an existing file is only ever written a key
+    /// at a time. `platform_default_strategy` stands in where no injection
+    /// method was chosen, as today's dataclass default does.
+    pub fn to_raw(&self, platform_default_strategy: &str) -> Map<String, Value> {
+        let injection = self
+            .injection_method
+            .clone()
+            .unwrap_or_else(|| platform_default_strategy.to_string());
+        let fields = json!({
+            "hotkey": self.hotkey,
+            "hotkey_mode": self.hotkey_mode,
+            "min_hold_ms": self.min_hold_ms,
+            "paused": self.paused,
+            "input_device": self.input_device,
+            "sample_rate": self.sample_rate,
+            "max_utterance_seconds": self.max_utterance_seconds,
+            "stt_engine": self.stt_engine,
+            "stt_model": self.stt_model,
+            "stt_device": self.stt_device,
+            "vocab_fuzzy_threshold": self.vocab_fuzzy_threshold,
+            "vocab_fuzzy_threshold_short": self.vocab_fuzzy_threshold_short,
+            "cleanup_mode": self.cleanup_mode,
+            "cleanup_hotkey": self.cleanup_hotkey,
+            "llm_model_path": self.llm_model_path,
+            "llm_max_tokens": self.llm_max_tokens,
+            "llm_runtime": self.llm_runtime,
+            "injection_method": injection,
+            "app_overrides": self.overrides_to_raw(),
+            "history_enabled": self.history_enabled,
+            "history_retention_days": self.history_retention_days,
+            "autostart": self.autostart,
+            "setup_complete": self.setup_complete,
+            "theme": self.theme,
+            "show_overlay": self.show_overlay,
+            "overlay_position_custom": self.overlay_position_custom,
+            "overlay_anchor_x": self.overlay_anchor_x,
+            "overlay_anchor_y": self.overlay_anchor_y,
+            "overlay_snap": self.overlay_snap,
+        });
+        match fields {
+            Value::Object(map) => map,
+            _ => Map::new(),
+        }
+    }
 }
 
 pub fn load(path: &Path) -> Config {
@@ -241,6 +420,9 @@ pub fn load(path: &Path) -> Config {
         Err(_) => Config::default(),
     }
 }
+
+pub const SEED_COMMENT: &str = "Cadent settings. Every value here is also reachable from the Settings window. Keys starting with an underscore are ignored.";
+pub const SEED_EDITING: &str = "Edit this file freely. Cadent preserves your edits and never rewrites keys it didn't change. Unlike vocabulary.json, changes here apply the next time Cadent starts.";
 
 #[cfg(test)]
 mod tests {

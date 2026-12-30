@@ -32,7 +32,7 @@ impl ksni::Tray for Item {
     }
 
     fn title(&self) -> String {
-        format!("Cadent: {}", self.view.status)
+        self.view.status.clone()
     }
 
     fn category(&self) -> ksni::Category {
@@ -52,7 +52,7 @@ impl ksni::Tray for Item {
     fn tool_tip(&self) -> ksni::ToolTip {
         ksni::ToolTip {
             title: "Cadent".into(),
-            description: self.view.status.clone(),
+            description: self.view.tooltip.clone(),
             ..Default::default()
         }
     }
@@ -78,6 +78,29 @@ impl ksni::Tray for Item {
             }
             .into(),
         ];
+        items.insert(
+            2,
+            StandardItem {
+                label: if self.view.cleanup {
+                    "Stop cleaning up transcripts (AI)".into()
+                } else {
+                    "Clean up transcripts (AI)".into()
+                },
+                activate: send(Command::ToggleCleanup),
+                ..Default::default()
+            }
+            .into(),
+        );
+        if self.view.downloading {
+            items.push(
+                StandardItem {
+                    label: "Cancel download".into(),
+                    activate: send(Command::CancelDownload),
+                    ..Default::default()
+                }
+                .into(),
+            );
+        }
         if self.view.permission_owed {
             items.push(
                 StandardItem {

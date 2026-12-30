@@ -6,9 +6,12 @@
 //! exclusion format, and the executable name as app identity (ADR 0001,
 //! ADR 0004).
 
+pub mod autostart;
 mod clipboard;
 mod focus;
 mod input;
+mod overlay;
+mod paint;
 pub mod shell;
 pub mod testing;
 
@@ -70,6 +73,35 @@ pub fn keep_full_speed() {
             std::io::Error::last_os_error()
         );
     }
+}
+
+/// Physical cores, counted from the processor-core records Windows keeps.
+pub fn physical_cores() -> Option<usize> {
+    use windows_sys::Win32::System::SystemInformation::{
+        GetLogicalProcessorInformationEx, RelationProcessorCore, SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX,
+    };
+    let mut length = 0u32;
+    unsafe { GetLogicalProcessorInformationEx(RelationProcessorCore, std::ptr::null_mut(), &mut length) };
+    if length == 0 {
+        return None;
+    }
+    let mut buffer = vec![0u64; (length as usize).div_ceil(8)];
+    let records = buffer.as_mut_ptr() as *mut SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX;
+    if unsafe { GetLogicalProcessorInformationEx(RelationProcessorCore, records, &mut length) } == 0 {
+        return None;
+    }
+    let (mut offset, mut cores) = (0usize, 0usize);
+    while offset < length as usize {
+        let record = unsafe {
+            &*((buffer.as_ptr() as *const u8).add(offset) as *const SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX)
+        };
+        if record.Size == 0 {
+            break;
+        }
+        cores += 1;
+        offset += record.Size as usize;
+    }
+    (cores > 0).then_some(cores)
 }
 
 pub fn terminate_process(pid: u32) {

@@ -390,6 +390,82 @@ Could not be tested:
 - **Sending input from inside the keyboard hook froze it.** `SendInput` re-enters the hook
   before it returns. The mask key is therefore sent from another thread.
 
+### Second slice: what Cadent does without a window open
+
+The first slice did the dictation loop. This one adds what today's app does around it, short
+of the settings window, the wizard and the history view. Shared logic is in modules that
+`cargo test` runs on every OS; the Windows-only parts are under `src/platform/win32/`.
+
+| Behaviour | How | File |
+|---|---|---|
+| Vocabulary correction | `vocabulary.py` ported. Similarity and Metaphone must agree, same thresholds; held to 853 answers written by today's app | `src/vocabulary.rs`, `src/metaphone.rs` |
+| Snippets | `snippets.py` ported | `src/snippets.rs` |
+| The pipeline | transcribe, persist, snippets, vocabulary, cleanup, insert, report, in today's order | `src/pipeline.rs` |
+| History | `history.db` in today's schema, the pending row written before insertion | `src/history.rs` |
+| Writing `config.json` | Per-key, atomic, in the bytes today's app writes; a file that cannot be read is never written | `src/store.rs` |
+| Auto-learning an override | After typing fails and the paste works: remembered for the next dictation and written to `config.json` | `src/inject.rs`, `src/resident.rs` |
+| Typing in chunks | By UTF-16 unit, as `inject.py` counts, never through a surrogate pair | `src/inject.rs` |
+| Pill states | The seven states, the hide toggle, the 400 ms floor and the timeouts | `src/pill.rs` |
+| The pill itself | Today's capsule: glyph, 14-bar level meter, label; on the display of the focused window; at the place `config.json` names | `src/platform/win32/overlay.rs`, `paint.rs` |
+| Tray | Today's status line and tooltip from the fault ledger; cleanup, pause and run at login as ticks; notifications | `src/ledger.rs`, `src/platform/win32/shell.rs` |
+| Tray ink | Re-read whenever Windows announces a setting, theme or colour change | `src/platform/win32/shell.rs` |
+| Single instance | A named mutex | `src/platform/win32/autostart.rs` |
+| Run at login | A value under the user's `Run` key | `src/platform/win32/autostart.rs` |
+| Model ladder | v2 Q4_K_M by default; the 110M model on the CPU rung where the CPU has fewer than four cores | `src/models.rs` |
+| Downloads | One file at a time over plain HTTP, resumed from a `.part` file, checked against a pinned SHA-256 | `src/fetch.rs` |
+
+#### Where it differs from today's app
+
+- **Names.** The mutex is `Local\Cadent-rs-single-instance` and the `Run` value is
+  `Cadent (Rust prototype)`. Today's are `Local\Cadent-single-instance` and `Cadent`. With
+  today's names the two apps would shut each other out and overwrite each other's login
+  entry, and this one has to run beside an installed Cadent while it is a prototype.
+- **The login entry names the data directory** when the app was started on one through
+  `CADENT_DATA_DIR`, as `--data-dir "<path>"`. A login sets no variables, and without it a
+  copy tried on a scratch directory would come back on the real one.
+- **Run at login is a tick in the tray menu.** Today it is a switch in Settings, which this
+  has none of. The menu leaves out Settings and History for the same reason.
+- **A stopped download resumes.** Today's starts over, because the library it uses throws the
+  partial file away. Quitting also stops a download and keeps what arrived.
+- **A finished download is checked** against the SHA-256 of the commit it names. Today's
+  trusts the library. A file that fails is deleted.
+- **A missing speech model is downloaded at start**, with the notice today's app shows when
+  `config.json` names a model that is not on disk. Today a fresh install goes through the
+  wizard first. There is no wizard here.
+- **The model's hint is the vocabulary's terms, all of them.** Today's hint is cut to
+  Whisper's token budget, and Parakeet on ONNX takes none. This engine takes a list.
+- **A speech failure is retried on the CPU inside the same dictation** by the worker's
+  session, and the tray says so afterwards. Today's app loses that dictation and reloads.
+- **The pill has no shadow and does not fade.** It appears and goes.
+- **A new `config.json` is seeded with today's defaults**, including a speech model this
+  engine maps onto its own default, so that today's app can read the file back unchanged.
+- **Case folding in the vocabulary is lowercase plus `ß`**, not Python's full `casefold`.
+
+#### Shared code this slice changed
+
+- `platform/mod.rs`: `Pill` gained `show_frame`, `set_level`, `place` and `set_theme`, all
+  with defaults. `show_frame` falls back to `show`, so a pill that draws three states keeps
+  working: it shows recording and working, and hides for the states that are a label.
+  `autostart()`, `single_instance()` and `physical_cores()` are new and answer "none",
+  "yes" and "unknown" off Windows.
+- `tray.rs`: `View` gained `tooltip`, `cleanup`, `autostart` and `downloading`; `Command`
+  gained `ToggleCleanup`, `ToggleAutostart` and `CancelDownload`. `status` is now today's
+  header line and starts with "Cadent", so a transport that prefixes it should show
+  `tooltip` instead. `Tray::notify` writes to the log off Windows.
+- `tray/sni.rs`: the title and tooltip come from the view; a cleanup item and a
+  cancel-download item were added.
+- `resident.rs`: rewritten around the pipeline. Each dictation runs on its own thread and
+  comes back as a report. It still starts through `platform::host`.
+- `speech/mod.rs`, `speech/session.rs`: `ModelSpec` gained `cpu_path`, and the worker's
+  launch helpers are public for the downloader.
+- `audio.rs`: the recorder publishes the level of the last buffer.
+- `config.rs`: every field today's app writes is parsed.
+- `Cargo.toml`: `rusqlite` (bundled SQLite), `ureq`, `sha2`, `unicode-normalization`,
+  `unicode-general-category`; `serde_json` keeps key order.
+
+Not run on Linux or macOS: the new tray items, the pill fallback, and the notices that now
+go to the log there. They compile on Linux in a container and were not compiled for macOS.
+
 ## macOS
 
 The third platform layer, behind the same traits: the same resident process does the

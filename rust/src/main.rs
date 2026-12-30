@@ -70,8 +70,18 @@ fn driver(args: &[String]) -> Option<i32> {
     }
 }
 
+/// `--data-dir <path>` names the data directory, as `CADENT_DATA_DIR` does.
+/// A login entry uses it, since a login sets no variables.
+fn take_data_dir(args: &mut Vec<String>) {
+    if args.first().map(String::as_str) == Some("--data-dir") && args.len() >= 2 {
+        std::env::set_var("CADENT_DATA_DIR", &args[1]);
+        args.drain(..2);
+    }
+}
+
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    take_data_dir(&mut args);
     let code = match (driver(&args), args.first()) {
         (Some(code), _) => code,
         (None, Some(other)) => {

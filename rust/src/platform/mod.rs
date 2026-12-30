@@ -72,7 +72,25 @@ pub trait HotkeyTap: Send + Sync {
 }
 
 pub trait Pill: Send + Sync {
+    /// The least a pill can say: recording, working, or gone.
     fn show(&self, state: PillState);
+    /// Everything today's pill says: the mode's glyph, a meter and a label.
+    /// A pill that draws only the three states shows what it can of a frame
+    /// and hides for the rest, which are labels it has no way to write.
+    fn show_frame(&self, frame: &crate::pill::Frame) {
+        self.show(match frame.state {
+            crate::pill::State::Recording => PillState::Recording,
+            crate::pill::State::Transcribing | crate::pill::State::Cleaning => PillState::Working,
+            _ => PillState::Hidden,
+        });
+    }
+    /// Where a level meter reads the microphone from.
+    fn set_level(&self, _level: crate::audio::Level) {}
+    /// Where the user put the pill, as fractions of the work area. `None` is
+    /// the platform's own place for it.
+    fn place(&self, _anchor: Option<(f64, f64)>) {}
+    /// `system`, `light` or `dark`, as `config.json` has it.
+    fn set_theme(&self, _theme: &str) {}
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,6 +98,30 @@ pub enum PillState {
     Hidden,
     Recording,
     Working,
+}
+
+/// Run at login, where the platform has it.
+pub trait Autostart: Send + Sync {
+    fn is_enabled(&self) -> bool;
+    fn set_enabled(&self, enabled: bool) -> Result<(), String>;
+    /// What the tray calls it.
+    fn label(&self) -> &'static str;
+}
+
+pub fn autostart() -> Option<Box<dyn Autostart>> {
+    #[cfg(windows)]
+    return Some(Box::new(win32::autostart::RunKey::for_this_app()));
+    #[cfg(not(windows))]
+    None
+}
+
+/// Whether this is the only Cadent running. The claim lasts as long as the
+/// process does. A platform with no guard yet answers yes.
+pub fn single_instance() -> bool {
+    #[cfg(windows)]
+    return win32::autostart::claim_single_instance();
+    #[cfg(not(windows))]
+    true
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -232,6 +274,14 @@ pub fn host(resident_loop: impl FnOnce() -> i32 + Send + 'static) -> i32 {
     return darwin::host(resident_loop);
     #[cfg(not(target_os = "macos"))]
     resident_loop()
+}
+
+/// Physical cores, where the platform has a direct way to count them.
+pub fn physical_cores() -> Option<usize> {
+    #[cfg(windows)]
+    return win32::physical_cores();
+    #[cfg(not(windows))]
+    None
 }
 
 /// Ask the OS not to slow this process down for being in the background.

@@ -57,6 +57,42 @@ pub fn resolve_override(app_name: &str, overrides: &[AppOverride], default_strat
     AppOverride::new(if name.is_empty() { "*" } else { &name }, default)
 }
 
+/// Auto-learn: after typing failed in an app and the paste that followed
+/// worked, remember to paste there. Any entry already naming the app, written
+/// by hand or learned, blocks it, so a hand-written rule always wins.
+pub fn learn_override(app_name: &str, overrides: &[AppOverride]) -> Option<AppOverride> {
+    let name = app_name.to_lowercase();
+    if name.is_empty() || name == "unknown" {
+        return None;
+    }
+    if overrides.iter().any(|o| o.process.to_lowercase() == name) {
+        return None;
+    }
+    Some(AppOverride {
+        learned: true,
+        ..AppOverride::new(&name, "clipboard")
+    })
+}
+
+/// `text` in pieces of at most `max_units` UTF-16 units, which is how
+/// `chunk_size` is counted. A piece ends one unit early before it would cut
+/// a surrogate pair in two.
+pub fn utf16_chunks(text: &str, max_units: usize) -> Vec<&str> {
+    let mut chunks = Vec::new();
+    let (mut start, mut units) = (0, 0);
+    for (index, c) in text.char_indices() {
+        if units > 0 && units + c.len_utf16() > max_units {
+            chunks.push(&text[start..index]);
+            (start, units) = (index, 0);
+        }
+        units += c.len_utf16();
+    }
+    if start < text.len() {
+        chunks.push(&text[start..]);
+    }
+    chunks
+}
+
 pub struct Injector {
     pub overrides: Vec<AppOverride>,
     pub default_strategy: String,
@@ -159,9 +195,8 @@ impl Injector {
         if item.chunk_size == 0 {
             return self.keyboard.send_text(text);
         }
-        let chars: Vec<char> = text.chars().collect();
-        for chunk in chars.chunks(item.chunk_size) {
-            if !self.keyboard.send_text(&chunk.iter().collect::<String>())? {
+        for chunk in utf16_chunks(text, item.chunk_size) {
+            if !self.keyboard.send_text(chunk)? {
                 return Ok(false);
             }
             if item.chunk_delay_ms > 0 {
@@ -399,6 +434,42 @@ mod tests {
         assert_eq!(result.outcome, Outcome::NotifyOnly);
         assert_eq!(result.detail, "focused window is elevated (admin)");
         assert!(fake.log.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn typing_is_chunked_by_utf16_unit_and_never_through_a_surrogate_pair() {
+        assert_eq!(utf16_chunks("abcdef", 4), vec!["abcd", "ef"]);
+        assert_eq!(utf16_chunks("ab😀cd", 3), vec!["ab", "😀c", "d"]);
+        assert_eq!(utf16_chunks("😀😀", 1), vec!["😀", "😀"]);
+        assert_eq!(utf16_chunks("日本語", 2), vec!["日本", "語"]);
+        assert!(utf16_chunks("", 4).is_empty());
+        let fake = Arc::new(Fake::default());
+        let chunked = AppOverride {
+            chunk_size: 3,
+            ..no_settle("kate", "type")
+        };
+        injector(&fake, Tier::Whole, None, vec![chunked]).insert("ab😀cd", "kate");
+        assert_eq!(*fake.log.lock().unwrap(), vec!["type:ab", "type:😀c", "type:d"]);
+    }
+
+    #[test]
+    fn an_app_is_learned_once_and_never_over_a_rule_that_names_it() {
+        let learned = learn_override("Slack.exe", &[]).unwrap();
+        assert_eq!(
+            (
+                learned.process.as_str(),
+                learned.strategy.as_str(),
+                learned.learned
+            ),
+            ("slack.exe", "clipboard", true)
+        );
+        assert_eq!(learn_override("unknown", &[]), None);
+        assert_eq!(learn_override("", &[]), None);
+        assert_eq!(
+            learn_override("slack.exe", &[AppOverride::new("SLACK.EXE", "type")]),
+            None
+        );
+        assert_eq!(learn_override("slack.exe", &[learned]), None);
     }
 
     #[test]

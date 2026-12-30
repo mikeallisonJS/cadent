@@ -32,7 +32,7 @@ const PROVING_SECONDS: [u32; 1] = [1];
 pub const WORKER_NAME: &str = "cadent-speech";
 
 /// The worker sits beside the executable that starts it.
-fn worker_executable() -> Result<std::path::PathBuf, String> {
+pub fn worker_executable() -> Result<std::path::PathBuf, String> {
     if let Some(path) = std::env::var_os("CADENT_SPEECH_WORKER") {
         return Ok(path.into());
     }
@@ -45,13 +45,21 @@ fn worker_executable() -> Result<std::path::PathBuf, String> {
 #[cfg(windows)]
 const DETACHED_PROCESS: u32 = 0x0000_0008;
 
+/// Keep a child that is a console program from getting a console.
+pub fn detach(command: &mut Command) {
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(command, DETACHED_PROCESS);
+    #[cfg(not(windows))]
+    let _ = command;
+}
+
 #[cfg(unix)]
-fn kill(pid: u32) {
+pub fn kill(pid: u32) {
     unsafe { libc::kill(pid as libc::pid_t, libc::SIGKILL) };
 }
 
 #[cfg(windows)]
-fn kill(pid: u32) {
+pub fn kill(pid: u32) {
     crate::platform::win32::terminate_process(pid);
 }
 
@@ -69,8 +77,7 @@ impl Worker {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit());
-        #[cfg(windows)]
-        std::os::windows::process::CommandExt::creation_flags(&mut command, DETACHED_PROCESS);
+        detach(&mut command);
         let mut child = command
             .spawn()
             .map_err(|e| format!("could not start the speech worker: {e}"))?;
@@ -174,8 +181,9 @@ impl WorkerEngine {
 impl Inner {
     fn start_on(&self, rung: Rung, build_shaders: bool) -> Result<(Worker, Landed), String> {
         let mut worker = Worker::spawn()?;
+        let path = self.spec.path_on(rung);
         let load = Request::Load {
-            model: self.spec.path.to_string_lossy().into_owned(),
+            model: path.to_string_lossy().into_owned(),
             rung,
             threads: self.spec.threads,
         };
@@ -203,7 +211,7 @@ impl Inner {
             };
             crate::info!(
                 "speech: {} on {} ({}), load {} ms, warm-up {:?} s took {:?} ms, ready in {} ms",
-                self.spec.path.file_name().unwrap_or_default().to_string_lossy(),
+                path.file_name().unwrap_or_default().to_string_lossy(),
                 landed.backend,
                 landed.device,
                 loaded_ms,

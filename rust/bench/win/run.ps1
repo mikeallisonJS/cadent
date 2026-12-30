@@ -3,7 +3,7 @@ param([string]$Data = 'auto', [string]$Exe = 'cadent', [string]$Clip = '', [hash
 $S = if ($env:CADENT_SCRATCH) { $env:CADENT_SCRATCH } else { "$HOME\cadent-bench-scratch\rs-win" }; $T = "$S\target\release"
 $dir = "$S\data-$Data"
 if ($dir -notlike '*scratch*') { throw 'not a scratch data directory' }
-$vars = @{ CADENT_DATA_DIR = $dir } + $Env
+$vars = @{ CADENT_DATA_DIR = $dir; CADENT_NO_TOASTS = '1' } + $Env
 if ($Clip) { $vars.CADENT_FAKE_MIC = "$S\clips\$Clip.wav" }
 foreach ($k in $vars.Keys) { Set-Item "env:$k" $vars[$k] }
 $log = "$S\out\$Tag.log"; Remove-Item $log, "$dir\cadent-rs.log" -ErrorAction SilentlyContinue

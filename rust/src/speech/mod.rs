@@ -42,8 +42,19 @@ pub struct Landed {
 #[derive(Debug, Clone)]
 pub struct ModelSpec {
     pub path: PathBuf,
+    /// A smaller model for the CPU rung, where the CPU is slow.
+    pub cpu_path: Option<PathBuf>,
     pub ladder: Vec<Rung>,
     pub threads: u32,
+}
+
+impl ModelSpec {
+    pub fn path_on(&self, rung: Rung) -> &Path {
+        match (rung, &self.cpu_path) {
+            (Rung::Cpu, Some(path)) => path,
+            _ => &self.path,
+        }
+    }
 }
 
 pub trait SpeechEngine: Send + Sync {
@@ -64,27 +75,13 @@ pub fn ladder_for(stt_device: &str) -> Vec<Rung> {
     }
 }
 
-/// The model file a `config.json` asks for. Today's rows name runtimes this
-/// engine replaces, so they map onto the two rows that remain.
-pub fn model_file_for(cfg: &Config) -> &str {
-    if cfg.stt_model.ends_with(".gguf") {
-        return &cfg.stt_model;
-    }
-    if cfg.stt_model.contains("110m") {
-        return FAST_MODEL;
-    }
-    DEFAULT_MODEL
-}
-
+/// The model files a `config.json` asks for on this machine, and where they
+/// may load. The choice of file is `models::speech_plan`.
 pub fn spec_for(cfg: &Config, data_dir: &Path) -> ModelSpec {
-    let file = model_file_for(cfg);
-    let path = if Path::new(file).is_absolute() {
-        PathBuf::from(file)
-    } else {
-        data_dir.join(MODELS_SUBDIR).join(file)
-    };
+    let plan = crate::models::speech_plan(cfg, data_dir, physical_cores());
     ModelSpec {
-        path,
+        path: plan.model,
+        cpu_path: plan.on_slow_cpu,
         ladder: ladder_for(&cfg.stt_device),
         threads: worker_threads(),
     }
@@ -108,11 +105,26 @@ fn performance_cores() -> Option<usize> {
     (read == 0 && count > 0).then_some(count as usize)
 }
 
-/// Physical cores, capped at eight: the engine's threads spin while they wait.
+/// Eight threads at most: the engine's threads spin while they wait.
 pub fn worker_threads() -> u32 {
     #[cfg(target_os = "macos")]
     if let Some(cores) = performance_cores() {
         return cores.clamp(1, 8) as u32;
+    }
+    physical_cores().clamp(1, 8) as u32
+}
+
+/// Physical cores. `CADENT_TEST_PHYSICAL_CORES` stands in for the count,
+/// which is how the slow-CPU row is exercised on a fast machine.
+pub fn physical_cores() -> usize {
+    if let Some(n) = std::env::var("CADENT_TEST_PHYSICAL_CORES")
+        .ok()
+        .and_then(|v| v.parse().ok())
+    {
+        return n;
+    }
+    if let Some(n) = crate::platform::physical_cores() {
+        return n;
     }
     let mut cores = std::collections::HashSet::new();
     if let Ok(text) = std::fs::read_to_string("/proc/cpuinfo") {
@@ -143,7 +155,7 @@ pub fn worker_threads() -> u32 {
     } else {
         cores.len()
     };
-    physical.clamp(1, 8) as u32
+    physical.max(1)
 }
 
 #[cfg(test)]
@@ -160,19 +172,16 @@ mod tests {
     }
 
     #[test]
-    fn todays_rows_map_onto_the_two_that_remain() {
-        assert_eq!(
-            model_file_for(&cfg("parakeet", "parakeet-tdt-0.6b-v2", "auto")),
-            DEFAULT_MODEL
-        );
-        assert_eq!(
-            model_file_for(&cfg("faster-whisper", "distil-small.en", "auto")),
-            DEFAULT_MODEL
-        );
-        assert_eq!(
-            model_file_for(&cfg("transcribe-cpp", FAST_MODEL, "auto")),
-            FAST_MODEL
-        );
+    fn the_cpu_rung_takes_the_smaller_model_only_where_one_is_planned() {
+        let spec = spec_for(&cfg("parakeet", FAST_MODEL, "auto"), Path::new("data"));
+        assert!(spec.path.ends_with(FAST_MODEL));
+        assert_eq!(spec.path_on(Rung::Cpu), spec.path_on(Rung::Gpu));
+        let slow = ModelSpec {
+            cpu_path: Some(PathBuf::from("small.gguf")),
+            ..spec
+        };
+        assert_eq!(slow.path_on(Rung::Cpu), Path::new("small.gguf"));
+        assert!(slow.path_on(Rung::Gpu).ends_with(FAST_MODEL));
     }
 
     #[test]

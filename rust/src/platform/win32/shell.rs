@@ -1,38 +1,40 @@
 //! What Cadent shows on Windows, drawn through the OS with no toolkit: the
-//! notification-area icon with its menu, and the overlay pill.
+//! notification-area icon with its menu and its notifications, and the
+//! overlay pill.
 //!
-//! One thread owns both. It has a hidden window for the icon's messages and a
-//! layered, click-through, never-activated window for the pill.
+//! One thread owns all of it. It has a hidden window for the icon's messages
+//! and a layered, click-through, never-activated window for the pill.
 
+use super::overlay::{Overlay, FRAME_MS, PILL_CLASS};
 use super::wide;
+use crate::audio::Level;
+use crate::pill::Frame;
 use crate::platform::{Pill, PillState};
-use crate::tray::{Command, Silhouette, View};
+use crate::tray::{Command, Silhouette, Tone, View};
+use std::cell::RefCell;
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Mutex, OnceLock};
-use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
+use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
-    CreateBitmap, CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GetDC, GetSysColor,
-    ReleaseDC, SelectObject, AC_SRC_ALPHA, AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION,
+    CreateBitmap, CreateDIBSection, DeleteObject, GetSysColor, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
     COLOR_WINDOWTEXT, DIB_RGB_COLORS, HBITMAP,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
 use windows_sys::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
-use windows_sys::Win32::UI::HiDpi::GetDpiForSystem;
 use windows_sys::Win32::UI::Shell::{
-    Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY,
-    NIM_SETVERSION, NOTIFYICONDATAW, NOTIFYICON_VERSION_4,
+    Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIIF_INFO, NIIF_WARNING,
+    NIM_ADD, NIM_DELETE, NIM_MODIFY, NIM_SETVERSION, NOTIFYICONDATAW, NOTIFYICON_VERSION_4,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreateIconIndirect, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyIcon,
-    DestroyMenu, DispatchMessageW, GetCursorPos, GetMessageW, GetSystemMetrics, PostMessageW, RegisterClassW,
-    RegisterWindowMessageW, SendMessageW, SetForegroundWindow, SetWindowPos, ShowWindow,
-    SystemParametersInfoW, TrackPopupMenu, TranslateMessage, UpdateLayeredWindow, HICON, HWND_TOPMOST,
-    ICONINFO, MF_GRAYED, MF_SEPARATOR, MF_STRING, MSG, SM_CXSMICON, SPI_GETHIGHCONTRAST, SPI_GETWORKAREA,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_HIDE, SW_SHOWNOACTIVATE, TPM_NONOTIFY, TPM_RETURNCMD,
-    TPM_RIGHTBUTTON, ULW_ALPHA, WM_APP, WM_CLOSE, WM_CONTEXTMENU, WM_DISPLAYCHANGE, WM_DPICHANGED,
-    WM_ENDSESSION, WM_NULL, WM_SETTINGCHANGE, WM_SYSCOLORCHANGE, WM_THEMECHANGED, WNDCLASSW, WS_EX_LAYERED,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+    DestroyMenu, DispatchMessageW, GetCursorPos, GetMessageW, GetSystemMetrics, KillTimer, PostMessageW,
+    RegisterClassW, RegisterWindowMessageW, SendMessageW, SetForegroundWindow, SetTimer,
+    SystemParametersInfoW, TrackPopupMenu, TranslateMessage, HICON, ICONINFO, MF_CHECKED, MF_GRAYED,
+    MF_SEPARATOR, MF_STRING, MSG, SM_CXSMICON, SPI_GETHIGHCONTRAST, TPM_NONOTIFY, TPM_RETURNCMD,
+    TPM_RIGHTBUTTON, WM_APP, WM_CLOSE, WM_CONTEXTMENU, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENDSESSION,
+    WM_NULL, WM_SETTINGCHANGE, WM_SYSCOLORCHANGE, WM_THEMECHANGED, WM_TIMER, WNDCLASSW, WS_EX_TOOLWINDOW,
+    WS_POPUP,
 };
 
 const WM_TRAY: u32 = WM_APP + 1;
@@ -40,6 +42,9 @@ const WM_SHOW_TRAY: u32 = WM_APP + 2;
 const WM_VIEW_CHANGED: u32 = WM_APP + 3;
 const WM_HIDE_TRAY: u32 = WM_APP + 4;
 const WM_PILL: u32 = WM_APP + 5;
+const WM_NOTICE: u32 = WM_APP + 6;
+
+const PILL_TIMER: usize = 1;
 
 /// What version 4 of the icon protocol sends for a click or Enter on the
 /// icon; a right click or the menu key arrives as `WM_CONTEXTMENU`.
@@ -49,6 +54,9 @@ const NIN_KEYSELECT: u32 = 0x0401;
 const TRAY_ID: u32 = 1;
 const MENU_PAUSE: usize = 1;
 const MENU_QUIT: usize = 2;
+const MENU_CLEANUP: usize = 3;
+const MENU_AUTOSTART: usize = 4;
+const MENU_CANCEL_DOWNLOAD: usize = 5;
 
 const PERSONALIZE_KEY: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Themes\Personalize";
 
@@ -93,14 +101,14 @@ fn high_contrast() -> bool {
     ok != 0 && info.dwFlags & HCF_HIGHCONTRASTON != 0
 }
 
-fn taskbar_is_light() -> bool {
+fn personalize_flag(name: &str) -> bool {
     let mut value = 0u32;
     let mut size = std::mem::size_of::<u32>() as u32;
     let status = unsafe {
         RegGetValueW(
             HKEY_CURRENT_USER,
             wide(PERSONALIZE_KEY).as_ptr(),
-            wide("SystemUsesLightTheme").as_ptr(),
+            wide(name).as_ptr(),
             RRF_RT_REG_DWORD,
             std::ptr::null_mut(),
             &mut value as *mut _ as *mut _,
@@ -110,18 +118,27 @@ fn taskbar_is_light() -> bool {
     status == 0 && value != 0
 }
 
-/// Black on a light taskbar and white on a dark one, read from the taskbar's
-/// own colour mode and not the apps'. Under a contrast theme neither is safe,
-/// so the ink is whatever that theme writes text in (ADR 0006).
+/// Whether apps, as opposed to the taskbar, are in light mode.
+pub fn apps_are_light() -> bool {
+    personalize_flag("AppsUseLightTheme")
+}
+
+/// Black on a light taskbar and white on a dark one. Under a contrast theme
+/// neither is safe, so the ink is whatever that theme writes text in.
+pub fn ink_for(contrast_text: Option<Ink>, taskbar_is_light: bool) -> Ink {
+    match (contrast_text, taskbar_is_light) {
+        (Some(text), _) => text,
+        (None, true) => Ink::BLACK,
+        (None, false) => Ink::WHITE,
+    }
+}
+
+/// The ink for the tray now, read from the taskbar's own colour mode and not
+/// the apps' (ADR 0006). The shell thread asks again every time Windows
+/// announces that a setting, a theme or a system colour changed.
 pub fn tray_ink() -> Ink {
-    if high_contrast() {
-        return Ink::from_colorref(unsafe { GetSysColor(COLOR_WINDOWTEXT) });
-    }
-    if taskbar_is_light() {
-        Ink::BLACK
-    } else {
-        Ink::WHITE
-    }
+    let contrast_text = high_contrast().then(|| Ink::from_colorref(unsafe { GetSysColor(COLOR_WINDOWTEXT) }));
+    ink_for(contrast_text, personalize_flag("SystemUsesLightTheme"))
 }
 
 /// The smallest raster that fills `wanted` pixels, or the largest there is.
@@ -193,102 +210,27 @@ pub(crate) fn icon_of(mark: &Silhouette, ink: Ink) -> HICON {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct Rgba {
-    pub red: f32,
-    pub green: f32,
-    pub blue: f32,
-    pub alpha: f32,
-}
-
-const PILL_BODY: Rgba = Rgba {
-    red: 0.11,
-    green: 0.11,
-    blue: 0.13,
-    alpha: 0.92,
-};
-const PILL_RECORDING: Rgba = Rgba {
-    red: 0.90,
-    green: 0.29,
-    blue: 0.29,
-    alpha: 1.0,
-};
-const PILL_WORKING: Rgba = Rgba {
-    red: 0.72,
-    green: 0.72,
-    blue: 0.76,
-    alpha: 1.0,
-};
-
-const PILL_WIDTH: f32 = 72.0;
-const PILL_HEIGHT: f32 = 28.0;
-const PILL_ABOVE_TASKBAR: f32 = 24.0;
-
-/// How much of a pixel centred `distance` from an edge lies inside it.
-fn coverage(distance_inside: f32) -> f32 {
-    (distance_inside + 0.5).clamp(0.0, 1.0)
-}
-
-fn over(below: Rgba, above: Rgba, amount: f32) -> Rgba {
-    let a = above.alpha * amount;
-    Rgba {
-        red: above.red * a + below.red * (1.0 - a),
-        green: above.green * a + below.green * (1.0 - a),
-        blue: above.blue * a + below.blue * (1.0 - a),
-        alpha: a + below.alpha * (1.0 - a),
-    }
-}
-
-/// The pill as premultiplied BGRA, top row first: a dark capsule holding one
-/// red dot while recording, and three grey ones while the text is on its way.
-/// Shape says which, as it does in the tray.
-pub(crate) fn pill_pixels(width: u32, height: u32, state: PillState) -> Vec<u8> {
-    let (w, h) = (width as f32, height as f32);
-    let radius = h / 2.0;
-    let dots: Vec<(f32, f32, Rgba)> = match state {
-        PillState::Hidden => Vec::new(),
-        PillState::Recording => vec![(w / 2.0, h * 0.21, PILL_RECORDING)],
-        PillState::Working => [-1.0, 0.0, 1.0]
-            .iter()
-            .map(|step| (w / 2.0 + step * h * 0.36, h * 0.11, PILL_WORKING))
-            .collect(),
-    };
-    let mut pixels = Vec::with_capacity((width * height * 4) as usize);
-    for row in 0..height {
-        for column in 0..width {
-            let (x, y) = (column as f32 + 0.5, row as f32 + 0.5);
-            let nearest = x.clamp(radius, (w - radius).max(radius));
-            let from_spine = ((x - nearest).powi(2) + (y - radius).powi(2)).sqrt();
-            let body = coverage(radius - from_spine);
-            let mut colour = Rgba {
-                red: PILL_BODY.red * PILL_BODY.alpha,
-                green: PILL_BODY.green * PILL_BODY.alpha,
-                blue: PILL_BODY.blue * PILL_BODY.alpha,
-                alpha: PILL_BODY.alpha,
-            };
-            for (cx, dot_radius, dot) in &dots {
-                let from_centre = ((x - cx).powi(2) + (y - radius).powi(2)).sqrt();
-                colour = over(colour, *dot, coverage(dot_radius - from_centre));
-            }
-            for channel in [colour.blue, colour.green, colour.red, colour.alpha] {
-                pixels.push((channel * body * 255.0).round() as u8);
-            }
-        }
-    }
-    pixels
-}
-
 struct Shell {
     window: isize,
     taskbar_created: u32,
 }
 
-#[derive(Default)]
+struct Notice {
+    title: String,
+    body: String,
+    tone: Tone,
+}
+
 struct Shown {
     view: Option<View>,
     commands: Option<Sender<Command>>,
     icon: isize,
-    pill: isize,
+    ink: Option<Ink>,
+    frames: Vec<Frame>,
+    notices: Vec<Notice>,
+    anchor: Option<(f64, f64)>,
+    level: Option<Level>,
+    light: bool,
 }
 
 static SHELL: OnceLock<Result<Shell, String>> = OnceLock::new();
@@ -296,8 +238,17 @@ static SHOWN: Mutex<Shown> = Mutex::new(Shown {
     view: None,
     commands: None,
     icon: 0,
-    pill: 0,
+    ink: None,
+    frames: Vec::new(),
+    notices: Vec::new(),
+    anchor: None,
+    level: None,
+    light: false,
 });
+
+thread_local! {
+    static OVERLAY: RefCell<Overlay> = RefCell::new(Overlay::new());
+}
 
 fn send_command(command: Command) {
     if let Some(commands) = &SHOWN.lock().unwrap().commands {
@@ -305,16 +256,13 @@ fn send_command(command: Command) {
     }
 }
 
-fn tooltip(status: &str) -> [u16; 128] {
-    let mut tip = [0u16; 128];
-    for (slot, unit) in tip
-        .iter_mut()
-        .take(127)
-        .zip(format!("Cadent: {status}").encode_utf16())
-    {
+/// `text` in a fixed buffer of UTF-16 units, cut to fit with its terminator.
+fn fixed<const N: usize>(text: &str) -> [u16; N] {
+    let mut buffer = [0u16; N];
+    for (slot, unit) in buffer.iter_mut().take(N - 1).zip(text.encode_utf16()) {
         *slot = unit;
     }
-    tip
+    buffer
 }
 
 fn notify_data(window: HWND) -> NOTIFYICONDATAW {
@@ -337,12 +285,16 @@ unsafe fn draw_tray(window: HWND, add: bool) {
     let Some(mark) = raster_for(&rasters, wanted) else {
         return;
     };
-    let icon = icon_of(mark, tray_ink());
+    let ink = tray_ink();
+    if shown.ink.replace(ink).is_some_and(|before| before != ink) {
+        crate::info!("tray: the taskbar's ink is now {ink:?}");
+    }
+    let icon = icon_of(mark, ink);
     let mut data = notify_data(window);
     data.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP;
     data.uCallbackMessage = WM_TRAY;
     data.hIcon = icon;
-    data.szTip = tooltip(&view.status);
+    data.szTip = fixed(&view.tooltip);
     if add {
         if Shell_NotifyIconW(NIM_ADD, &data) == 0 {
             crate::warn!("tray: the notification area did not take the icon");
@@ -369,16 +321,63 @@ unsafe fn remove_tray(window: HWND) {
     }
 }
 
+/// A balloon from the tray icon, which Windows 10 and 11 show as a toast.
+unsafe fn show_notices(window: HWND) {
+    let notices = std::mem::take(&mut SHOWN.lock().unwrap().notices);
+    for notice in notices {
+        let mut data = notify_data(window);
+        data.uFlags = NIF_INFO;
+        data.szInfoTitle = fixed(&notice.title);
+        data.szInfo = fixed(&notice.body);
+        data.dwInfoFlags = match notice.tone {
+            Tone::Information => NIIF_INFO,
+            Tone::Warning => NIIF_WARNING,
+        };
+        if Shell_NotifyIconW(NIM_MODIFY, &data) == 0 {
+            crate::warn!("tray: Windows did not take the notification {:?}", notice.title);
+        }
+    }
+}
+
+/// The menu, in today's order with the two windows left out: the status
+/// line, cleanup and pause as ticks, run at login, and quit.
+pub(crate) fn menu_items(view: &View) -> Vec<(usize, String, bool)> {
+    let mut items = vec![
+        (0, view.status.clone(), false),
+        (0, String::new(), false),
+        (
+            MENU_CLEANUP,
+            "Clean up transcripts (AI)".to_string(),
+            view.cleanup,
+        ),
+        (MENU_PAUSE, "Pause dictation".to_string(), view.paused),
+    ];
+    if view.downloading {
+        items.push((MENU_CANCEL_DOWNLOAD, "Cancel download".to_string(), false));
+    }
+    if let Some((label, enabled)) = view.autostart {
+        items.push((0, String::new(), false));
+        items.push((MENU_AUTOSTART, label.to_string(), enabled));
+    }
+    items.push((0, String::new(), false));
+    items.push((MENU_QUIT, "Quit".to_string(), false));
+    items
+}
+
 unsafe fn show_menu(window: HWND) {
     let Some(view) = SHOWN.lock().unwrap().view.clone() else {
         return;
     };
     let menu = CreatePopupMenu();
-    AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, wide(&view.status).as_ptr());
-    AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
-    AppendMenuW(menu, MF_STRING, MENU_PAUSE, wide(view.pause_label()).as_ptr());
-    AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
-    AppendMenuW(menu, MF_STRING, MENU_QUIT, wide("Quit Cadent").as_ptr());
+    for (index, (id, label, ticked)) in menu_items(&view).into_iter().enumerate() {
+        let flags = match (label.is_empty(), index) {
+            (_, 0) => MF_STRING | MF_GRAYED,
+            (true, _) => MF_SEPARATOR,
+            (false, _) if ticked => MF_STRING | MF_CHECKED,
+            _ => MF_STRING,
+        };
+        AppendMenuW(menu, flags, id, wide(&label).as_ptr());
+    }
     let mut cursor = POINT { x: 0, y: 0 };
     GetCursorPos(&mut cursor);
     SetForegroundWindow(window);
@@ -395,105 +394,39 @@ unsafe fn show_menu(window: HWND) {
     DestroyMenu(menu);
     match chosen as usize {
         MENU_PAUSE => send_command(Command::TogglePause),
+        MENU_CLEANUP => send_command(Command::ToggleCleanup),
+        MENU_AUTOSTART => send_command(Command::ToggleAutostart),
+        MENU_CANCEL_DOWNLOAD => send_command(Command::CancelDownload),
         MENU_QUIT => send_command(Command::Quit),
         _ => {}
     }
 }
 
-unsafe fn pill_window() -> HWND {
-    let mut shown = SHOWN.lock().unwrap();
-    if shown.pill == 0 {
-        shown.pill = CreateWindowExW(
-            WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
-            wide(PILL_CLASS).as_ptr(),
-            wide("Cadent overlay").as_ptr(),
-            WS_POPUP,
-            0,
-            0,
-            0,
-            0,
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-            GetModuleHandleW(std::ptr::null()),
-            std::ptr::null(),
-        ) as isize;
-        if shown.pill == 0 {
-            crate::warn!("no overlay pill: {}", std::io::Error::last_os_error());
+/// Draw the frames asked for since the last time, and keep the meter's timer
+/// running for exactly as long as there is a meter to move.
+unsafe fn draw_pill(window: HWND) {
+    let (frames, anchor, level, light) = {
+        let mut shown = SHOWN.lock().unwrap();
+        (
+            std::mem::take(&mut shown.frames),
+            shown.anchor,
+            shown.level.clone(),
+            shown.light,
+        )
+    };
+    OVERLAY.with_borrow_mut(|overlay| {
+        overlay.anchor = anchor;
+        overlay.level = level;
+        overlay.light = light;
+        for frame in frames {
+            overlay.show(frame);
         }
-    }
-    shown.pill as HWND
-}
-
-/// Paint the pill for a state and put it centred above the taskbar of the
-/// primary display, without taking focus; or take it off the screen.
-unsafe fn draw_pill(state: PillState) {
-    let window = pill_window();
-    if window.is_null() {
-        return;
-    }
-    if state == PillState::Hidden {
-        ShowWindow(window, SW_HIDE);
-        return;
-    }
-    let scale = GetDpiForSystem().max(96) as f32 / 96.0;
-    let (width, height) = ((PILL_WIDTH * scale) as i32, (PILL_HEIGHT * scale) as i32);
-    let mut area = RECT {
-        left: 0,
-        top: 0,
-        right: 0,
-        bottom: 0,
-    };
-    SystemParametersInfoW(SPI_GETWORKAREA, 0, &mut area as *mut _ as *mut _, 0);
-    let origin = POINT {
-        x: area.left + (area.right - area.left - width) / 2,
-        y: area.bottom - height - (PILL_ABOVE_TASKBAR * scale) as i32,
-    };
-    let screen = GetDC(std::ptr::null_mut());
-    let memory = CreateCompatibleDC(screen);
-    let bitmap = bitmap_of(width, height, &pill_pixels(width as u32, height as u32, state));
-    let previous = SelectObject(memory, bitmap);
-    let blend = BLENDFUNCTION {
-        BlendOp: AC_SRC_OVER as u8,
-        BlendFlags: 0,
-        SourceConstantAlpha: 255,
-        AlphaFormat: AC_SRC_ALPHA as u8,
-    };
-    UpdateLayeredWindow(
-        window,
-        screen,
-        &origin,
-        &SIZE {
-            cx: width,
-            cy: height,
-        },
-        memory,
-        &POINT { x: 0, y: 0 },
-        0,
-        &blend,
-        ULW_ALPHA,
-    );
-    SelectObject(memory, previous);
-    DeleteObject(bitmap);
-    DeleteDC(memory);
-    ReleaseDC(std::ptr::null_mut(), screen);
-    ShowWindow(window, SW_SHOWNOACTIVATE);
-    SetWindowPos(
-        window,
-        HWND_TOPMOST,
-        0,
-        0,
-        0,
-        0,
-        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
-    );
-}
-
-fn pill_state(code: WPARAM) -> PillState {
-    match code {
-        1 => PillState::Recording,
-        2 => PillState::Working,
-        _ => PillState::Hidden,
-    }
+        if overlay.animated() {
+            SetTimer(window, PILL_TIMER, FRAME_MS, None);
+        } else {
+            KillTimer(window, PILL_TIMER);
+        }
+    });
 }
 
 unsafe extern "system" fn on_message(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
@@ -511,7 +444,9 @@ unsafe extern "system" fn on_message(window: HWND, message: u32, wparam: WPARAM,
         WM_VIEW_CHANGED | WM_SETTINGCHANGE | WM_THEMECHANGED | WM_SYSCOLORCHANGE | WM_DPICHANGED
         | WM_DISPLAYCHANGE => draw_tray(window, false),
         WM_HIDE_TRAY => remove_tray(window),
-        WM_PILL => draw_pill(pill_state(wparam)),
+        WM_PILL => draw_pill(window),
+        WM_TIMER if wparam == PILL_TIMER => OVERLAY.with_borrow_mut(|overlay| overlay.tick()),
+        WM_NOTICE => show_notices(window),
         WM_CLOSE | WM_ENDSESSION => send_command(Command::Quit),
         _ if Some(message) == taskbar_created => draw_tray(window, true),
         _ => return DefWindowProcW(window, message, wparam, lparam),
@@ -520,7 +455,6 @@ unsafe extern "system" fn on_message(window: HWND, message: u32, wparam: WPARAM,
 }
 
 const SHELL_CLASS: &str = "CadentShell";
-const PILL_CLASS: &str = "CadentPill";
 
 unsafe fn register(class: &str, handler: unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT) {
     let name = wide(class);
@@ -620,18 +554,66 @@ pub(crate) fn hide_tray() {
     }
 }
 
+/// Show a notification from the tray icon. With `CADENT_NO_TOASTS` set the
+/// words go to the log and nothing reaches the screen.
+pub(crate) fn notify(title: &str, body: &str, tone: Tone) {
+    crate::info!("notice ({tone:?}): {title}: {body}");
+    if std::env::var_os("CADENT_NO_TOASTS").is_some() {
+        return;
+    }
+    let Some(window) = window() else {
+        return;
+    };
+    SHOWN.lock().unwrap().notices.push(Notice {
+        title: title.to_string(),
+        body: body.to_string(),
+        tone,
+    });
+    unsafe { PostMessageW(window, WM_NOTICE, 0, 0) };
+}
+
 pub struct Win32Pill;
+
+impl Win32Pill {
+    fn refresh(change: impl FnOnce(&mut Shown)) {
+        let Some(window) = window() else {
+            return;
+        };
+        change(&mut SHOWN.lock().unwrap());
+        unsafe { PostMessageW(window, WM_PILL, 0, 0) };
+    }
+}
 
 impl Pill for Win32Pill {
     fn show(&self, state: PillState) {
-        let code = match state {
-            PillState::Hidden => 0,
-            PillState::Recording => 1,
-            PillState::Working => 2,
+        let state = match state {
+            PillState::Hidden => crate::pill::State::Hidden,
+            PillState::Recording => crate::pill::State::Recording,
+            PillState::Working => crate::pill::State::Transcribing,
         };
-        if let Some(window) = window() {
-            unsafe { PostMessageW(window, WM_PILL, code, 0) };
-        }
+        self.show_frame(&crate::pill::frame(state, false, ""));
+    }
+
+    fn show_frame(&self, frame: &Frame) {
+        let frame = frame.clone();
+        Win32Pill::refresh(|shown| shown.frames.push(frame));
+    }
+
+    fn set_level(&self, level: Level) {
+        Win32Pill::refresh(|shown| shown.level = Some(level));
+    }
+
+    fn place(&self, anchor: Option<(f64, f64)>) {
+        Win32Pill::refresh(|shown| shown.anchor = anchor);
+    }
+
+    fn set_theme(&self, theme: &str) {
+        let light = match theme {
+            "light" => true,
+            "dark" => false,
+            _ => apps_are_light(),
+        };
+        Win32Pill::refresh(|shown| shown.light = light);
     }
 }
 
@@ -639,6 +621,7 @@ impl Pill for Win32Pill {
 mod tests {
     use super::*;
     use crate::tray::Mark;
+    use windows_sys::Win32::Graphics::Gdi::{CreateCompatibleDC, DeleteDC, GetDC, ReleaseDC, SelectObject};
     use windows_sys::Win32::UI::WindowsAndMessaging::{DrawIconEx, DI_NORMAL};
 
     #[test]
@@ -651,6 +634,90 @@ mod tests {
                 blue: 0x33
             }
         );
+    }
+
+    #[test]
+    fn the_ink_follows_the_taskbar_and_a_contrast_theme_overrides_it() {
+        let yellow = Ink::from_colorref(0x0000_FFFF);
+        assert_eq!(ink_for(None, true), Ink::BLACK);
+        assert_eq!(ink_for(None, false), Ink::WHITE);
+        assert_eq!(ink_for(Some(yellow), true), yellow);
+        assert_eq!(ink_for(Some(yellow), false), yellow);
+        let now = tray_ink();
+        assert!(high_contrast() || now == Ink::BLACK || now == Ink::WHITE);
+    }
+
+    #[test]
+    fn the_menu_keeps_todays_order_and_ticks_what_is_on() {
+        let mut view = View::starting();
+        view.status = "Cadent — ready · cleanup off".into();
+        let labels = |view: &View| -> Vec<String> {
+            menu_items(view)
+                .into_iter()
+                .map(
+                    |(_, label, ticked)| {
+                        if ticked {
+                            format!("[x] {label}")
+                        } else {
+                            label
+                        }
+                    },
+                )
+                .collect()
+        };
+        assert_eq!(
+            labels(&view),
+            vec![
+                "Cadent — ready · cleanup off",
+                "",
+                "Clean up transcripts (AI)",
+                "Pause dictation",
+                "",
+                "Quit"
+            ]
+        );
+        view.cleanup = true;
+        view.paused = true;
+        view.downloading = true;
+        view.autostart = Some(("Start with Windows", true));
+        assert_eq!(
+            labels(&view),
+            vec![
+                "Cadent — ready · cleanup off",
+                "",
+                "[x] Clean up transcripts (AI)",
+                "[x] Pause dictation",
+                "Cancel download",
+                "",
+                "[x] Start with Windows",
+                "",
+                "Quit"
+            ]
+        );
+        let ids: Vec<usize> = menu_items(&view)
+            .into_iter()
+            .map(|(id, _, _)| id)
+            .filter(|id| *id != 0)
+            .collect();
+        assert_eq!(
+            ids,
+            vec![
+                MENU_CLEANUP,
+                MENU_PAUSE,
+                MENU_CANCEL_DOWNLOAD,
+                MENU_AUTOSTART,
+                MENU_QUIT
+            ]
+        );
+    }
+
+    #[test]
+    fn text_is_cut_to_the_buffer_windows_gives_it() {
+        let tip: [u16; 8] = fixed("Cadent — paused");
+        assert_eq!(String::from_utf16_lossy(&tip[..7]), "Cadent ");
+        assert_eq!(tip[7], 0);
+        let short: [u16; 8] = fixed("ok");
+        assert_eq!(&short[..3], &[111, 107, 0]);
     }
 
     #[test]
@@ -722,37 +789,5 @@ mod tests {
                 }
             }
         }
-    }
-
-    #[test]
-    fn the_pill_is_a_capsule_with_clear_corners() {
-        let (w, h) = (144u32, 56u32);
-        let at = |pixels: &[u8], x: u32, y: u32| -> [u8; 4] {
-            let i = ((y * w + x) * 4) as usize;
-            [pixels[i], pixels[i + 1], pixels[i + 2], pixels[i + 3]]
-        };
-        for state in [PillState::Recording, PillState::Working] {
-            let pixels = pill_pixels(w, h, state);
-            assert_eq!(pixels.len(), (w * h * 4) as usize);
-            assert_eq!(at(&pixels, 0, 0)[3], 0);
-            assert_eq!(at(&pixels, w - 1, h - 1)[3], 0);
-            assert!(at(&pixels, w / 4, h / 2)[3] > 200);
-            for pixel in pixels.chunks_exact(4) {
-                assert!(pixel[..3].iter().all(|c| *c <= pixel[3]), "premultiplied");
-            }
-        }
-    }
-
-    #[test]
-    fn shape_tells_recording_from_working() {
-        let (w, h) = (144u32, 56u32);
-        let red_at = |pixels: &[u8], x: u32| pixels[((h / 2 * w + x) * 4 + 2) as usize];
-        let recording = pill_pixels(w, h, PillState::Recording);
-        let working = pill_pixels(w, h, PillState::Working);
-        assert!(red_at(&recording, w / 2) > 200);
-        assert!(red_at(&recording, w / 2 + 20) < 60);
-        assert!(red_at(&working, w / 2) > 150);
-        assert!(red_at(&working, w / 2 + 20) > 150);
-        assert!(red_at(&working, w / 2 + 10) < 60);
     }
 }

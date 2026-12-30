@@ -5,6 +5,7 @@
 //! on macOS), and nothing open while no dictation is in progress.
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex};
 
@@ -17,6 +18,28 @@ enum Command {
 
 pub struct Recorder {
     commands: Sender<Command>,
+    level: Level,
+}
+
+/// The loudness of the most recent buffer, as RMS, for whoever draws a meter.
+#[derive(Clone, Default)]
+pub struct Level(Arc<AtomicU32>);
+
+impl Level {
+    pub fn get(&self) -> f32 {
+        f32::from_bits(self.0.load(Ordering::Relaxed))
+    }
+
+    pub fn set(&self, rms: f32) {
+        self.0.store(rms.to_bits(), Ordering::Relaxed);
+    }
+}
+
+pub fn rms(samples: &[f32]) -> f32 {
+    if samples.is_empty() {
+        return 0.0;
+    }
+    (samples.iter().map(|s| s * s).sum::<f32>() / samples.len() as f32).sqrt()
 }
 
 struct Capture {
@@ -40,7 +63,7 @@ fn pick_device(host: &cpal::Host, wanted: Option<&str>) -> Option<cpal::Device> 
     host.default_input_device()
 }
 
-fn open(wanted: Option<&str>, max_samples: usize) -> Result<Capture, String> {
+fn open(wanted: Option<&str>, max_samples: usize, level: &Level) -> Result<Capture, String> {
     let host = cpal::default_host();
     let device = pick_device(&host, wanted).ok_or("no input device")?;
     let samples = Arc::new(Mutex::new(Vec::<f32>::with_capacity(SAMPLE_RATE as usize * 8)));
@@ -55,14 +78,17 @@ fn open(wanted: Option<&str>, max_samples: usize) -> Result<Capture, String> {
         let channels = config.channels.max(1) as usize;
         let rate = config.sample_rate;
         let sink = samples.clone();
+        let heard = level.clone();
         let cap = max_samples * rate as usize / SAMPLE_RATE as usize;
         let on_data = move |data: &[f32], _: &cpal::InputCallbackInfo| {
             let mut buffer = sink.lock().unwrap();
             if buffer.len() < cap {
+                let from = buffer.len();
                 buffer.extend(
                     data.chunks(channels)
                         .map(|f| f.iter().sum::<f32>() / channels as f32),
                 );
+                heard.set(rms(&buffer[from..]));
             }
         };
         let on_error = |err| crate::warn!("audio: stream error: {err}");
@@ -114,6 +140,8 @@ impl Recorder {
     pub fn new(device: Option<String>, max_seconds: u32) -> Recorder {
         let (commands, inbox) = channel::<Command>();
         let max_samples = max_seconds as usize * SAMPLE_RATE as usize;
+        let level = Level::default();
+        let heard = level.clone();
         std::thread::Builder::new()
             .name("cadent-audio".into())
             .spawn(move || {
@@ -122,7 +150,8 @@ impl Recorder {
                     match command {
                         Command::Start => {
                             capture = None;
-                            match open(device.as_deref(), max_samples) {
+                            heard.set(0.0);
+                            match open(device.as_deref(), max_samples, &heard) {
                                 Ok(opened) => capture = Some(opened),
                                 Err(err) => crate::warn!("audio: could not open the microphone: {err}"),
                             }
@@ -140,13 +169,18 @@ impl Recorder {
                                 }
                                 None => Vec::new(),
                             };
+                            heard.set(0.0);
                             let _ = reply.send(samples);
                         }
                     }
                 }
             })
             .expect("audio thread");
-        Recorder { commands }
+        Recorder { commands, level }
+    }
+
+    pub fn level(&self) -> Level {
+        self.level.clone()
     }
 
     pub fn start(&self) {
@@ -164,7 +198,18 @@ impl Recorder {
 
 #[cfg(test)]
 mod tests {
-    use super::resample;
+    use super::{resample, rms, Level};
+
+    #[test]
+    fn the_level_is_the_rms_of_what_was_last_heard() {
+        assert_eq!(rms(&[]), 0.0);
+        assert!((rms(&[0.5, -0.5, 0.5, -0.5]) - 0.5).abs() < 1e-6);
+        let level = Level::default();
+        assert_eq!(level.get(), 0.0);
+        let shared = level.clone();
+        shared.set(0.25);
+        assert_eq!(level.get(), 0.25);
+    }
 
     #[test]
     fn resampling_keeps_the_duration() {

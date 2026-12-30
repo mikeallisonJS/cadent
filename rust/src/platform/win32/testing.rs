@@ -31,16 +31,29 @@ pub enum Signal {
     Down,
     Up,
     Quit,
+    Pause,
+    Cleanup,
+    Autostart,
+    CancelDownload,
 }
 
-const SIGNALS: [(Signal, &str); 3] = [(Signal::Quit, "quit"), (Signal::Down, "down"), (Signal::Up, "up")];
+const SIGNALS: [(Signal, &str); 7] = [
+    (Signal::Quit, "quit"),
+    (Signal::Down, "down"),
+    (Signal::Up, "up"),
+    (Signal::Pause, "pause"),
+    (Signal::Cleanup, "cleanup"),
+    (Signal::Autostart, "autostart"),
+    (Signal::CancelDownload, "cancel-download"),
+];
 
 fn event_name(pid: u32, name: &str) -> Vec<u16> {
     wide(&format!("Local\\cadent-rs-{pid}-{name}"))
 }
 
-/// The events of this process: `quit` always, and `down` and `up` for the
-/// hotkey when the caller wants them.
+/// The events of this process: `quit` always, and when the caller wants
+/// them, `down` and `up` for the hotkey and one for each thing the tray's
+/// menu can ask for.
 pub struct Signals {
     events: Vec<(Signal, Owned)>,
 }
@@ -71,7 +84,7 @@ impl Signals {
     }
 }
 
-/// `cadent signal <pid> down|up|quit`
+/// `cadent signal <pid> <name>`
 pub fn raise(pid: u32, name: &str) -> i32 {
     if !SIGNALS.iter().any(|(_, known)| *known == name) {
         eprintln!("cadent: unknown signal {name:?}");
