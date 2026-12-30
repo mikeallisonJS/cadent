@@ -59,12 +59,16 @@ class _Choice:
 @dataclass(frozen=True, kw_only=True)
 class SpeechModel(_Choice):
     """One row of the speech picker — and, for the unlisted ones, one model
-    that still has to load when a hand-edited config.json names it."""
+    that still has to load when a hand-edited config.json names it.
+
+    `revision` pins the download to one commit of the repo; None follows its
+    main branch."""
 
     id: str
     engine: str
     hf_repo: str
     listed: bool = True
+    revision: str | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -170,6 +174,28 @@ SPEECH_MODELS: tuple[SpeechModel, ...] = (
         name="Parakeet v3",
         blurb="25 languages. Less accurate than v2 at English, which is all Cadent dictates.",
         size="671 MB",
+    ),
+    SpeechModel(
+        id="parakeet-tdt-0.6b-v2-Q4_K_M.gguf",
+        engine="transcribe-cpp",
+        hf_repo="handy-computer/parakeet-tdt-0.6b-v2-gguf",
+        revision="58239cf6d0ecb0af921e7936c1e5e0a8dba91dbb",
+        tier="",
+        name="Parakeet v2 (transcribe.cpp)",
+        blurb="",
+        size="475 MB",
+        listed=False,
+    ),
+    SpeechModel(
+        id="parakeet-tdt_ctc-110m-Q8_0.gguf",
+        engine="transcribe-cpp",
+        hf_repo="handy-computer/parakeet-tdt_ctc-110m-gguf",
+        revision="1c3f0d5378fdd358905cc410a93ed9e64f52d170",
+        tier="",
+        name="Parakeet 110M (transcribe.cpp)",
+        blurb="",
+        size="135 MB",
+        listed=False,
     ),
 )
 

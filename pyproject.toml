@@ -61,6 +61,12 @@ dependencies = [
 cleanup = [
     "llama-cpp-python>=0.3",
 ]
+# The transcribe.cpp speech engine. Pinned: the binding is pre-1.0 and hard-pins
+# its native wheel to the same version. The wheel carries the CPU and Vulkan
+# (Metal on macOS) backends, so there is nothing else to download.
+transcribe-cpp = [
+    "transcribe-cpp==0.6.0",
+]
 dev = [
     "pytest>=8.0",
     "ruff>=0.5",

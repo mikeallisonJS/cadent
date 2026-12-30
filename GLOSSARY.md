@@ -44,12 +44,21 @@ _Avoid_: hybrid mode, push-to-toggle, PTT
 
 **Speech engine**:
 Which recogniser transcribes — `faster-whisper` (the default; the only one
-that runs well on any PC) or `parakeet`. Nobody picks one: since #111 it is
+that runs well on any PC), `parakeet`, or the prototype `transcribe-cpp`, which
+only a hand-edited config.json can reach. Nobody picks one: since #111 it is
 **derived from the speech model** and written alongside it, because model
 names are unique across engines and a user choosing both is a user keeping two
 lists in agreement by hand. It still decides which **runtimes** mean anything.
 Distinct from the *runtime*, which is where that engine executes.
 _Avoid_: STT backend, ASR provider, model family
+
+**Speech worker**:
+The child process `transcribe-cpp` runs in, because its ggml cannot share a
+Windows process with cleanup's. It lives exactly as long as its model: started
+in the background at launch, ended after five idle minutes, brought back when
+the dictation chord goes down. An implementation detail of one **speech
+engine** — nothing above `SttEngine` knows it exists.
+_Avoid_: speech server, daemon, sidecar
 
 **Speech model**:
 Which recogniser weights transcribe, and the only speech choice offered —
@@ -78,7 +87,8 @@ _Avoid_: default, best, suggested tier
 
 **Runtime**:
 Where a model executes. Speech has one (`stt_device`: `auto`, `cpu`, `cuda`,
-or `directml` on the Parakeet path — the key predates the second engine) and
+`directml` on the Parakeet path or `vulkan` on the transcribe.cpp one — the key
+predates the second engine) and
 cleanup has its own (`llm_runtime`: `auto` or `cpu` — one accelerator, so
 "use the GPU if it works" and "use the GPU" would be the same thing). `auto` is a
 ladder, not a claim — each engine tries its best option, does real work to

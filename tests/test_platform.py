@@ -186,7 +186,8 @@ def test_darwin_capabilities_carry_the_runtime_column():
     if sys.platform == "darwin":
         caps = platform.current().capabilities
         assert caps.stt_runtimes == {"faster-whisper": ("auto", "cpu"),
-                                     "parakeet": ("auto", "cpu")}
+                                     "parakeet": ("auto", "cpu"),
+                                     "transcribe-cpp": ("auto", "cpu")}
         assert caps.gpu_only_engines == frozenset()
         assert caps.show_runtime_combo is False
         assert caps.gpu_pack_available is False

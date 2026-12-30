@@ -6,6 +6,8 @@ parser rejects — none of which a pixel test would catch, and all of which
 strand the user at a download that 404s.
 """
 
+import re
+
 import pytest
 
 from cadent import config, models, settings, stt
@@ -50,10 +52,23 @@ def test_the_listed_rows_are_the_ticket_s_six():
     ]
 
 
+def test_the_transcribe_cpp_models_are_reachable_from_config_json_only():
+    """A prototype: loadable by name, offered to nobody."""
+    rows = models.speech_models("transcribe-cpp")
+    assert [m.id for m in rows] == ["parakeet-tdt-0.6b-v2-Q4_K_M.gguf",
+                                    "parakeet-tdt_ctc-110m-Q8_0.gguf"]
+    assert not any(m.listed for m in rows)
+
+
+def test_every_transcribe_cpp_download_names_a_full_commit():
+    for model in models.speech_models("transcribe-cpp"):
+        assert re.fullmatch(r"[0-9a-f]{40}", model.revision), model.id
+
+
 def test_the_older_whisper_sizes_stay_loadable_but_unlisted():
     """`small.en` and friends are what an existing config.json may name; they
     still have to load, they just don't need a row of their own."""
-    unlisted = [m.id for m in models.SPEECH_MODELS if not m.listed]
+    unlisted = [m.id for m in models.speech_models("faster-whisper") if not m.listed]
     assert unlisted == ["base.en", "small.en", "medium.en", "large-v3"]
     for name in unlisted:
         assert name in settings.model_choices("faster-whisper")

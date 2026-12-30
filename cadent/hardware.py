@@ -266,10 +266,11 @@ def any_speech_model_downloaded(models_dir: Path) -> bool:
     (`models--Systran--faster-distil-whisper-small.en` for `distil-small.en`),
     so matching a config value against a directory name is a guess. The
     presence of a weights file is a fact — `model.bin` for ctranslate2,
-    `encoder-model*.onnx` for Parakeet (#72).
+    `encoder-model*.onnx` for Parakeet (#72), a `parakeet-*.gguf` for transcribe.cpp.
     """
     if not models_dir.exists():
         return False
     return any(child.is_dir() and any(next(child.rglob(pattern), None) is not None
-                                      for pattern in ("model.bin", "encoder-model*.onnx"))
+                                      for pattern in ("model.bin", "encoder-model*.onnx",
+                                                      "parakeet-*.gguf"))
                for child in models_dir.iterdir())

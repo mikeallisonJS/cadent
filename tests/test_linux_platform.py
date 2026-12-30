@@ -105,6 +105,7 @@ def test_every_tier_shares_the_linux_facts():
         assert c.keycode_table is LINUX_KEYCODES
         assert c.default_overrides == ()
         assert c.stt_runtimes["parakeet"] == ("auto", "cuda", "cpu")
+        assert c.stt_runtimes["transcribe-cpp"] == ("auto", "vulkan", "cpu")
         assert c.gpu_only_engines == frozenset()
         assert c.app_picker and not c.tray_click_toggles_pause
         assert c.modifier_captions["cmd"] == "Super"
