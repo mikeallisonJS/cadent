@@ -17,11 +17,47 @@ against the engine's 0.44 s in the re-run. On Vulkan it takes 0.033 s for a
 9 s clip, against 0.061 s.
 
 **It is too young to be the only engine.** It is 80 days old, has 577 downloads, and one person
-wrote 138 of its 146 commits. The recommendation is to **keep `transcribe-cpp` as the default, put
-`wavo` behind the same seam as a second engine**, and look again once it has a longer record and has
-been measured on macOS, Linux and AMD.
+wrote 138 of its 146 commits. This note first recommended keeping `transcribe-cpp` as the default
+with `wavo` behind the same seam as a second engine, to be looked at again once it had been measured
+on macOS, Linux and AMD. Those measurements now exist, and they change the answer.
 
-What each has that the other lacks:
+**Standing after four machines (added 2026-12-29).** `wavo` was run on q, a Linux machine with no
+VNNI ([`transcribe-cpp-engine.md`](transcribe-cpp-engine.md) §7), on agentx, an M1 Max
+([`transcribe-cpp-bench-agentx.md`](transcribe-cpp-bench-agentx.md)), and on minibeast, an AMD
+laptop ([`transcribe-cpp-bench-minibeast.md`](transcribe-cpp-bench-minibeast.md)), on the last two
+beside the engine and ONNX Runtime in the same sessions. Every `wavo` and engine row is the same
+Parakeet v2 Q8_0 file and the same 32 errors in 1,150 words (31 on the Neural Engine).
+
+| Machine and device | `wavo` | `transcribe.cpp`, same file | ONNX Runtime | Who wins, and by how much |
+|---|---|---|---|---|
+| **beast, CPU**: i9-13900KS, AVX-VNNI. 11 s clip, 8 threads, throttling off | 0.131 s | 0.443 s | 0.172 s | **`wavo`**: 2.4 to 3.4 times faster than the engine across clips, 1.2 to 1.5 times faster than ONNX Runtime |
+| **minibeast, CPU**: Zen 5, AVX-VNNI. Same clip and settings | 0.148 s | 0.485 s | 0.202 s | **`wavo`**: 1.8 to 3.9 times faster than the engine. Against ONNX Runtime, 1.2 to 1.6 times faster at 8 threads and at defaults, level or behind at 4 |
+| **agentx, CPU**: M1 Max, NEON dot product. Median of ten clips, 8 threads | 0.299 s | 0.351 s | 0.210 s | **ONNX Runtime**, 1.1 to 1.6 times faster than `wavo`. `wavo` is 1.1 to 1.2 times faster than the engine |
+| **q, CPU**: Zen 1, AVX2 and no VNNI. 11 s clip, 8 threads | 2.03 s | 2.64 s | 1.85 s | **ONNX Runtime**, 1.1 times faster than `wavo`. `wavo` is 1.3 to 1.4 times faster than the engine |
+| **beast, GPU**: RTX 4090, Vulkan. 9.3 s clip | 0.033 s | 0.061 s | 0.46 s on DirectML | **`wavo`**, 1.6 times at the median length; level on clips under 4 s |
+| **minibeast, GPU**: Radeon 8060S, Vulkan. Median of ten clips | 0.163 s | 0.090 s | 0.43 s on DirectML | **the engine**, 1.3 to 2.0 times faster on every length |
+| **agentx, GPU**: Metal. Median of ten clips | 0.118 s | 0.124 s | n/a | **Level** back to back. After an 8 s pause the engine by 1.1 times (0.122 against 0.139 s for an 8 s clip) |
+| **agentx, Neural Engine** | 0.092 s | none; 0.124 s on Metal | n/a | **`wavo`** back to back. After a pause the engine on Metal by 1.5 times (0.122 against 0.183 s) |
+| **Private memory, CPU**, all four machines | 696 to 830 MiB | 385 to 453 MiB | 909 to 1,406 MiB | **the engine**: `wavo` holds 1.8 to 1.9 times as much |
+| **Memory, Metal**: footprint in use; after idling | 770; 764 MiB | 158; 116 MiB | n/a | **the engine**, by five times in use and more when idle |
+| **Memory, Vulkan** | 63 to 133 MiB private; 774 MiB on the GPU (Radeon) | 85 to 211 MiB; 755 MiB | n/a | **Close** |
+
+- **beast was the best case.** The CPU lead is one instruction, VNNI on x86 and the dot product on
+  Arm: with that path off `wavo` is level with the engine or behind it. The GPU lead is one vendor:
+  its fast Vulkan kernels cover NVIDIA, and on a Radeon under Windows it falls back to portable ones
+  and loses.
+- **It holds about twice the engine's private memory on every CPU and five times on Metal**, and on
+  Metal does not give it back while idle.
+- **`wavo` drops out of the plan.** It is not shipped, not made a CPU-only path and not carried in the
+  prototype; the speech seam stays engine-neutral, which costs nothing. Using it only where it wins
+  would mean choosing the engine by GPU vendor and CPU instruction set and keeping a second model
+  file, for 0.03 s on an NVIDIA GPU and about 0.2 s on a VNNI CPU with no usable GPU. The reasoning
+  is in `transcribe-cpp-engine.md` §7.
+- **What would bring it back:** mapped weights and a file small enough for a slow CPU, or evidence
+  that many users have a VNNI CPU and no working GPU. Its Neural Engine backend, at 47 MiB in the
+  process, is the part worth watching on a Mac.
+
+What each has that the other lacks, **on beast**:
 
 | | `wavo` | `transcribe-cpp` |
 |---|---|---|
@@ -369,26 +405,27 @@ list: `wavo` recovered 4 of 14 misses and changed 1 of 62 other transcripts, `te
 
 ## 4. What this means for Cadent
 
-1. **Keep `transcribe-cpp` as the default for now.** It has streaming, the 126 MiB model, Q4 files and
-   far more users.
-2. **Design the seam so `wavo` can sit behind it.** For Parakeet and Whisper Q8_0 both load the same file,
-   so trying it costs no second download.
-3. **Revisit making it the default** when these are answered: the numbers on macOS, Linux and AMD, and
-   whether it is still maintained in a few months. The gains would be speed, one process instead of
-   two, a smaller binary and no C++ build.
-4. **Watch Granite Speech 470M** as a model. It scored best here with the least private memory, and
-   `telmo` proves it runs well on a CPU.
+Rewritten on 2026-12-29, once `wavo` had been measured on three more machines (see the verdict).
+
+1. **Keep `transcribe-cpp` as the engine.** It has streaming, the 126 MiB model, Q4 files, a mapped
+   model that the OS can reclaim, and far more users.
+2. **Keep the seam engine-neutral, and put nothing else behind it now.** For Parakeet and Whisper
+   Q8_0 both engines load the same file, so the door stays open at no cost.
+3. **Do not ship `wavo` or make `auto` choose it.** It wins on an x86 CPU with VNNI and on an NVIDIA
+   GPU, loses on a Radeon, is level on Metal, and holds two to five times the memory.
+4. **Measure Granite Speech 470M as a model, through `transcribe-cpp`**, which publishes it as a GGUF.
+   It scored best here on one small set of read speech; `telmo` proves it runs well on a CPU.
 
 ## 5. Not measured
 
-| question | what would settle it |
+| question | status, or what would settle it |
 |---|---|
-| `wavo` on Metal and the Neural Engine | `agentx` |
-| `wavo` on Linux, and on AMD through Vulkan | `q` for Linux, `minibeast` for AMD |
-| A weaker or older CPU, and one without AVX2 | any laptop without a discrete GPU |
-| Both at once with a real cleanup model, near the GPU's memory limit | beast |
+| `wavo` on Metal and the Neural Engine | **Measured on agentx**: level with the engine on Metal with five times the footprint; the Neural Engine is fastest back to back and slowest after a pause |
+| `wavo` on Linux, and on AMD through Vulkan | **Measured**: on q's CPU (no VNNI) 1.1 to 1.4 times faster than the engine and behind ONNX Runtime; on minibeast's Radeon 1.3 to 2.0 times slower than the engine. Vulkan under Linux is still open |
+| A weaker or older CPU, and one without AVX2 | **Partly**: q has AVX2 and no VNNI. A CPU without AVX2 is open |
+| Both at once with a real cleanup model | **Measured on agentx** with a 4B model on Metal: correct, each 1.6 to 2.1 times slower while the other runs. Near a GPU's memory limit is open |
 | A lost GPU device while running | a machine where a driver reset is acceptable |
-| The `transcribe-cpp` crate with Vulkan: size and build time | any machine with the Vulkan SDK |
+| The `transcribe-cpp` crate with Vulkan: size and build time | any machine with the Vulkan SDK. With Metal it adds 8.7 MiB (agentx) |
 | Real dictation rather than read speech | Cadent's users' own recordings, with consent |
 | Long sessions: leaks, many hours loaded | any |
 | An idle beast | beast, with nothing else open |
