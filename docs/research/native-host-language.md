@@ -703,11 +703,11 @@ hold, and kills it if any fails:
 
 Question 5 was answered with `slint` (`settings-window-toolkit.md`), and the windows built on
 it have since been opened on all three systems. On Linux, on q in a headless KWin session as
-in §3, the real settings window is 26 to 28 MiB resident and 21 to 23 MiB proportional
+in §3, the real settings window is 25 to 27 MiB resident and 20 to 22 MiB proportional
 against §3's 22 and 17 MiB for a label and a button, and the same build is an X11 client
-where there is no Wayland (`rust/README.md`, "Linux, third slice"). The tarball, AppImage
-and AUR-style package of ADR 0011 were built for the Rust app there too: 34.5, 47.6 and
-46.8 MiB.
+where there is no Wayland (`rust/README.md`, the third and fourth Linux slices). The
+tarball, AppImage and AUR-style package of ADR 0011 were built for the Rust app there too:
+34.3, 47.4 and 46.5 MiB.
 
 Also still unmeasured, and bearing on the plan: the engine on Vulkan under Linux, a mid-range
 CPU with no GPU, on a Mac the shader cost in a real app bundle across an update, and on

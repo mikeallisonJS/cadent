@@ -5,6 +5,7 @@ application name='cadent-settings'
     label name='Microphone' [enabled showing]
     label name='Which input device dictation records from' [enabled showing]
     combo box name='Microphone' description='Which input device dictation records from' [focusable enabled showing] actions=click
+      label name='System default' [enabled showing]
     label name='Say something to check it' [enabled showing]
     label name='The bars follow your voice' [enabled showing]
     progress bar name='Microphone level' [enabled showing] value=0 in 0..100
@@ -15,4 +16,4 @@ application name='cadent-settings'
     button name='Back' [focusable enabled showing] actions=click
     button name='Next' [focusable enabled showing] actions=click
 
-# 16 elements: 1 (unnamed) label, 1 application, 2 button, 1 check box, 1 combo box, 1 frame, 9 label, 1 progress bar
+# 17 elements: 1 (unnamed) label, 1 application, 2 button, 1 check box, 1 combo box, 1 frame, 10 label, 1 progress bar

@@ -18,6 +18,7 @@ application name='cadent-settings'
     label name='Held, tapped, or either: a tap latches, a hold releases' [enabled showing]
     label name='The hotkey listener restarts when you change this' [enabled showing]
     combo box name='Hotkey mode' description='Held, tapped, or either: a tap latches, a hold releases' [focusable enabled showing] actions=click
+      label name='Tap or hold' [enabled showing]
     label name='Cleanup hotkey' [enabled showing]
     label name='Click, then tap the keys that turn cleanup on or off' [enabled showing]
     label name='Ctrl+Super+C' [enabled showing]
@@ -29,4 +30,4 @@ application name='cadent-settings'
     label name='The hotkey listener restarts when you change this' [enabled showing]
     spin button name='Minimum hold' description='Shorter presses are discarded rather than dictated — in ms' [focusable editable enabled showing single_line] value=200 in 0..2000
 
-# 30 elements: 1 application, 1 check box, 1 combo box, 1 frame, 17 label, 7 page tab, 1 page tab list, 1 spin button
+# 31 elements: 1 application, 1 check box, 1 combo box, 1 frame, 18 label, 7 page tab, 1 page tab list, 1 spin button

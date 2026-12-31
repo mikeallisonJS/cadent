@@ -2646,40 +2646,8 @@ Written down, not made. No release, signing, Store or tag workflow was touched.
 
 ### For seven
 
-What this slice could not see on q, and needs the laptop or a person.
-
-1. **A real, logged-in Plasma Wayland session.** The preview's packages there: the portal's
-   bind dialog and the RemoteDesktop grant under `com.mikeallisonjs.cadent-rs`, a restart on
-   the restore token with no dialog, and that the Python app's grants and shortcuts under
-   `com.mikeallisonjs.cadent` are untouched.
-2. **Whether the desktop-entry line opens KWin's window list.** With and without
-   `X-KDE-Wayland-Interfaces`, started from the tarball and from the AppImage: the log says
-   `focused app from the compositor` or `unknown`. An AppImage's executable is under
-   `/tmp/.mount_*` while its entry names the AppImage's file, so KWin may not match the two.
-3. **The pacman package installed** (`pacman -U`, which this slice was not to do): the
-   portal registry with the system-wide entry, `cadent-rs` on the path, the icon in the
-   launcher, and removal leaving nothing.
-4. **The windows by hand**: title bar, icon and placement under a compositor that manages
-   windows; Tab, typing and the pointer; recording a chord on X11; whether a second launch
-   brings the window to the front or only marks it as wanting attention; the file dialog as
-   a person gets it, and whether it sits over its window, since no parent window is passed.
-5. **A real X11 session**, and the X11 class matching the entry's `StartupWMClass` in a
-   panel's task manager.
-6. **GNOME**: the Reduced tier's pages, GNOME's text size reaching the windows, its
-   high-contrast setting drawn in the fixed black and white set, GTK's file dialog.
-7. **A contrast setting on Plasma**: what makes its portal report `contrast` 1, and the
-   window drawn in Plasma's own colours.
-8. **wlroots**: Sway or Hyprland, where typing is still not done.
-9. **The GTX 1060**: the packaged worker on Vulkan, and the cleanup model through the
-   packaged `llama-server` on the GPU and on the CPU.
-10. **A real microphone**: the level meter on the General page and in the wizard, which
-    every window here ran without (`CADENT_UI_NO_MIC`), and a dictation that is not a clip.
-11. **A screen reader**: Orca on the three windows, and whether a combo box's chosen row is
-    read.
-12. **A machine with no Vulkan loader**, and one on glibc 2.39, once there is a build from
-    the right runner.
-13. **The tray**: "About Cadent…" is still not in the Linux tray's menu, and a desktop with
-    no tray host is still assumed to have one.
+The list of what needs the laptop or a person is kept current at the end of this file,
+under "Linux: the list for seven".
 
 ### Commands
 
@@ -2697,3 +2665,332 @@ bench/linux/reap.sh                                      # after each: end what 
 
 `pages.sh` and `smoke.sh` read `bin/` and `clips/jfk.wav` under `CADENT_SCRATCH`. The clip is
 whisper.cpp's sample at `v1.7.6`, git blob `3184d372cd2f8b804d3a540c70ec50d927b335d2`.
+
+## Linux, fourth slice: no loader needed, a build in CI, the tray, and the megabytes
+
+Everything here ran on q again, in the nested session of the third slice, with `ulimit -c 0`
+and `KWIN_COMPOSE=Q` on every run. No time is quoted. No model ran on a GPU.
+
+### What is here
+
+| Part | How | File |
+|---|---|---|
+| The speech worker without a Vulkan loader | The worker defines the four Vulkan functions the engine names and loads the loader itself, the first time one is called. With no loader the two that look a function up find none, as the Windows stand-ins answer | `src/platform/late_vulkan.rs`, `src/bin/cadent-speech.rs`, `build.rs` |
+| A Linux row in the `package` job | `ubuntu-24.04`: the tarball and the AppImage as artifacts of the run, and a check of what the executables need | `.github/workflows/rust.yml`, `packaging/linux/needs.sh` |
+| "About Cadent…" in the tray | Under "History…", as on the other two; it opens the settings window on its About page | `src/tray/sni.rs` |
+| A click on a notification | Every notification carries the `default` action, and a click is heard for ten minutes; the loop then opens what the last notice led to | `src/platform/linux.rs` |
+| A rule learned on X11 | ADR 0007 has the X11 tier learning a paste rule when typing fails. The resident process only did so on Windows | `src/resident.rs` |
+| A drop-down's chosen row, for AT-SPI | The row's words are an element inside the drop-down, on Linux only | `settings/ui/controls.slint`, `theme.slint`, `settings/src/bridge.rs` |
+| A parent for the file dialog, on X11 | The window's id, as the portal wants it (`x11:<id>`) | `settings/src/main.rs`, `sys.rs` |
+| Both halves of `WM_CLASS` | `"cadent-settings", "<desktop id>"`; the Wayland app id is the desktop id as before | `settings/src/main.rs` |
+| Packed relocations | One linker argument in all three executables | `build.rs`, `settings/build.rs` |
+
+### Shared code this slice changed
+
+- `platform/mod.rs`: `on_second_launch(Fn())`, which the third slice added, is now
+  `on_asked(Fn(Asked))`, with `Asked::Settings`, `About` and `Notice`. It still hears
+  nothing off Linux.
+- `resident.rs`: the one call site of that; `learn_from` learns on Windows and, on Linux, on
+  the tier that hears every key, where it was Windows alone; the comment on
+  `Event::NoticeClicked` names Linux.
+- `src/bin/cadent-speech.rs`: a module compiled on Linux with the `vulkan` feature only.
+- `build.rs`, `settings/build.rs`: link arguments on Linux only. The Windows and macOS
+  branches are as they were.
+- `settings/ui/theme.slint`: one property, `chosen-row-is-an-element`, false by default.
+  `controls.slint`: the drop-down's spoken words are a property of their own, and an
+  element with those words is added inside it where the property is true. `bridge.rs`
+  sets it on Linux. Nothing changes in the Windows or macOS trees.
+- `settings/src/main.rs`: the window is named through `winit` alone and no longer through
+  `slint::set_xdg_app_id`, which left the X11 instance empty; the display-server probe also
+  gives the dialog's parent.
+- `.github/workflows/rust.yml`: a third row of the `package` matrix and six steps, each
+  under `if: matrix.system == 'linux'`. The other rows' steps are untouched.
+
+### Starting without a Vulkan loader
+
+The engine uses Vulkan through a table it fills from one function, `vkGetInstanceProcAddr`,
+and names three more outright. Linked the ordinary way that put `libvulkan.so.1` among the
+libraries the worker needs, and ELF has no late loading to ask the linker for, as Windows
+has. So the worker defines those four itself. Each asks `late_vulkan::loader()`, which
+loads `libvulkan.so.1` the first time and hands on the loader's own function. With every
+name defined in the executable, the linker takes nothing from the loader and leaves it out
+of what the worker needs. `build.rs` also keeps the four out of what the executable
+publishes, or the loader, once loaded, could find the worker's in place of its own.
+
+What it shares with Windows is the rule and the switch, not code: where the loader is
+missing the two lookups return no function, the engine says "Vulkan 1.2 required" and has no
+Vulkan backend, the GPU rung fails as it does with no driver, and the ladder goes on to the
+CPU. `CADENT_TEST_NO_VULKAN` makes the loader count as missing on a machine that has it.
+
+Shown on q by this process's environment alone (`bench/linux/vulkan.sh`); no file of the
+system was moved, renamed or shadowed:
+
+| | The worker needs | The worker had mapped | What happened |
+|---|---|---|---|
+| Before | `libstdc++`, `libm`, `libvulkan.so.1`, `libasound`, `libgcc_s`, `libc` | | would not start without the loader |
+| Now, `readelf -d` | `libstdc++`, `libm`, `libasound`, `libgcc_s`, `libc`; it publishes no Vulkan function | | |
+| `CADENT_TEST_NO_VULKAN`, `stt_device` `auto` | | no Vulkan or driver library at all | "Gpu did not come up", then the model on the CPU and the clip dictated |
+| `VK_DRIVER_FILES` naming no driver, `auto` | | `libvulkan.so.1` and no driver | the same |
+| As q is, `stt_device` `cpu` | | the loader and NVIDIA's driver | the engine listed "1 Vulkan devices: Quadro P400" through the worker's four, and ran on the CPU |
+
+Not shown: a model run on a GPU through those four functions. q's only Vulkan device is the
+greeter's Quadro, which was left alone, so the GPU rung on the GTX 1060 is for seven. Nor a
+machine that really has no loader; the CI runner may be one, and the Linux row starts the
+worker there. `llama-server`'s Vulkan backend is a library of its own,
+`libggml-vulkan.so`, which names the loader; ggml, as the engine vendors it, logs a
+backend library that will not load and goes on without it (`load_backend` in
+`ggml-backend-reg.cpp`). That was read in the source, not run. `packaging/linux/needs.sh` fails a package
+whose worker is linked against the loader, which is what would happen if a later engine
+named a fifth function.
+
+The pacman package no longer depends on `vulkan-icd-loader`; it is an optional dependency.
+
+### The Linux row of the `package` job
+
+`rust.yml`'s `package` job has a third row, `linux` on `ubuntu-24.04`, named and not
+`ubuntu-latest`, because the runner's glibc is the floor of what it builds (ADR 0011: 2.39;
+what q builds needs 2.43). Its steps: the build dependencies `rust.yml` already installs;
+the Vulkan SDK 1.4.370.0 for Linux, the version the Windows row uses, checked against
+LunarG's published SHA-256 and unpacked into the runner's temporary folder (Ubuntu 24.04's
+own `glslc` is from 2023); llama.cpp b13842's `ubuntu-vulkan-x64` archive, `appimagetool`
+1.9.1 and the type-2 runtime 20251108, each checked against its published SHA-256;
+`cargo build --release --locked --workspace` with `packaging/linux/identity.env`; then
+`packaging/linux/build.sh`. `needs.sh` then prints what each executable needs and fails
+the job if the glibc floor is above 2.39 or the worker is linked against the Vulkan loader,
+and the worker is started once on the runner as it is. The tarball and the AppImage are
+uploaded as the run's artifact, `cadent-rust-preview-linux-unsigned-<sha>`, kept two weeks.
+Nothing is released, tagged, signed or published, no secret is read, and no other workflow
+was touched.
+
+The row could not be tried on q. Its first run is the push that carries it, and what that
+run did is at the end of this section.
+
+**The pacman package is not built in CI.** It is a repack of that tarball by `makepkg` on
+Arch, and takes from it: the directory of files as it stands, into `/opt/cadent-rs`; the
+launcher entry and the three icons the tarball carries under `share/`, into `/usr/share`;
+`licenses/Cadent-LICENSE.txt`, into `/usr/share/licenses`; and, once there is a release,
+the tarball's URL and SHA-256 for `source` and `sha256sums`, and its version for `pkgver`.
+It adds a link, `/usr/bin/cadent-rs`, and its dependency lists. A tarball built on the
+runner is what a real package should repack: one built on q asks for q's glibc.
+
+### Notices
+
+The Linux packages take their `licenses` folder from the Windows thread's
+`packaging/notices.py`, called with the Linux target and the unpacked `llama-server`: 317
+crates, 11 of them with a text supplied by hand and none without one, and `llama-server`'s
+three texts. Two of the supplied texts are Linux's own, for `accesskit_unix` and
+`accesskit_atspi_common`. 586 files, 2.9 MiB.
+
+### The tray, and a click on a notice
+
+- **"About Cadent…"** is in the Linux tray's menu, where `cadent-settings` is beside the
+  executable. The menu, read over its D-Bus interface on q: the status line, "Clean up
+  transcripts (AI)", "Pause dictation", "Settings…", "History…", "About Cadent…", "Start at
+  login", "Quit". Clicked through that interface, it opened the settings window on About,
+  with `slint`'s `#MadeWithSlint` image and "Open the licences folder" in its tree
+  (`docs/research/settings-window/linux/tray/`). This keeps the royalty-free licence's
+  option (a) open on Linux as on the other two. The licence is still Mike's to choose.
+- **A click on the "learned" notification opens App overrides on the rule.** Cadent talks
+  to `org.freedesktop.Notifications` directly, not to the notification portal, as ADR 0014
+  and the second slice have it. That interface has actions: every notification now carries
+  `default`, which is what a click on its body invokes, and the thread that sent it waits
+  for `ActionInvoked` or `NotificationClosed`.
+- **The notice it leads from did not exist on Linux.** The resident process learned a rule
+  only on Windows. ADR 0007 has the X11 tier learn too, because an XTEST error is a typing
+  failure that can be detected, and the settings window already said so on X11. It now
+  learns there; the Wayland tiers do not, as the ADR has it.
+- Shown on q (`bench/linux/tray.sh`), on the X11 tier inside the nested session, with
+  typing made to fail (`CADENT_TEST_TYPING_FAILS`): the paste landed in a text box the
+  script opened (a `kdialog` on the private X server, read back through its accessibility
+  tree), the rule for `kdialog` was written to `config.json`, the notice was sent with the
+  action and the preview's desktop id, and on the click the settings window showed App
+  overrides with the row "kdialog, Paste it, learned" selected.
+- **The notification service was a stand-in** (`bench/linux/notice_server.py`): the nested
+  session has none, since Plasma's lives in its shell. What a real service does is for
+  seven. Two things it needs to be true: the service has `actions` among its
+  capabilities, which the specification leaves to each service; and the window that opens
+  may be given the focus. A click hands the app an activation token (the specification's
+  `ActivationToken` signal) that Wayland compositors want before they raise a window. Cadent does not
+  pass that token on to the window, so on Wayland the window may open behind and ask for
+  attention instead. Passing it is the next step, and needs a real compositor to show.
+
+### Where `cadent-settings`' megabytes are
+
+22.8 MiB here against 12.5 on Windows and 13.7 on macOS. Taken apart from an unstripped
+build of the same profile (`nm --size-sort`, each symbol put with its crate, crates put in
+families), with the sections from `size -A` of the stripped file:
+
+| | MiB |
+|---|---|
+| Unicode, shaping, fonts and text layout (`skrifa`, `read_fonts`, `harfrust`, `zeno`, `parley`, `fontique`, ICU) | 2.6 |
+| Rust's `std`, `core`, `alloc`, hashing and logging | 2.6 |
+| **D-Bus, twice**: `zbus` 5 with its own executor for the accessibility bridge, and `zbus` 6 for the portals | 2.4 |
+| Image decoders the windows never use at run time, and SVG: JPEG (0.6), WebP, GIF, PNG, `usvg`, `tiny-skia` | 2.2 |
+| The toolkit itself (`i-slint-core`, the software renderer, the `winit` backend) | 1.5 |
+| **Windowing for two display servers**: `winit`'s X11 and Wayland halves, `smithay-client-toolkit`, `x11rb`, `wayland-client`, a title bar drawn by the client for desktops with none | 1.4 |
+| Cadent's library as far as the windows use it, SQLite (1.0) included | 1.2 |
+| The windows' own code and compiled markup | 1.0 |
+| The accessibility bridge (`accesskit`, AT-SPI) | 0.5 |
+| Constants with no name of their own: tables, strings, compiled markup data | 3.4 |
+| C and unnamed code | 0.5 |
+| **Unwind tables** (`.eh_frame`) | 1.2 |
+| **The relocation list** (`.rela.dyn`) | 0.9 |
+
+No one thing is the cause. What Linux has that the other two do not is in bold: about 6
+MiB of the 9 to 10 MiB difference. The rest was not found; the Windows file could not be
+taken apart here. Link settings are the same on all three (`opt-level` 2, thin LTO,
+`panic = "abort"`, stripped).
+
+Done, because it was one line and costs nothing: **the relocation list is packed**
+(`-z pack-relative-relocs`), in all three executables. glibc reads that form from 2.36,
+under ADR 0011's floor.
+
+| | Before | Now |
+|---|---|---|
+| `cadent-settings` | 22.8 MiB | **21.9 MiB** |
+| `cadent` | 6.2 MiB | 5.9 MiB |
+| `cadent-speech` | 50.9 MiB | 50.3 MiB |
+| Settings window, Wayland, accessibility off: resident, proportional | 26.5 to 27.8, 21.4 to 22.6 MiB | **25.4 to 26.7, 20.3 to 21.6 MiB** |
+| Resident process with the worker loaded: resident, proportional | 9.8 to 10.2, 7.0 to 7.4 MiB | 9.5 to 9.8, 6.8 to 7.0 MiB |
+
+Measured and not done, each for a reason:
+
+| | `cadent-settings` would be | Why not here |
+|---|---|---|
+| The window's portal calls on the D-Bus library the accessibility bridge already links | 20.4 MiB (measured with the window's portal connection compiled out) | It means the Settings and FileChooser code a second time, against `zbus` 5, in the settings package: a rewrite, not a setting |
+| Everything at `opt-level = "s"` | 17.5 MiB (a full build with only that changed) | The profile is shared by all three systems and by the software renderer, whose speed could not be measured on q. It is the largest lever, and one for the three threads to pull together |
+| No unwind tables in Rust code (`-C force-unwind-tables=no`) | about 1 MiB less, by the size of `.eh_frame`; not built | A flag for every crate of a build, tests excluded; it costs the backtrace of a panic, in the worker as well |
+| JPEG out of the toolkit | 0.6 MiB less | `i-slint-core` asks for it by name whenever `std` is on; there is no feature to turn |
+
+Memory follows the mapped file, as the brief says: the window's resident size fell by what
+the file lost.
+
+### Smaller items
+
+- **A drop-down's chosen row** is in the AT-SPI tree: `combo box "Theme"` holds
+  `label "Follow system"`. All nine drop-downs of the 16 pages have one. Whether Orca reads
+  it was not tried; no screen reader was started.
+- **A parent for the file dialog**: on X11 the portal is asked with `x11:200003`, the
+  window's own id, seen on the nested bus with `dbus-monitor`. That KDE then keeps the
+  dialog over the window could not be seen: the nested session's portal is a Wayland
+  client and the window was on a private X server. **On Wayland there is still no
+  parent.** The portal wants a handle from `xdg-foreign`, which means exporting the
+  toolkit's surface on the toolkit's own connection; that is not done.
+- **`WM_CLASS`** reads `"cadent-settings", "com.mikeallisonjs.cadent-rs"`, and the Wayland
+  app id is `com.mikeallisonjs.cadent-rs` (`WAYLAND_DEBUG`).
+
+### Measured again
+
+The third slice's figures, taken once more on this slice's build (`bench/linux/pages.sh`,
+`smoke.sh`). MiB, from `/proc/<pid>/smaps_rollup`.
+
+| | Resident | Proportional | Anonymous | Openings |
+|---|---|---|---|---|
+| Settings, Wayland, accessibility off | 25.4 to 26.7 | 20.3 to 21.6 | 4.3 to 4.7 | 7 |
+| Settings, Wayland, accessibility on | 26.0 to 27.6 | 20.9 to 22.4 | 4.4 to 5.0 | 14 |
+| History, Wayland, off, then on | 25.7 to 26.1, then 26.3 to 26.9 | 20.6 to 20.9, then 21.2 to 21.7 | 4.1 to 4.3 | 3, then 6 |
+| Wizard, Wayland, off, then on | 24.2 to 24.5, then 22.9 to 25.1 | 19.0 to 19.5, then 17.9 to 20.0 | 4.0 to 4.2 | 6, then 12 |
+| Settings, X11, accessibility on | 27.3 to 28.6 | 20.5 to 21.8 | 4.5 to 5.1 | 7 |
+
+| | Third slice | Now |
+|---|---|---|
+| The directory of files | 143.8 MiB, 615 files | 142.1 MiB, 615 files |
+| `cadent-rs-0.0.0-x86_64.tar.zst` | 34.5 MiB | 34.3 MiB |
+| `Cadent_Rust-0.0.0-x86_64.AppImage` | 47.6 MiB | 47.4 MiB |
+| `cadent-rs-preview-bin-0.0.0-1-x86_64.pkg.tar.zst` | 46.8 MiB | 46.5 MiB |
+
+All four smoke tests of the third slice passed again on this build, with the same answers,
+the unpacked pacman package's portal registration included: still refused, for the same
+reason.
+
+### What went wrong on q
+
+- **A build compiled half-written code.** A background build for the size analysis
+  reached the library while it was being edited and failed; it was run again.
+- **A background build of mine was stopped by me**: the unwind-tables experiment, once
+  the section size had already answered it. Nothing else's was touched.
+- **My first measure of the second D-Bus library was wrong.** It left the connection
+  reachable, so the library stayed linked, and read 21.7 MiB. Compiled out properly it is
+  20.4 MiB.
+- A dialog asked for before its window existed named no parent; it now waits up to two
+  seconds to learn which window it is over.
+- The "Running apps" drop-down, with nothing chosen, first got an element with no name
+  inside it. The element is now only there when a row is chosen.
+- No core file was stored, and the nested KWin did not use the Quadro, in any run of this
+  slice. The speech worker asked NVIDIA's driver for its list of devices once, in the run
+  made to show the loader is reached.
+
+### Commands
+
+```sh
+export CADENT_SCRATCH=<scratch>; ulimit -c 0; export KWIN_COMPOSE=Q KDE_DEBUG=1
+bench/nest.sh bench/linux/vulkan.sh <out>          # the worker with no loader, with no driver, and as the machine is
+bench/nest.sh bench/linux/tray.sh <out>            # About from the tray; a learned rule, its notice, the click
+X11=1 bench/nest.sh bench/linux/file-dialog.sh     # the parent the window names to the portal
+packaging/linux/needs.sh <directory of files> 2.39 # what each executable needs; fails above the floor
+bench/linux/reap.sh
+```
+
+## Linux: the list for seven
+
+What two slices on q could not see, and needs the laptop or a person. It stands alone: it
+can be sent as it is.
+
+**To have first.** The branch at its head; `. packaging/linux/identity.env`, then `cargo
+build --release --workspace` with the Vulkan headers as before, then
+`packaging/linux/build.sh <target>/release <unpacked llama.cpp b13842 ubuntu-vulkan-x64> <out>
+0.0.0` with `APPIMAGETOOL` and `APPIMAGE_RUNTIME` set; or the tarball and the AppImage from
+the `package (linux)` job's artifact on the pull request, which are the ones built on the
+glibc floor. The preview keeps its data in `~/.local/share/Cadent Rust` and goes by
+`com.mikeallisonjs.cadent-rs`, so it can run beside the Python app; with the same hotkey
+both would dictate.
+
+1. **The GPU rung through the worker's own Vulkan functions.** `stt_device` `auto` on the
+   GTX 1060: the log should read `speech: … on Vulkan (… GTX 1060 …)`, and `bench/bar2.sh`
+   should give the second slice's figures again (0.134, 0.359 and 0.577 s). This is the one
+   path of the late loading q could not run. Then the worker's memory on Vulkan, and
+   cleanup through the packaged `llama-server` on the GPU and on the CPU.
+2. **A machine with no Vulkan loader.** A container will do: `ubuntu:24.04` has none.
+   The tarball from CI unpacked in it, then `cadent-speech bench --model <110M file> --clips
+   <clip>`: it should run on the CPU. The same container shows
+   the glibc floor, and whether `llama-server` starts with its Vulkan backend unable to
+   load.
+3. **A real, logged-in Plasma Wayland session, with the tarball.** The tray's mark and its
+   menu, "About Cadent…" included; "Ask my desktop", the bind dialog and the RemoteDesktop
+   grant under `com.mikeallisonjs.cadent-rs`; a restart on the restore token with no
+   dialog; and the Python app's grants and shortcuts under `com.mikeallisonjs.cadent`
+   untouched.
+4. **Whether the desktop-entry line opens KWin's window list.** The log says `focused app
+   from the compositor` or `unknown`. From the tarball; from the AppImage, whose executable
+   is under `/tmp/.mount_*` while its entry names the AppImage's file; and from the tarball
+   again with the `X-KDE-Wayland-Interfaces` line taken out of
+   `~/.local/share/applications/com.mikeallisonjs.cadent-rs.desktop` and the file made
+   read-only, to see that the line is what matters. q's nested KWin offered the list to
+   everyone.
+5. **The pacman package installed** (`makepkg`, then `pacman -U`, which q was not to do):
+   the portal registry with the system-wide entry, `cadent-rs` on the path, the icon in
+   the launcher, and `pacman -R` leaving nothing.
+6. **A notification clicked on a real desktop.** On X11, `CADENT_TEST_TYPING_FAILS=1` and
+   one dictation into any window: the "Cadent — learned" notification, a click on it, and
+   the settings window on App overrides with the rule selected. Whether Plasma's and
+   GNOME's services send the click, and whether the window comes to the front or only asks
+   for attention on Wayland.
+7. **The windows by hand**: title bar, icon and placement under a compositor that manages
+   windows; Tab, typing and the pointer; recording a chord on X11, Ctrl+Alt+F9 refused;
+   whether a second launch brings the window to the front; the file dialog as a person
+   gets it, over its window on X11 and with no parent on Wayland.
+8. **A real X11 session**: the pill, learning from a real typing failure and not a forced
+   one, per-app rules matching by desktop id against real apps, and the window's class in
+   a panel's task manager.
+9. **GNOME**: the Reduced tier's pages, a title bar drawn by the window, GNOME's text size
+   reaching the windows, its high-contrast setting drawn in the fixed black and white pair,
+   GTK's file dialog.
+10. **A contrast setting on Plasma**: what makes its portal report `contrast` 1, and the
+    window drawn in Plasma's own colours.
+11. **wlroots**: Sway or Hyprland, where typing is still not done.
+12. **A real microphone**: the level meter on the General page and in the wizard, which
+    every window on q ran without (`CADENT_UI_NO_MIC`), and a dictation that is not a clip.
+13. **A screen reader**: Orca on the three windows; whether a drop-down's chosen row is
+    read, now that it is an element; whether anything is read twice.
+14. **A desktop with no tray host**: one is still assumed to be there, so Pause and Quit
+    never move into the window.

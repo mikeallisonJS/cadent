@@ -6,6 +6,7 @@ application name='cadent-settings'
     label name='Model' [enabled showing]
     label name="Runs on the graphics card where one works, and on the processor where it doesn't." [enabled showing]
     combo box name='Model' description="Runs on the graphics card where one works, and on the processor where it doesn't." [focusable enabled showing] actions=click
+      label name='Recommended, Fast and accurate — Parakeet v2, Accurate everyday dictation, and quick.  ·  475 MB' [enabled showing]
     button name='Download model' [focusable enabled showing] actions=click
     label name='No connection right now? Skip this for now — Cadent stays in the tray with dictation off, and you can download a model later from Settings › Speech & cleanup.' [enabled showing]
     label [enabled showing]
@@ -13,4 +14,4 @@ application name='cadent-settings'
     button name='Skip for now' [focusable enabled showing] actions=click
     button name='Next' [focusable showing] actions=click
 
-# 14 elements: 1 (unnamed) label, 1 application, 4 button, 1 combo box, 1 frame, 7 label
+# 15 elements: 1 (unnamed) label, 1 application, 4 button, 1 combo box, 1 frame, 8 label

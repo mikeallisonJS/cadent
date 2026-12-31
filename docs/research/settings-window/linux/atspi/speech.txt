@@ -14,6 +14,7 @@ application name='cadent-settings'
     label name='Everything runs on this PC. Nothing is uploaded.' [enabled showing]
     label name='Speech engine restarts when you pick a model (~2 s)' [enabled showing]
     combo box name='Speech model' description='Everything runs on this PC. Nothing is uploaded.' [focusable enabled showing] actions=click
+      label name='Recommended, Fast and accurate — Parakeet v2, Accurate everyday dictation, and quick.  ·  475 MB' [enabled showing]
     button name='Download model' [focusable enabled showing] actions=click
     label name='AI CLEANUP' [enabled showing]
     label name='Clean up transcripts before inserting them' [enabled showing]
@@ -23,6 +24,7 @@ application name='cadent-settings'
     label name='Bigger models clean up better and take longer' [enabled showing]
     label name='The cleanup model reloads when you change this (~3 s)' [enabled showing]
     combo box name='Cleanup model' description='Bigger models clean up better and take longer' [focusable enabled showing] actions=click
+      label name='May be slow on this PC, Best quality — Qwen3 4B, Best cleanup quality. Adds the most delay.  ·  2.5 GB' [enabled showing]
     button name='Show advanced' [focusable enabled showing] actions=click
 
-# 26 elements: 1 application, 2 button, 1 check box, 2 combo box, 1 frame, 11 label, 7 page tab, 1 page tab list
+# 28 elements: 1 application, 2 button, 1 check box, 2 combo box, 1 frame, 13 label, 7 page tab, 1 page tab list

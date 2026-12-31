@@ -12,6 +12,7 @@ application name='cadent-settings'
     label name='Keep dictations for' [enabled showing]
     label name='Older transcripts are deleted the next time Cadent starts, and now' [enabled showing]
     combo box name='Keep dictations for' description='Older transcripts are deleted the next time Cadent starts, and now' [focusable enabled showing] actions=click
+      label name='Keep forever' [enabled showing]
     label name='RECENT DICTATIONS' [enabled showing]
     list box name='Recent dictations' [enabled showing]
       list item name='2026-12-30 12:05, unknown, This one could not be typed anywhere.' [focusable enabled showing selectable] actions=click
@@ -20,4 +21,4 @@ application name='cadent-settings'
       list item name='2026-12-30 09:05, org.kde.kate, Can you pick up milk and eggs on the way home tonight?' [focusable enabled showing selectable] actions=click
     button name='Copy' [focusable showing] actions=click
 
-# 21 elements: 1 application, 1 button, 1 combo box, 1 frame, 4 label, 1 list box, 4 list item, 7 page tab, 1 page tab list
+# 22 elements: 1 application, 1 button, 1 combo box, 1 frame, 5 label, 1 list box, 4 list item, 7 page tab, 1 page tab list

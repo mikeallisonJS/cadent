@@ -21,14 +21,16 @@ application name='cadent-settings'
     label name='Which input device dictation records from' [enabled showing]
     label name='Capture retargets to the new device on the next dictation' [enabled showing]
     combo box name='Microphone' description='Which input device dictation records from' [focusable enabled showing] actions=click
+      label name='System default' [enabled showing]
     label name='Say something to check it' [enabled showing]
     label name='The bars follow your voice' [enabled showing]
     progress bar name='Microphone level' [enabled showing] value=0 in 0..100
     label name='Theme' [enabled showing]
     label name="Follows your desktop's colour scheme" [enabled showing]
     combo box name='Theme' description="Follows your desktop's colour scheme" [focusable enabled showing] actions=click
+      label name='Follow system' [enabled showing]
     label name='SESSION' [enabled showing]
     label name='Support' [enabled showing]
     label name="Wayland session on KDE Plasma — Portal support: your desktop owns the hotkey, Cadent won't learn on its own which apps need pasting, and there's no overlay." [enabled showing]
 
-# 32 elements: 1 application, 1 button, 1 check box, 2 combo box, 1 frame, 17 label, 7 page tab, 1 page tab list, 1 progress bar
+# 34 elements: 1 application, 1 button, 1 check box, 2 combo box, 1 frame, 19 label, 7 page tab, 1 page tab list, 1 progress bar
