@@ -6,18 +6,19 @@
 
 use crate::keys::{keysym_for_vk, vk_for_keysym};
 use crate::platform::{HotkeyTap, KeyEvent, Keyboard};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{channel, Sender};
-use std::sync::OnceLock;
+use std::sync::RwLock;
 use windows_sys::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::System::Threading::GetCurrentThreadId;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS,
     KEYEVENTF_KEYUP, KEYEVENTF_UNICODE,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, GetMessageW, SetWindowsHookExW, HC_ACTION, KBDLLHOOKSTRUCT, LLKHF_INJECTED, MSG,
-    WH_KEYBOARD_LL, WM_KEYDOWN, WM_SYSKEYDOWN,
+    CallNextHookEx, GetMessageW, PostThreadMessageW, SetWindowsHookExW, UnhookWindowsHookEx, HC_ACTION,
+    KBDLLHOOKSTRUCT, LLKHF_INJECTED, MSG, WH_KEYBOARD_LL, WM_KEYDOWN, WM_QUIT, WM_SYSKEYDOWN,
 };
 
 const MENU_MASK_VK: u16 = 0xFF;
@@ -166,7 +167,10 @@ impl Keyboard for Win32Keyboard {
     }
 }
 
-static SINK: OnceLock<KeyEvent> = OnceLock::new();
+/// Where the hook hands its keys, and the thread that pumps it. The hook
+/// itself only reads; `start` and `stop` are the writers.
+static SINK: RwLock<Option<KeyEvent>> = RwLock::new(None);
+static HOOK_THREAD: AtomicU32 = AtomicU32::new(0);
 static ACCEPT_DRIVER_KEYS: AtomicBool = AtomicBool::new(false);
 
 unsafe extern "system" fn on_key(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
@@ -176,7 +180,8 @@ unsafe extern "system" fn on_key(code: i32, wparam: WPARAM, lparam: LPARAM) -> L
         let synthetic = event.flags & LLKHF_INJECTED != 0;
         let injected =
             synthetic && (event.dwExtraInfo == OWN_INPUT || !ACCEPT_DRIVER_KEYS.load(Ordering::Relaxed));
-        if let Some(sink) = SINK.get() {
+        let sink = SINK.read().ok().and_then(|sink| sink.clone());
+        if let Some(sink) = sink {
             sink(keysym_for_vk(event.vkCode), down, injected);
         }
     }
@@ -190,9 +195,10 @@ pub struct Win32HotkeyTap;
 
 impl HotkeyTap for Win32HotkeyTap {
     fn start(&self, _combo: &str, on_event: KeyEvent) -> Result<(), String> {
-        if SINK.set(on_event).is_err() {
+        if HOOK_THREAD.load(Ordering::SeqCst) != 0 {
             return Err("the keyboard hook is already installed".into());
         }
+        *SINK.write().unwrap() = Some(on_event);
         ACCEPT_DRIVER_KEYS.store(
             std::env::var_os("CADENT_TEST_INJECTED_KEYS").is_some(),
             Ordering::Relaxed,
@@ -214,14 +220,34 @@ impl HotkeyTap for Win32HotkeyTap {
                     )));
                     return;
                 }
+                HOOK_THREAD.store(GetCurrentThreadId(), Ordering::SeqCst);
                 let _ = installed.send(Ok(()));
                 let mut message: MSG = std::mem::zeroed();
                 while GetMessageW(&mut message, std::ptr::null_mut(), 0, 0) > 0 {}
+                UnhookWindowsHookEx(hook);
+                HOOK_THREAD.store(0, Ordering::SeqCst);
             })
             .map_err(|e| e.to_string())?;
-        outcome
+        let started = outcome
             .recv()
-            .unwrap_or_else(|_| Err("the hotkey thread ended".into()))
+            .unwrap_or_else(|_| Err("the hotkey thread ended".into()));
+        if started.is_err() {
+            *SINK.write().unwrap() = None;
+        }
+        started
+    }
+    /// Take the hook out. The thread that pumps it ends by itself once it
+    /// has, and until then no key reaches anyone.
+    fn stop(&self) {
+        *SINK.write().unwrap() = None;
+        let thread = HOOK_THREAD.load(Ordering::SeqCst);
+        if thread != 0 {
+            unsafe { PostThreadMessageW(thread, WM_QUIT, 0, 0) };
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+            while HOOK_THREAD.load(Ordering::SeqCst) != 0 && std::time::Instant::now() < deadline {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        }
     }
 
     fn binding(&self) -> Option<String> {
@@ -268,5 +294,11 @@ mod tests {
     fn an_empty_send_asks_nothing_of_the_system() {
         assert_eq!(send(&[], OWN_INPUT), 0);
         assert!(Win32Keyboard::new().send_text("").unwrap());
+    }
+
+    #[test]
+    fn stopping_the_tap_before_it_started_is_harmless() {
+        Win32HotkeyTap.stop();
+        assert_eq!(Win32HotkeyTap.rebind("<ctrl>+<alt>+f9"), Ok(()));
     }
 }

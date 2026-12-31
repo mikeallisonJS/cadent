@@ -57,6 +57,9 @@ const MENU_QUIT: usize = 2;
 const MENU_CLEANUP: usize = 3;
 const MENU_AUTOSTART: usize = 4;
 const MENU_CANCEL_DOWNLOAD: usize = 5;
+const MENU_SETTINGS: usize = 6;
+const MENU_HISTORY: usize = 7;
+const MENU_SETUP: usize = 8;
 
 const PERSONALIZE_KEY: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Themes\Personalize";
 
@@ -339,22 +342,26 @@ unsafe fn show_notices(window: HWND) {
     }
 }
 
-/// The menu, in today's order with the two windows left out: the status
-/// line, cleanup and pause as ticks, run at login, and quit.
+/// The menu, in today's order: the status line, "Finish setup…" while the
+/// wizard is owed, cleanup and pause as ticks, the two windows, run at
+/// login, and quit.
 pub(crate) fn menu_items(view: &View) -> Vec<(usize, String, bool)> {
-    let mut items = vec![
-        (0, view.status.clone(), false),
-        (0, String::new(), false),
-        (
-            MENU_CLEANUP,
-            "Clean up transcripts (AI)".to_string(),
-            view.cleanup,
-        ),
-        (MENU_PAUSE, "Pause dictation".to_string(), view.paused),
-    ];
+    let mut items = vec![(0, view.status.clone(), false), (0, String::new(), false)];
+    if view.setup_owed {
+        items.push((MENU_SETUP, "Finish setup…".to_string(), false));
+    }
+    items.push((
+        MENU_CLEANUP,
+        "Clean up transcripts (AI)".to_string(),
+        view.cleanup,
+    ));
+    items.push((MENU_PAUSE, "Pause dictation".to_string(), view.paused));
     if view.downloading {
         items.push((MENU_CANCEL_DOWNLOAD, "Cancel download".to_string(), false));
     }
+    items.push((0, String::new(), false));
+    items.push((MENU_SETTINGS, "Settings…".to_string(), false));
+    items.push((MENU_HISTORY, "History…".to_string(), false));
     if let Some((label, enabled)) = view.autostart {
         items.push((0, String::new(), false));
         items.push((MENU_AUTOSTART, label.to_string(), enabled));
@@ -397,6 +404,9 @@ unsafe fn show_menu(window: HWND) {
         MENU_CLEANUP => send_command(Command::ToggleCleanup),
         MENU_AUTOSTART => send_command(Command::ToggleAutostart),
         MENU_CANCEL_DOWNLOAD => send_command(Command::CancelDownload),
+        MENU_SETTINGS => send_command(Command::OpenSettings),
+        MENU_HISTORY => send_command(Command::OpenHistory),
+        MENU_SETUP => send_command(Command::RunSetup),
         MENU_QUIT => send_command(Command::Quit),
         _ => {}
     }
@@ -673,6 +683,9 @@ mod tests {
                 "Clean up transcripts (AI)",
                 "Pause dictation",
                 "",
+                "Settings…",
+                "History…",
+                "",
                 "Quit"
             ]
         );
@@ -680,14 +693,19 @@ mod tests {
         view.paused = true;
         view.downloading = true;
         view.autostart = Some(("Start with Windows", true));
+        view.setup_owed = true;
         assert_eq!(
             labels(&view),
             vec![
                 "Cadent — ready · cleanup off",
                 "",
+                "Finish setup…",
                 "[x] Clean up transcripts (AI)",
                 "[x] Pause dictation",
                 "Cancel download",
+                "",
+                "Settings…",
+                "History…",
                 "",
                 "[x] Start with Windows",
                 "",
@@ -702,9 +720,12 @@ mod tests {
         assert_eq!(
             ids,
             vec![
+                MENU_SETUP,
                 MENU_CLEANUP,
                 MENU_PAUSE,
                 MENU_CANCEL_DOWNLOAD,
+                MENU_SETTINGS,
+                MENU_HISTORY,
                 MENU_AUTOSTART,
                 MENU_QUIT
             ]

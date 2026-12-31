@@ -5,6 +5,9 @@ use super::Owned;
 use crate::platform::FocusedApp;
 use windows_sys::Win32::Foundation::{GetLastError, ERROR_ACCESS_DENIED, HANDLE, HWND};
 use windows_sys::Win32::Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY};
+use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+    CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
+};
 use windows_sys::Win32::System::Threading::{
     OpenProcess, OpenProcessToken, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
 };
@@ -89,6 +92,38 @@ impl FocusedApp for Win32FocusedApp {
             Some(true) | None => Some(BLOCKED.to_string()),
         }
     }
+
+    fn running_apps(&self) -> Vec<(String, String)> {
+        running_executables()
+            .into_iter()
+            .map(|name| (name.clone(), name.to_lowercase()))
+            .collect()
+    }
+}
+
+/// The executable name of every process, each once, in name order. Windows
+/// has no list of "apps", so this is what today's "Add app" box offers too.
+pub fn running_executables() -> Vec<String> {
+    let Some(snapshot) = Owned::new(unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) }) else {
+        return Vec::new();
+    };
+    let mut entry: PROCESSENTRY32W = unsafe { std::mem::zeroed() };
+    entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+    let mut names = std::collections::BTreeMap::new();
+    let mut more = unsafe { Process32FirstW(snapshot.0, &mut entry) } != 0;
+    while more {
+        let length = entry
+            .szExeFile
+            .iter()
+            .position(|unit| *unit == 0)
+            .unwrap_or(entry.szExeFile.len());
+        let name = String::from_utf16_lossy(&entry.szExeFile[..length]);
+        if name.to_lowercase().ends_with(".exe") {
+            names.entry(name.to_lowercase()).or_insert(name);
+        }
+        more = unsafe { Process32NextW(snapshot.0, &mut entry) } != 0;
+    }
+    names.into_values().collect()
 }
 
 #[cfg(test)]
@@ -107,5 +142,17 @@ mod tests {
     fn this_process_knows_whether_it_is_elevated() {
         let me = unsafe { windows_sys::Win32::System::Threading::GetCurrentProcess() };
         assert_eq!(elevated(me), Some(unsafe { IsUserAnAdmin() } != 0));
+    }
+
+    #[test]
+    fn the_running_executables_are_named_once_each_and_include_this_one() {
+        let names = running_executables();
+        let me = std::env::current_exe().unwrap();
+        let me = me.file_name().unwrap().to_string_lossy().to_lowercase();
+        assert!(names.iter().any(|name| name.to_lowercase() == me), "{me}");
+        let mut lowered: Vec<String> = names.iter().map(|name| name.to_lowercase()).collect();
+        let listed = lowered.len();
+        lowered.dedup();
+        assert_eq!(lowered.len(), listed);
     }
 }

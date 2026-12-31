@@ -35,9 +35,15 @@ pub enum Signal {
     Cleanup,
     Autostart,
     CancelDownload,
+    Settings,
+    History,
+    /// Another copy of Cadent was started.
+    Show,
 }
 
-const SIGNALS: [(Signal, &str); 7] = [
+const SHOW_EVENT: &str = "Local\\Cadent-rs-show";
+
+const SIGNALS: [(Signal, &str); 9] = [
     (Signal::Quit, "quit"),
     (Signal::Down, "down"),
     (Signal::Up, "up"),
@@ -45,6 +51,8 @@ const SIGNALS: [(Signal, &str); 7] = [
     (Signal::Cleanup, "cleanup"),
     (Signal::Autostart, "autostart"),
     (Signal::CancelDownload, "cancel-download"),
+    (Signal::Settings, "settings"),
+    (Signal::History, "history"),
 ];
 
 fn event_name(pid: u32, name: &str) -> Vec<u16> {
@@ -61,6 +69,7 @@ pub struct Signals {
 impl Signals {
     pub fn create(with_hotkey: bool) -> Signals {
         let pid = std::process::id();
+        let show = unsafe { CreateEventW(std::ptr::null(), 0, 0, wide(SHOW_EVENT).as_ptr()) };
         let events = SIGNALS
             .iter()
             .filter(|(signal, _)| with_hotkey || *signal == Signal::Quit)
@@ -68,6 +77,7 @@ impl Signals {
                 let event = unsafe { CreateEventW(std::ptr::null(), 0, 0, event_name(pid, name).as_ptr()) };
                 Owned::new(event).map(|event| (*signal, event))
             })
+            .chain(Owned::new(show).map(|event| (Signal::Show, event)))
             .collect();
         Signals { events }
     }
@@ -82,6 +92,12 @@ impl Signals {
         let index = fired.wrapping_sub(WAIT_OBJECT_0) as usize;
         self.events.get(index).map(|(signal, _)| *signal)
     }
+}
+
+/// Tell the Cadent that holds the single-instance claim to show itself.
+pub fn raise_show() -> bool {
+    let event = unsafe { OpenEventW(EVENT_MODIFY_STATE, 0, wide(SHOW_EVENT).as_ptr()) };
+    Owned::new(event).is_some_and(|event| unsafe { SetEvent(event.0) } != 0)
 }
 
 /// `cadent signal <pid> <name>`

@@ -10,6 +10,7 @@ use crate::tray::Mark;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Fault {
+    SetupUnfinished,
     ModelFailed,
     CleanupFailed,
     EngineOnCpu,
@@ -21,6 +22,7 @@ pub enum Fault {
 impl Fault {
     fn words(self) -> &'static str {
         match self {
+            Fault::SetupUnfinished => "setup unfinished",
             Fault::ModelFailed => "speech model failed",
             Fault::CleanupFailed => "cleanup unavailable",
             Fault::EngineOnCpu => "speech engine rebuilding on CPU",

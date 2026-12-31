@@ -111,6 +111,84 @@ impl History {
             .map(drop)
             .map_err(|e| e.to_string())
     }
+
+    /// The newest dictations first, at most `limit` of them. A query keeps
+    /// the rows whose raw or inserted text contains it.
+    pub fn search(&self, query: &str, limit: usize) -> Result<Vec<Entry>, String> {
+        let conn = self.connect()?;
+        let like = format!("%{query}%");
+        let mut statement = conn
+            .prepare(
+                "SELECT id, ts, raw_text, cleaned_text, duration_s, app_name, mode, outcome FROM dictations \
+                 WHERE ?1 = '%%' OR raw_text LIKE ?1 OR cleaned_text LIKE ?1 ORDER BY ts DESC LIMIT ?2",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = statement
+            .query_map(params![like, limit as i64], |row| {
+                Ok(Entry {
+                    id: row.get(0)?,
+                    ts: row.get(1)?,
+                    raw_text: row.get(2)?,
+                    cleaned_text: row.get::<_, Option<String>>(3)?.unwrap_or_default(),
+                    duration_s: row.get::<_, Option<f64>>(4)?.unwrap_or_default(),
+                    app_name: row.get::<_, Option<String>>(5)?.unwrap_or_default(),
+                    mode: row.get::<_, Option<String>>(6)?.unwrap_or_default(),
+                    outcome: row.get::<_, Option<String>>(7)?.unwrap_or_default(),
+                })
+            })
+            .map_err(|e| e.to_string())?;
+        Ok(rows.flatten().collect())
+    }
+
+    pub fn delete(&self, id: i64) -> Result<(), String> {
+        self.connect()?
+            .execute("DELETE FROM dictations WHERE id = ?", params![id])
+            .map(drop)
+            .map_err(|e| e.to_string())
+    }
+
+    pub fn purge(&self) -> Result<(), String> {
+        self.connect()?
+            .execute("DELETE FROM dictations", [])
+            .map(drop)
+            .map_err(|e| e.to_string())
+    }
+
+    /// Every app a dictation went to, the most recent first, each once.
+    pub fn app_names(&self) -> Vec<String> {
+        let mut names: Vec<String> = Vec::new();
+        for entry in self.search("", 100).unwrap_or_default() {
+            if !entry.app_name.is_empty() && !names.contains(&entry.app_name) {
+                names.push(entry.app_name);
+            }
+        }
+        names
+    }
+}
+
+/// One dictation as a window shows it. An empty `cleaned_text` means what
+/// was inserted is the raw transcript.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Entry {
+    pub id: i64,
+    pub ts: f64,
+    pub raw_text: String,
+    pub cleaned_text: String,
+    pub duration_s: f64,
+    pub app_name: String,
+    pub mode: String,
+    pub outcome: String,
+}
+
+impl Entry {
+    /// What went into the app.
+    pub fn inserted(&self) -> &str {
+        if self.cleaned_text.is_empty() {
+            &self.raw_text
+        } else {
+            &self.cleaned_text
+        }
+    }
 }
 
 #[cfg(test)]
@@ -211,5 +289,37 @@ mod tests {
         assert_eq!(texts(), vec!["today", "a month ago"]);
         history.prune(7).unwrap();
         assert_eq!(texts(), vec!["today"]);
+    }
+
+    #[test]
+    fn the_window_reads_newest_first_filters_deletes_and_purges() {
+        let path = scratch("search");
+        let history = History::open(&path).unwrap();
+        let first = history
+            .add("the quick brown fox", 1.0, "code.exe", "raw")
+            .unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(15));
+        let second = history.add("um hello there", 1.0, "slack.exe", "flow").unwrap();
+        history.set_cleaned(second, "Hello there.").unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(15));
+        history.add("fox again", 1.0, "code.exe", "raw").unwrap();
+
+        let all = history.search("", 100).unwrap();
+        assert_eq!(
+            all.iter().map(|e| e.raw_text.as_str()).collect::<Vec<_>>(),
+            vec!["fox again", "um hello there", "the quick brown fox"]
+        );
+        assert_eq!(all[1].inserted(), "Hello there.");
+        assert_eq!(all[2].inserted(), "the quick brown fox");
+        assert_eq!(all[1].mode, "flow");
+        assert_eq!(history.search("", 2).unwrap().len(), 2);
+        assert_eq!(history.search("fox", 100).unwrap().len(), 2);
+        assert_eq!(history.search("Hello there.", 100).unwrap()[0].id, second);
+        assert_eq!(history.app_names(), vec!["code.exe", "slack.exe"]);
+
+        history.delete(first).unwrap();
+        assert_eq!(history.search("fox", 100).unwrap().len(), 1);
+        history.purge().unwrap();
+        assert!(history.search("", 100).unwrap().is_empty());
     }
 }

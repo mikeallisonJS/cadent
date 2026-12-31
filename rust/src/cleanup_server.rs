@@ -422,6 +422,14 @@ impl CleanupSession {
         }
     }
 
+    /// Ask for another model, runtime or length. Nothing loads here; the
+    /// next `set_wanted` ends what no longer matches and loads what does.
+    pub fn set_request(&self, request: LoadRequest) {
+        let mut state = self.state.lock().unwrap();
+        state.no_think = crate::models::known(&request.model).is_some_and(|m| m.no_think);
+        state.request = request;
+    }
+
     /// Where the model is, when one is resident and it is the one asked for.
     pub fn landed(&self) -> Option<Landing> {
         let state = self.state.lock().unwrap();

@@ -81,6 +81,14 @@ fn open(wanted: Option<&str>, max_samples: usize, level: &Level) -> Result<Captu
         let heard = level.clone();
         let cap = max_samples * rate as usize / SAMPLE_RATE as usize;
         let on_data = move |data: &[f32], _: &cpal::InputCallbackInfo| {
+            if cap == 0 {
+                let mono: Vec<f32> = data
+                    .chunks(channels)
+                    .map(|f| f.iter().sum::<f32>() / channels as f32)
+                    .collect();
+                heard.set(rms(&mono));
+                return;
+            }
             let mut buffer = sink.lock().unwrap();
             if buffer.len() < cap {
                 let from = buffer.len();
@@ -136,7 +144,29 @@ pub fn resample(input: &[f32], from: u32, to: u32) -> Vec<f32> {
         .collect()
 }
 
+/// The name of every input device, in name order, each once.
+pub fn input_devices() -> Vec<String> {
+    let mut names: Vec<String> = cpal::default_host()
+        .input_devices()
+        .map(|devices| {
+            devices
+                .filter_map(|device| device.description().map(|d| d.name().to_string()).ok())
+                .collect()
+        })
+        .unwrap_or_default();
+    names.sort();
+    names.dedup();
+    names
+}
+
 impl Recorder {
+    /// A microphone that is listened to and never kept: `start` opens it,
+    /// the level follows it, and `stop` hands back nothing. It is what a
+    /// settings page holds open to answer "is this the right microphone?".
+    pub fn monitor(device: Option<String>) -> Recorder {
+        Recorder::new(device, 0)
+    }
+
     pub fn new(device: Option<String>, max_seconds: u32) -> Recorder {
         let (commands, inbox) = channel::<Command>();
         let max_samples = max_seconds as usize * SAMPLE_RATE as usize;

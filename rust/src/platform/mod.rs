@@ -55,6 +55,11 @@ pub trait FocusedApp: Send + Sync {
     fn injection_blocked(&self) -> Option<String> {
         None
     }
+    /// What is running, as `(name, identity)`, for the "Add app" box of the
+    /// settings window. The identity is what an override is keyed by.
+    fn running_apps(&self) -> Vec<(String, String)> {
+        Vec::new()
+    }
 }
 
 pub type KeyEvent = Arc<dyn Fn(u32, bool, bool) + Send + Sync>;
@@ -65,6 +70,15 @@ pub trait HotkeyTap: Send + Sync {
     /// What the desktop says is bound, where the desktop owns the binding.
     fn binding(&self) -> Option<String>;
     fn request_permission(&self);
+    /// Stop delivering keys, after which `start` may be called again.
+    fn stop(&self) {}
+    /// Listen for another chord without a restart. A tap that hears every
+    /// key has nothing to do here, since its caller matches the chord; a tap
+    /// whose binding the desktop owns asks the desktop again, or says why
+    /// the chord stays as it was.
+    fn rebind(&self, _combo: &str) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 pub trait Pill: Send + Sync {
@@ -118,6 +132,16 @@ pub fn single_instance() -> bool {
     return win32::autostart::claim_single_instance();
     #[cfg(not(windows))]
     true
+}
+
+/// Ask the Cadent that is already running to show its settings window,
+/// which is what starting Cadent a second time means. False where nothing
+/// was there to ask, or the platform has no way to ask yet.
+pub fn raise_running() -> bool {
+    #[cfg(windows)]
+    return win32::testing::raise_show();
+    #[cfg(not(windows))]
+    false
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

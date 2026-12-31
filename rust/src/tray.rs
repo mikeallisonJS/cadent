@@ -34,6 +34,10 @@ pub enum Command {
     ToggleAutostart,
     CancelDownload,
     AskPermission,
+    OpenSettings,
+    OpenHistory,
+    /// "Finish setup…": the wizard again, after it was cancelled.
+    RunSetup,
     Quit,
 }
 
@@ -87,6 +91,8 @@ pub struct View {
     pub autostart: Option<(&'static str, bool)>,
     pub downloading: bool,
     pub permission_owed: bool,
+    /// The first-run wizard was left before it finished.
+    pub setup_owed: bool,
 }
 
 /// What a notification is about, which decides its icon.
@@ -107,6 +113,7 @@ impl View {
             autostart: None,
             downloading: false,
             permission_owed: false,
+            setup_owed: false,
         }
     }
 

@@ -13,18 +13,23 @@ use crate::fetch::{Canceller, Download, Failure, Progress};
 use crate::history::History;
 use crate::inject::{learn_override, InjectionResult, Injector, Outcome as Inserted};
 use crate::ledger::{Fault, Ledger};
+use crate::link::{Standing, ToResident, ToWindow, Window};
 use crate::pill::{self, Policy, State};
 use crate::pipeline::{Inserter, Outcome, Pipeline, Report};
-use crate::platform::{self, Autostart, Capabilities, Clipboard, FocusedApp, Keyboard, Pill, Tier};
+use crate::platform::{
+    self, Autostart, Capabilities, Clipboard, FocusedApp, HotkeyTap, Keyboard, Pill, Tier,
+};
 use crate::speech::session::{WorkerEngine, IDLE};
 use crate::speech::{self, Landed, SpeechEngine, SAMPLE_RATE};
 use crate::store::ConfigStore;
 use crate::tray::{Command, Tone, Tray};
-use crate::{models, snippets, vocabulary};
+use crate::uihost::{self, Host, Opened};
+use crate::{facts, models, snippets, vocabulary};
 use serde_json::json;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
 const SPEECH_MODEL: &str = "speech model";
@@ -40,6 +45,12 @@ enum Event {
     Report(Box<Report>, Instant),
     Download(&'static str, Progress),
     Downloaded(&'static str, Result<(), Failure>),
+    /// What a window said, or `None` when it has gone.
+    Window(Window, Option<ToResident>),
+    /// A key from the tap, while a window has asked to hear them.
+    Captured(u32, bool),
+    /// Cadent was started a second time.
+    Show,
     Quit,
 }
 
@@ -105,6 +116,9 @@ fn watch_signals(events: Sender<Event>) {
                     Signal::Cleanup => Event::Tray(Command::ToggleCleanup),
                     Signal::Autostart => Event::Tray(Command::ToggleAutostart),
                     Signal::CancelDownload => Event::Tray(Command::CancelDownload),
+                    Signal::Settings => Event::Tray(Command::OpenSettings),
+                    Signal::History => Event::Tray(Command::OpenHistory),
+                    Signal::Show => Event::Show,
                 };
                 if events.send(event).is_err() {
                     return;
@@ -306,6 +320,116 @@ impl Keyboard for TypingFails {
     }
 }
 
+/// The speech engine in use, which a change of model swaps for another
+/// while everything that holds it carries on holding this.
+struct CurrentEngine(RwLock<Arc<dyn SpeechEngine>>);
+
+impl CurrentEngine {
+    fn now(&self) -> Arc<dyn SpeechEngine> {
+        self.0.read().unwrap().clone()
+    }
+
+    fn replace(&self, engine: Arc<dyn SpeechEngine>) {
+        let before = std::mem::replace(&mut *self.0.write().unwrap(), engine);
+        before.release();
+    }
+}
+
+impl SpeechEngine for CurrentEngine {
+    fn prepare(&self) {
+        self.now().prepare();
+    }
+    fn transcribe(&self, pcm: &[f32], vocabulary: &[String]) -> Result<String, String> {
+        self.now().transcribe(pcm, vocabulary)
+    }
+    fn landed(&self) -> Option<Landed> {
+        self.now().landed()
+    }
+    fn release(&self) {
+        self.now().release();
+    }
+}
+
+/// What the hotkey tap's thread reads for every key: the two chords, and
+/// whether a window has asked for the keys instead. The loop replaces the
+/// chords when the settings change; the tap never restarts for that.
+pub struct Hotkeys {
+    machine: Mutex<ChordStateMachine>,
+    cleanup: Mutex<Option<TapChord>>,
+    capturing: AtomicBool,
+}
+
+/// What a key did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Heard {
+    /// A window is recording a chord: the key is its, and no chord fires.
+    Captured(u32, bool),
+    Chords {
+        actions: Vec<Action>,
+        cleanup_tapped: bool,
+    },
+}
+
+impl Hotkeys {
+    pub fn new(cfg: &Config, caps: &Capabilities) -> Result<Hotkeys, String> {
+        let (machine, cleanup) = Hotkeys::chords(cfg, caps)?;
+        Ok(Hotkeys {
+            machine: Mutex::new(machine),
+            cleanup: Mutex::new(cleanup),
+            capturing: AtomicBool::new(false),
+        })
+    }
+
+    fn chords(cfg: &Config, caps: &Capabilities) -> Result<(ChordStateMachine, Option<TapChord>), String> {
+        let machine = ChordStateMachine::new(
+            &platform::runnable_combo(&cfg.hotkey, caps),
+            Mode::parse(&cfg.hotkey_mode),
+            cfg.min_hold_ms as f64 / 1000.0,
+        )?;
+        let cleanup = TapChord::new(&platform::runnable_combo(&cfg.cleanup_hotkey, caps))
+            .map_err(|e| crate::warn!("cleanup hotkey: {e}"))
+            .ok();
+        Ok((machine, cleanup))
+    }
+
+    /// Listen for what this config asks for. A chord that cannot be parsed
+    /// leaves the one in use as it is.
+    pub fn rebind(&self, cfg: &Config, caps: &Capabilities) -> Result<(), String> {
+        let (machine, cleanup) = Hotkeys::chords(cfg, caps)?;
+        *self.machine.lock().unwrap() = machine;
+        *self.cleanup.lock().unwrap() = cleanup;
+        Ok(())
+    }
+
+    pub fn capture(&self, on: bool) {
+        self.capturing.store(on, Ordering::SeqCst);
+    }
+
+    pub fn on_key(&self, key: u32, down: bool, injected: bool, now: f64) -> Heard {
+        if self.capturing.load(Ordering::SeqCst) {
+            return if injected {
+                Heard::Chords {
+                    actions: Vec::new(),
+                    cleanup_tapped: false,
+                }
+            } else {
+                Heard::Captured(key, down)
+            };
+        }
+        let actions = self.machine.lock().unwrap().on_event(key, down, injected, now);
+        let cleanup_tapped = self
+            .cleanup
+            .lock()
+            .unwrap()
+            .as_mut()
+            .is_some_and(|tap| tap.on_event(key, down, injected));
+        Heard::Chords {
+            actions,
+            cleanup_tapped,
+        }
+    }
+}
+
 /// The cleanup session's news, carried to the loop.
 struct Tells(Sender<Event>);
 
@@ -355,6 +479,62 @@ struct App {
     hotkey_ok: bool,
     permission_poll: bool,
     focused_app: Arc<dyn FocusedApp>,
+    caps: Capabilities,
+    hotkey_tap: Arc<dyn HotkeyTap>,
+    hotkeys: Arc<Hotkeys>,
+    speech: Arc<CurrentEngine>,
+    idle: Duration,
+    windows: Host,
+    /// The wizard has still to be finished: no model is fetched and nothing
+    /// is dictated until it is.
+    setup_owed: bool,
+    pill_preview: bool,
+}
+
+/// What changed between two readings of `config.json`, by what has to be
+/// restarted for it. `cadent/settings.py`'s field-to-engine table, asked of
+/// two configs instead of one field name.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Changes {
+    pub hotkeys: bool,
+    pub microphone: bool,
+    pub speech: bool,
+    pub cleanup_model: bool,
+    pub cleanup_wanted: bool,
+    pub overrides: bool,
+    pub overlay: bool,
+    pub theme: bool,
+    pub retention: bool,
+    pub autostart: bool,
+    pub paused: bool,
+}
+
+pub fn changes(before: &Config, after: &Config) -> Changes {
+    Changes {
+        hotkeys: before.hotkey != after.hotkey
+            || before.hotkey_mode != after.hotkey_mode
+            || before.cleanup_hotkey != after.cleanup_hotkey
+            || before.min_hold_ms != after.min_hold_ms,
+        microphone: before.input_device != after.input_device
+            || before.max_utterance_seconds != after.max_utterance_seconds,
+        speech: before.stt_engine != after.stt_engine
+            || before.stt_model != after.stt_model
+            || before.stt_device != after.stt_device,
+        cleanup_model: before.llm_model_path != after.llm_model_path
+            || before.llm_runtime != after.llm_runtime
+            || before.llm_max_tokens != after.llm_max_tokens,
+        cleanup_wanted: before.cleanup_mode != after.cleanup_mode || before.paused != after.paused,
+        overrides: before.app_overrides != after.app_overrides
+            || before.injection_method != after.injection_method,
+        overlay: before.show_overlay != after.show_overlay
+            || before.overlay_position_custom != after.overlay_position_custom
+            || before.overlay_anchor_x != after.overlay_anchor_x
+            || before.overlay_anchor_y != after.overlay_anchor_y,
+        theme: before.theme != after.theme,
+        retention: before.history_retention_days != after.history_retention_days,
+        autostart: before.autostart != after.autostart,
+        paused: before.paused != after.paused,
+    }
 }
 
 fn megabytes(bytes: u64) -> String {
@@ -370,6 +550,260 @@ impl App {
         self.tray.notify(title, body, tone);
     }
 
+    fn standing(&self) -> Standing {
+        Standing {
+            speech_ready: self.speech_ready,
+            downloading: self.fetching.as_ref().map(|f| f.what.to_string()),
+            permission_granted: !self.permission_poll || self.focused_app.permission_granted(),
+            autostart: self.autostart.as_ref().is_some_and(|a| a.is_enabled()),
+        }
+    }
+
+    fn open_window(&mut self, window: Window, pane: &str) {
+        match self.windows.open(window, pane) {
+            Opened::Started => {
+                crate::info!("window: {} opening", window.as_str());
+                let standing = ToWindow::Standing(self.standing());
+                self.windows.tell(window, &standing);
+            }
+            Opened::Raised => crate::info!("window: {} raised", window.as_str()),
+            Opened::Failed(e) => {
+                crate::warn!("window: {e}");
+                self.toast("Cadent", &e, Tone::Warning);
+            }
+        }
+    }
+
+    /// The first run: no model on disk and the wizard never finished. The
+    /// wizard opens instead of a download starting by itself. Where the
+    /// windows are not installed, Cadent sets itself up as it did before
+    /// there were any.
+    fn needs_setup(&self) -> bool {
+        !self.cfg.setup_complete
+            && !self.speech_files.iter().any(|file| file.is_file())
+            && uihost::window_executable().is_file()
+    }
+
+    fn set_setup_owed(&mut self, owed: bool) {
+        self.setup_owed = owed;
+        self.ledger.set_fault(Fault::SetupUnfinished, owed);
+    }
+
+    fn window_said(&mut self, window: Window, message: Option<ToResident>) {
+        let Some(message) = message else {
+            crate::info!("window: {} closed", window.as_str());
+            self.windows.closed(window);
+            if window == Window::Settings {
+                self.capture(false);
+                self.preview_pill(false);
+            }
+            return;
+        };
+        match message {
+            ToResident::Shown => crate::info!("window: {} shown", window.as_str()),
+            ToResident::Changed => {
+                self.reload_config();
+                self.windows.tell_others(window, &ToWindow::Changed);
+            }
+            ToResident::Capture { on } => self.capture(on),
+            ToResident::Download => {
+                self.ledger.set_fault(Fault::ModelFailed, false);
+                if self.fetching.is_none() {
+                    self.ensure_speech();
+                }
+            }
+            ToResident::CancelDownload => match &self.fetching {
+                Some(fetching) => fetching.canceller.cancel(),
+                None => self.windows.tell_all(&ToWindow::Downloaded {
+                    what: SPEECH_MODEL.into(),
+                    ok: false,
+                    cancelled: true,
+                    detail: String::new(),
+                }),
+            },
+            ToResident::Open { window, pane } => self.open_window(window, &pane),
+            ToResident::ListApps => {
+                let apps = self.focused_app.running_apps();
+                self.windows.tell(window, &ToWindow::Apps { apps });
+            }
+            ToResident::AskPermission => self.hotkey_tap.request_permission(),
+            ToResident::PreviewPill { on } => self.preview_pill(on),
+            ToResident::SetupFinished { complete } => {
+                crate::info!("setup: finished, complete={complete}");
+                self.set_setup_owed(!complete);
+                if complete {
+                    self.cfg.setup_complete = true;
+                    self.store.set(&[("setup_complete", json!(true))]);
+                    if !self.speech_ready && self.fetching.is_none() {
+                        self.ensure_speech();
+                    }
+                    self.reconcile_cleanup();
+                }
+            }
+        }
+        self.refresh();
+    }
+
+    /// Hand the tap's keys to the settings window, or take them back. No
+    /// chord fires while they are handed over, and a dictation under way is
+    /// dropped rather than left running with nothing to end it.
+    fn capture(&mut self, on: bool) {
+        if on {
+            self.discard();
+        } else if let Err(e) = self.hotkeys.rebind(&self.cfg, &self.caps) {
+            crate::warn!("hotkey: {e}");
+        }
+        self.hotkeys.capture(on);
+    }
+
+    /// Show the pill where it sits while the user is moving it.
+    fn preview_pill(&mut self, on: bool) {
+        if self.pill_preview == on {
+            return;
+        }
+        self.pill_preview = on;
+        if let Some(pill) = &self.pill {
+            if on {
+                pill.show_frame(&pill::frame(State::Recording, self.cfg.cleanup_mode, ""));
+            } else if self.recording_until.is_none() {
+                pill.show_frame(&pill::Frame::hidden());
+            }
+        }
+    }
+
+    /// `config.json` was written by a window: read it again and restart only
+    /// what the difference touches. Nothing here needs Cadent restarted.
+    fn reload_config(&mut self) {
+        let (store, after) =
+            ConfigStore::open(&self.data_dir.join("config.json"), self.caps.default_strategy);
+        self.ledger.set_fault(Fault::ConfigUnreadable, !store.readable);
+        if !store.readable {
+            self.store = store;
+            return;
+        }
+        let before = std::mem::replace(&mut self.cfg, after);
+        self.store = store;
+        let changed = changes(&before, &self.cfg);
+        crate::info!("config: read again: {changed:?}");
+        if changed.hotkeys {
+            self.rebind_hotkeys(&before);
+        }
+        if changed.microphone {
+            self.discard();
+            self.microphone = Microphone::new(&self.cfg);
+            if let Some(pill) = &self.pill {
+                pill.set_level(self.microphone.level());
+            }
+        }
+        if changed.speech {
+            self.reload_speech();
+        }
+        if changed.cleanup_model {
+            self.ledger.set_fault(Fault::CleanupFailed, false);
+            self.cleanup.set_request(LoadRequest {
+                model: PathBuf::from(&self.cfg.llm_model_path),
+                runtime: self.cfg.llm_runtime.clone(),
+                max_tokens: self.cfg.llm_max_tokens as u32,
+                threads: speech::physical_cores() as u32,
+            });
+        }
+        if changed.paused && self.cfg.paused {
+            if self.recording_until.take().is_some() {
+                let _ = self.microphone.stop();
+            }
+            self.show_pill(State::Hidden, "");
+        }
+        if changed.cleanup_wanted || changed.cleanup_model {
+            if !self.cfg.cleanup_mode {
+                self.ledger.set_fault(Fault::CleanupFailed, false);
+            }
+            self.reconcile_cleanup();
+        }
+        if changed.overrides {
+            *self.overrides.lock().unwrap() = self.cfg.app_overrides.clone();
+        }
+        if changed.overlay {
+            self.policy = Policy::new(self.cfg.show_overlay);
+        }
+        if let Some(pill) = &self.pill {
+            if changed.theme {
+                pill.set_theme(&self.cfg.theme);
+            }
+            if changed.overlay {
+                pill.place(
+                    self.cfg
+                        .overlay_position_custom
+                        .then_some((self.cfg.overlay_anchor_x, self.cfg.overlay_anchor_y)),
+                );
+                if self.pill_preview {
+                    pill.show_frame(&pill::frame(State::Recording, self.cfg.cleanup_mode, ""));
+                }
+            }
+        }
+        if changed.retention {
+            if let Err(e) = History::open(&self.data_dir.join("history.db"))
+                .and_then(|history| history.prune(self.cfg.history_retention_days))
+            {
+                crate::warn!("history: {e}");
+            }
+        }
+        if changed.autostart {
+            if let Some(autostart) = &self.autostart {
+                if autostart.is_enabled() != self.cfg.autostart {
+                    if let Err(e) = autostart.set_enabled(self.cfg.autostart) {
+                        self.toast("Cadent", &e, Tone::Warning);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Listen for the chords the config now names. The tap itself is asked
+    /// too, for a desktop that owns the binding; one that hears every key
+    /// has nothing to do.
+    fn rebind_hotkeys(&mut self, before: &Config) {
+        self.discard();
+        let combo = platform::runnable_combo(&self.cfg.hotkey, &self.caps);
+        let outcome = self
+            .hotkeys
+            .rebind(&self.cfg, &self.caps)
+            .and_then(|()| self.hotkey_tap.rebind(&combo));
+        match outcome {
+            Ok(()) => crate::info!("hotkey: now {combo} ({})", self.cfg.hotkey_mode),
+            Err(e) => {
+                crate::warn!("hotkey: {e}; keeping {}", before.hotkey);
+                self.toast(
+                    "Cadent",
+                    &format!("That hotkey can't be used here: {e}"),
+                    Tone::Warning,
+                );
+            }
+        }
+    }
+
+    /// Another model or runtime: a new worker takes the old one's place,
+    /// after whatever it needs has been fetched.
+    fn reload_speech(&mut self) {
+        let spec = speech::spec_for(&self.cfg, &self.data_dir);
+        self.speech_files = std::iter::once(spec.path.clone())
+            .chain(spec.cpu_path.clone())
+            .collect();
+        self.speech_ready = false;
+        self.landed = None;
+        self.ledger.set_fault(Fault::ModelFailed, false);
+        self.speech.replace(Arc::new(WorkerEngine::new(spec, self.idle)));
+        if self.setup_owed {
+            return;
+        }
+        if let Some(fetching) = &self.fetching {
+            if fetching.what == SPEECH_MODEL {
+                fetching.canceller.cancel();
+                return;
+            }
+        }
+        self.ensure_speech();
+    }
+
     fn refresh(&mut self) {
         if self.permission_poll {
             let granted = self.focused_app.permission_granted();
@@ -382,7 +816,13 @@ impl App {
         let autostart = self.autostart.as_ref().map(|a| (a.label(), a.is_enabled()));
         let downloading = self.fetching.is_some();
         let permission_owed = self.permission_poll && !self.focused_app.permission_granted();
+        let setup_owed = self.setup_owed;
+        if self.windows.any_open() {
+            let standing = ToWindow::Standing(self.standing());
+            self.windows.tell_all(&standing);
+        }
         self.tray.update(move |view| {
+            view.setup_owed = setup_owed;
             view.mark = mark;
             view.status = status;
             view.tooltip = tooltip;
@@ -402,6 +842,9 @@ impl App {
         };
         let now = Instant::now();
         let (frame, wait) = self.policy.request(state, self.cfg.cleanup_mode, detail, now);
+        if self.pill_preview && !frame.visible() {
+            return;
+        }
         if frame.visible() {
             self.pill_due = frame.timeout.map(|after| now + after);
             pill.show_frame(&frame);
@@ -495,6 +938,25 @@ impl App {
     fn downloaded(&mut self, what: &'static str, outcome: Result<(), Failure>) {
         let file = self.fetching.take().map(|f| f.file);
         self.ledger.set_activity(None);
+        let stale = what == SPEECH_MODEL
+            && file
+                .as_ref()
+                .is_some_and(|file| !self.speech_files.contains(file));
+        if stale {
+            crate::info!("download: the speech model changed while one was being fetched");
+            self.ensure_speech();
+            return;
+        }
+        let more_to_fetch =
+            what == SPEECH_MODEL && outcome.is_ok() && self.speech_files.iter().any(|file| !file.is_file());
+        if !more_to_fetch {
+            self.windows.tell_all(&ToWindow::Downloaded {
+                what: what.to_string(),
+                ok: outcome.is_ok(),
+                cancelled: matches!(outcome, Err(Failure::Cancelled)),
+                detail: outcome.as_ref().err().map(|e| e.to_string()).unwrap_or_default(),
+            });
+        }
         match outcome {
             Ok(()) => {
                 crate::info!(
@@ -541,6 +1003,9 @@ impl App {
     }
 
     fn start(&mut self) {
+        if self.setup_owed {
+            return;
+        }
         if self.cfg.paused {
             self.show_pill(State::Paused, "");
             return;
@@ -553,6 +1018,7 @@ impl App {
         self.recording_until =
             Some(Instant::now() + Duration::from_secs(self.cfg.max_utterance_seconds as u64));
         self.show_pill(State::Recording, "");
+        self.tell_wizard("Recording");
     }
 
     fn discard(&mut self) {
@@ -568,6 +1034,7 @@ impl App {
         }
         let audio = self.microphone.stop();
         self.show_pill(State::Transcribing, "");
+        self.tell_wizard("Transcribing");
         if !self.speech_ready {
             let report = Report {
                 outcome: Outcome::NotReady,
@@ -632,8 +1099,17 @@ impl App {
         }
         self.learn_from(&report);
         self.note_landing();
+        self.windows.tell_all(&ToWindow::Dictated);
         match report.outcome {
-            Outcome::Empty | Outcome::Inserted | Outcome::Fallback => self.show_pill(State::Hidden, ""),
+            Outcome::Empty | Outcome::Inserted | Outcome::Fallback => {
+                self.show_pill(State::Hidden, "");
+                let words = report.text.split_whitespace().count();
+                self.tell_wizard(&match words {
+                    0 => "Nothing heard — try again".to_string(),
+                    1 => "Inserted 1 word".to_string(),
+                    n => format!("Inserted {n} words"),
+                });
+            }
             Outcome::NotReady => {
                 self.failure("Model loading");
                 self.toast(
@@ -699,6 +1175,7 @@ impl App {
             learned
         };
         self.store.set(&[("app_overrides", self.cfg.overrides_to_raw())]);
+        self.windows.tell_all(&ToWindow::Changed);
         self.toast(
             "Cadent — learned",
             &format!(
@@ -727,9 +1204,21 @@ impl App {
         }
     }
 
+    /// What the wizard's last step says under the pill: its states, in
+    /// words, since the pill itself is never read out.
+    fn tell_wizard(&mut self, text: &str) {
+        self.windows.tell(
+            Window::Wizard,
+            &ToWindow::Pill {
+                text: text.to_string(),
+            },
+        );
+    }
+
     fn toggle_pause(&mut self) {
         self.cfg.paused = !self.cfg.paused;
         self.store.set(&[("paused", json!(self.cfg.paused))]);
+        self.windows.tell_all(&ToWindow::Changed);
         if self.cfg.paused {
             if self.recording_until.take().is_some() {
                 let _ = self.microphone.stop();
@@ -784,6 +1273,7 @@ impl App {
     fn toggle_cleanup(&mut self, announce: bool) {
         self.cfg.cleanup_mode = !self.cfg.cleanup_mode;
         self.store.set(&[("cleanup_mode", json!(self.cfg.cleanup_mode))]);
+        self.windows.tell_all(&ToWindow::Changed);
         if !self.cfg.cleanup_mode {
             self.ledger.set_fault(Fault::CleanupFailed, false);
         }
@@ -811,6 +1301,7 @@ impl App {
             Ok(()) => {
                 self.cfg.autostart = wanted;
                 self.store.set(&[("autostart", json!(wanted))]);
+                self.windows.tell_all(&ToWindow::Changed);
             }
             Err(e) => self.toast("Cadent", &e, Tone::Warning),
         }
@@ -852,6 +1343,13 @@ impl App {
                 }
             }
             Event::Tray(Command::AskPermission) => {}
+            Event::Tray(Command::OpenSettings) | Event::Show => self.open_window(Window::Settings, ""),
+            Event::Tray(Command::OpenHistory) => self.open_window(Window::History, ""),
+            Event::Tray(Command::RunSetup) => self.open_window(Window::Wizard, ""),
+            Event::Window(window, message) => self.window_said(window, message),
+            Event::Captured(keysym, down) => self
+                .windows
+                .tell(Window::Settings, &ToWindow::Key { keysym, down }),
             Event::Speech(Ok(())) => {
                 self.speech_ready = true;
                 self.ledger.set_fault(Fault::ModelFailed, false);
@@ -879,6 +1377,11 @@ impl App {
                 }
                 self.ledger
                     .set_activity(Some(Ledger::download(what, reading.percent())));
+                self.windows.tell_all(&ToWindow::Download {
+                    what: what.to_string(),
+                    done: reading.done,
+                    total: reading.total,
+                });
                 self.refresh();
             }
             Event::Downloaded(what, outcome) => {
@@ -932,7 +1435,15 @@ fn run_loop() -> i32 {
     let _ = std::fs::create_dir_all(&data_dir);
     crate::log::init(&data_dir.join("cadent-rs.log"));
     if !platform::single_instance() {
-        crate::info!("Cadent is already running; this copy is leaving");
+        let asked = platform::raise_running();
+        crate::info!(
+            "Cadent is already running; this copy is leaving{}",
+            if asked {
+                ", having asked it for its settings"
+            } else {
+                ""
+            }
+        );
         return 0;
     }
     platform::keep_full_speed();
@@ -978,7 +1489,10 @@ fn run_loop() -> i32 {
         .and_then(|v| v.parse().ok())
         .map(Duration::from_secs)
         .unwrap_or(IDLE);
-    let mut engine: Arc<dyn SpeechEngine> = Arc::new(WorkerEngine::new(spec, idle));
+    let current = Arc::new(CurrentEngine(RwLock::new(Arc::new(WorkerEngine::new(
+        spec, idle,
+    )))));
+    let mut engine: Arc<dyn SpeechEngine> = current.clone();
     if let Ok(texts) = std::env::var("CADENT_TEST_TEXT") {
         engine = Arc::new(Says {
             texts: texts.split('|').map(str::to_string).collect(),
@@ -994,23 +1508,14 @@ fn run_loop() -> i32 {
             cfg.hotkey
         );
     }
-    let machine = match ChordStateMachine::new(
-        &combo,
-        Mode::parse(&cfg.hotkey_mode),
-        cfg.min_hold_ms as f64 / 1000.0,
-    ) {
-        Ok(machine) => Mutex::new(machine),
+    let hotkeys = match Hotkeys::new(&cfg, &caps) {
+        Ok(hotkeys) => Arc::new(hotkeys),
         Err(e) => {
             crate::warn!("hotkey: {e}");
             return 1;
         }
     };
-    let cleanup_combo = platform::runnable_combo(&cfg.cleanup_hotkey, &caps);
-    let cleanup_tap = Mutex::new(
-        TapChord::new(&cleanup_combo)
-            .map_err(|e| crate::warn!("cleanup hotkey: {e}"))
-            .ok(),
-    );
+    let heard = hotkeys.clone();
     let epoch = Instant::now();
     let chord_events = Mutex::new(events.clone());
     let chord_keyboard = platform.keyboard.clone();
@@ -1018,24 +1523,25 @@ fn run_loop() -> i32 {
         &combo,
         Arc::new(move |key, down, injected| {
             let now = Instant::now();
-            let actions = machine
-                .lock()
-                .unwrap()
-                .on_event(key, down, injected, (now - epoch).as_secs_f64());
             let events = chord_events.lock().unwrap();
-            for action in actions {
-                if action == Action::MaskMenu {
-                    chord_keyboard.send_mask_key();
+            match heard.on_key(key, down, injected, (now - epoch).as_secs_f64()) {
+                Heard::Captured(key, down) => {
+                    let _ = events.send(Event::Captured(key, down));
                 }
-                let _ = events.send(Event::Chord(action, now));
-            }
-            let tapped = cleanup_tap
-                .lock()
-                .unwrap()
-                .as_mut()
-                .is_some_and(|tap| tap.on_event(key, down, injected));
-            if tapped {
-                let _ = events.send(Event::CleanupTap);
+                Heard::Chords {
+                    actions,
+                    cleanup_tapped,
+                } => {
+                    for action in actions {
+                        if action == Action::MaskMenu {
+                            chord_keyboard.send_mask_key();
+                        }
+                        let _ = events.send(Event::Chord(action, now));
+                    }
+                    if cleanup_tapped {
+                        let _ = events.send(Event::CleanupTap);
+                    }
+                }
             }
         }),
     );
@@ -1129,7 +1635,31 @@ fn run_loop() -> i32 {
     let hotkey_ok = started.is_ok() && caps.hotkey_available;
     ledger.set_fault(Fault::HotkeyUnavailable, !hotkey_ok);
     let poll = caps.health_poll;
+    let session = facts::Session {
+        tier: caps.tier,
+        hotkey_available: caps.hotkey_available,
+        paste_available: caps.tier == Tier::Whole || caps.paste.is_some(),
+        desktop_name: None,
+        names_focused_app: caps.tier != Tier::Reduced,
+    };
+    let from_window = Mutex::new(events.clone());
+    let windows = Host::new(Box::new(uihost::Processes {
+        executable: uihost::window_executable(),
+        data_dir: data_dir.clone(),
+        session: session.to_argument(),
+        from_window: Arc::new(move |window, message| {
+            let _ = from_window.lock().unwrap().send(Event::Window(window, message));
+        }),
+    }));
     let mut app = App {
+        caps: caps.clone(),
+        hotkey_tap: platform.hotkey_tap.clone(),
+        hotkeys,
+        speech: current,
+        idle,
+        windows,
+        setup_owed: false,
+        pill_preview: false,
         policy: Policy::new(cfg.show_overlay),
         data_dir,
         cfg,
@@ -1161,8 +1691,13 @@ fn run_loop() -> i32 {
         if app.hotkey_ok { "bound" } else { "unavailable" }
     );
     app.refresh();
-    app.ensure_speech();
-    app.reconcile_cleanup();
+    if app.needs_setup() {
+        app.set_setup_owed(true);
+        app.open_window(Window::Wizard, "");
+    } else {
+        app.ensure_speech();
+        app.reconcile_cleanup();
+    }
     app.refresh();
 
     loop {
@@ -1188,6 +1723,7 @@ fn run_loop() -> i32 {
         app.max_utterance();
     }
     crate::info!("quitting");
+    app.windows.close_all();
     if let Some(fetching) = &app.fetching {
         fetching.canceller.cancel();
     }
@@ -1197,4 +1733,235 @@ fn run_loop() -> i32 {
     cleanup.release();
     engine.release();
     0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::keys::{XK_ALT_L, XK_CONTROL_L, XK_F1, XK_SHIFT_L, XK_SUPER_L};
+    use crate::platform::capabilities_for;
+
+    fn whole() -> Capabilities {
+        capabilities_for(Tier::Whole, true, None)
+    }
+
+    fn press(hotkeys: &Hotkeys, keys: &[u32], at: f64) -> Vec<Heard> {
+        let mut heard = Vec::new();
+        for key in keys {
+            heard.push(hotkeys.on_key(*key, true, false, at));
+        }
+        for key in keys.iter().rev() {
+            heard.push(hotkeys.on_key(*key, false, false, at + 1.0));
+        }
+        heard
+    }
+
+    fn actions(heard: &[Heard]) -> Vec<Action> {
+        heard
+            .iter()
+            .flat_map(|h| match h {
+                Heard::Chords { actions, .. } => actions.clone(),
+                Heard::Captured(..) => Vec::new(),
+            })
+            .collect()
+    }
+
+    fn cleanup_taps(heard: &[Heard]) -> usize {
+        heard
+            .iter()
+            .filter(|h| {
+                matches!(
+                    h,
+                    Heard::Chords {
+                        cleanup_tapped: true,
+                        ..
+                    }
+                )
+            })
+            .count()
+    }
+
+    #[test]
+    fn a_new_chord_is_listened_for_without_a_restart() {
+        let mut cfg = Config {
+            hotkey_mode: "hold".into(),
+            ..Config::default()
+        };
+        let hotkeys = Hotkeys::new(&cfg, &whole()).unwrap();
+        let old = [XK_CONTROL_L, XK_SUPER_L];
+        let new = [XK_CONTROL_L, XK_ALT_L, XK_F1 + 8];
+        assert!(actions(&press(&hotkeys, &old, 0.0)).contains(&Action::Start));
+        assert!(!actions(&press(&hotkeys, &new, 10.0)).contains(&Action::Start));
+
+        cfg.hotkey = "<ctrl>+<alt>+f9".into();
+        hotkeys.rebind(&cfg, &whole()).unwrap();
+        assert!(!actions(&press(&hotkeys, &old, 20.0)).contains(&Action::Start));
+        let heard = actions(&press(&hotkeys, &new, 30.0));
+        assert!(
+            heard.contains(&Action::Start) && heard.contains(&Action::Stop),
+            "{heard:?}"
+        );
+    }
+
+    #[test]
+    fn the_cleanup_chord_is_replaced_with_the_dictation_chord() {
+        let mut cfg = Config::default();
+        let hotkeys = Hotkeys::new(&cfg, &whole()).unwrap();
+        let old = [XK_CONTROL_L, XK_SHIFT_L, XK_ALT_L];
+        let new = [XK_CONTROL_L, XK_ALT_L, XK_F1 + 9];
+        assert_eq!(cleanup_taps(&press(&hotkeys, &old, 0.0)), 1);
+        cfg.cleanup_hotkey = "<ctrl>+<alt>+f10".into();
+        hotkeys.rebind(&cfg, &whole()).unwrap();
+        assert_eq!(cleanup_taps(&press(&hotkeys, &old, 10.0)), 0);
+        assert_eq!(cleanup_taps(&press(&hotkeys, &new, 20.0)), 1);
+    }
+
+    #[test]
+    fn a_chord_that_cannot_be_read_leaves_the_one_in_use() {
+        let mut cfg = Config {
+            hotkey_mode: "hold".into(),
+            ..Config::default()
+        };
+        let hotkeys = Hotkeys::new(&cfg, &whole()).unwrap();
+        cfg.hotkey = "<ctrl>+<nonsense>".into();
+        assert!(hotkeys.rebind(&cfg, &whole()).is_err());
+        assert!(actions(&press(&hotkeys, &[XK_CONTROL_L, XK_SUPER_L], 0.0)).contains(&Action::Start));
+    }
+
+    #[test]
+    fn while_a_window_records_a_chord_the_keys_are_its_and_nothing_fires() {
+        let cfg = Config {
+            hotkey_mode: "hold".into(),
+            ..Config::default()
+        };
+        let hotkeys = Hotkeys::new(&cfg, &whole()).unwrap();
+        hotkeys.capture(true);
+        let heard = press(&hotkeys, &[XK_CONTROL_L, XK_SUPER_L], 0.0);
+        assert_eq!(
+            heard,
+            vec![
+                Heard::Captured(XK_CONTROL_L, true),
+                Heard::Captured(XK_SUPER_L, true),
+                Heard::Captured(XK_SUPER_L, false),
+                Heard::Captured(XK_CONTROL_L, false),
+            ]
+        );
+        assert_eq!(
+            hotkeys.on_key(XK_CONTROL_L, true, true, 5.0),
+            Heard::Chords {
+                actions: Vec::new(),
+                cleanup_tapped: false
+            },
+            "a key Cadent sent itself is never handed to a window"
+        );
+        hotkeys.capture(false);
+        hotkeys.rebind(&cfg, &whole()).unwrap();
+        assert!(actions(&press(&hotkeys, &[XK_CONTROL_L, XK_SUPER_L], 10.0)).contains(&Action::Start));
+    }
+
+    #[test]
+    fn a_modifier_only_chord_gives_way_where_the_desktop_needs_a_key() {
+        let cfg = Config {
+            hotkey_mode: "hold".into(),
+            ..Config::default()
+        };
+        let portal = capabilities_for(Tier::Portal, true, None);
+        let hotkeys = Hotkeys::new(&cfg, &portal).unwrap();
+        assert!(!actions(&press(&hotkeys, &[XK_CONTROL_L, XK_SUPER_L], 0.0)).contains(&Action::Start));
+        assert!(actions(&press(&hotkeys, &[XK_CONTROL_L, XK_SUPER_L, 0x20], 10.0)).contains(&Action::Start));
+    }
+
+    #[test]
+    fn a_change_restarts_only_what_it_touches() {
+        let before = Config::default();
+        assert_eq!(changes(&before, &before.clone()), Changes::default());
+        let case = |edit: &dyn Fn(&mut Config)| {
+            let mut after = before.clone();
+            edit(&mut after);
+            changes(&before, &after)
+        };
+        let only = |field: &dyn Fn(&mut Changes)| {
+            let mut wanted = Changes::default();
+            field(&mut wanted);
+            wanted
+        };
+        assert_eq!(case(&|c| c.hotkey = "f9".into()), only(&|c| c.hotkeys = true));
+        assert_eq!(
+            case(&|c| c.hotkey_mode = "hold".into()),
+            only(&|c| c.hotkeys = true)
+        );
+        assert_eq!(
+            case(&|c| c.cleanup_hotkey = "f10".into()),
+            only(&|c| c.hotkeys = true)
+        );
+        assert_eq!(case(&|c| c.min_hold_ms = 50), only(&|c| c.hotkeys = true));
+        assert_eq!(
+            case(&|c| c.input_device = Some("Headset".into())),
+            only(&|c| c.microphone = true)
+        );
+        assert_eq!(
+            case(&|c| c.stt_model = "parakeet-110m".into()),
+            only(&|c| c.speech = true)
+        );
+        assert_eq!(case(&|c| c.stt_device = "cpu".into()), only(&|c| c.speech = true));
+        assert_eq!(
+            case(&|c| c.llm_model_path = "other.gguf".into()),
+            only(&|c| c.cleanup_model = true)
+        );
+        assert_eq!(
+            case(&|c| c.llm_runtime = "cpu".into()),
+            only(&|c| c.cleanup_model = true)
+        );
+        assert_eq!(
+            case(&|c| c.cleanup_mode = true),
+            only(&|c| c.cleanup_wanted = true)
+        );
+        assert_eq!(
+            case(&|c| c.paused = true),
+            only(&|c| {
+                c.paused = true;
+                c.cleanup_wanted = true;
+            })
+        );
+        assert_eq!(
+            case(&|c| c
+                .app_overrides
+                .push(config::AppOverride::new("x.exe", "clipboard"))),
+            only(&|c| c.overrides = true)
+        );
+        assert_eq!(case(&|c| c.show_overlay = false), only(&|c| c.overlay = true));
+        assert_eq!(case(&|c| c.overlay_anchor_x = 0.25), only(&|c| c.overlay = true));
+        assert_eq!(case(&|c| c.theme = "dark".into()), only(&|c| c.theme = true));
+        assert_eq!(
+            case(&|c| c.history_retention_days = 30),
+            only(&|c| c.retention = true)
+        );
+        assert_eq!(case(&|c| c.autostart = true), only(&|c| c.autostart = true));
+        assert_eq!(case(&|c| c.setup_complete = true), Changes::default());
+    }
+
+    struct Named(&'static str, Arc<Mutex<Vec<&'static str>>>);
+
+    impl SpeechEngine for Named {
+        fn prepare(&self) {}
+        fn transcribe(&self, _pcm: &[f32], _vocabulary: &[String]) -> Result<String, String> {
+            Ok(self.0.to_string())
+        }
+        fn landed(&self) -> Option<Landed> {
+            None
+        }
+        fn release(&self) {
+            self.1.lock().unwrap().push(self.0);
+        }
+    }
+
+    #[test]
+    fn a_new_speech_engine_takes_over_and_the_old_one_is_released() {
+        let released = Arc::new(Mutex::new(Vec::new()));
+        let current = CurrentEngine(RwLock::new(Arc::new(Named("first", released.clone()))));
+        assert_eq!(current.transcribe(&[], &[]).unwrap(), "first");
+        current.replace(Arc::new(Named("second", released.clone())));
+        assert_eq!(current.transcribe(&[], &[]).unwrap(), "second");
+        assert_eq!(*released.lock().unwrap(), vec!["first"]);
+    }
 }
