@@ -144,6 +144,9 @@ Eight threads were not faster than four on the CPU.
 
 ## Not done
 
+This list is the first prototype's. "Linux, second slice" at the end of this file says what
+has been done since.
+
 - No settings window, wizard, history, cleanup, vocabulary, snippets, downloader or autostart.
 - Only the dictate chord is bound; the cleanup tap is not.
 - `zwp_virtual_keyboard_v1` is probed and not used, so wlroots compositors are not covered.
@@ -1378,3 +1381,221 @@ Could not be tested:
 - **A worker ended politely is treated as a failed GPU.** After `SIGTERM` to the worker the
   next dictation runs on the CPU for the rest of the session. That is the shared code's rule
   for a worker that died, and on macOS it fires for one that did not.
+
+## Linux, second slice
+
+The Linux layer brought level with what the resident process now does, and run on a desktop.
+The Linux sections at the top of this file are the first prototype and stand as measured
+then; this section says what changed since. Everything here ran on seven (i7-6700HQ, 4 cores,
+GTX 1060 6 GB, Plasma 6.8.2 on Wayland).
+
+### What is here
+
+| Part | How | File |
+|---|---|---|
+| Cleanup child's leash | A helper process (`cadent leash <pid>`) holds a pipe to the resident process and a pidfd on `llama-server`. When the pipe closes, however the resident process ended, it kills the server | `src/platform/linux.rs` |
+| Single instance | `flock` on `cadent-rs.lock` in the data directory | `src/platform/linux.rs` |
+| Run at login | An XDG autostart entry, `com.mikeallisonjs.cadent.rs-prototype.desktop`, with `TryExec=` and, for a copy started on a data directory of its own, `--data-dir` | `src/platform/linux.rs` |
+| Notifications | `org.freedesktop.Notifications`, which is where today's tray messages go on Linux (ADR 0014) | `src/platform/linux.rs` |
+| Tray menu | Today's: the status line, ticks for cleanup, pause and start at login, "Ask my desktop" on the Wayland tiers, Quit | `src/tray/sni.rs` |
+| Pill, X11 | Today's capsule: glyph, 14-bar level meter, label. Painted with the Windows pill's painter; the label is drawn by the X server and read back as a mask | `src/platform/x11_pill.rs` |
+| Cleanup chord, Wayland | Bound through the portal beside the dictation chord. `<ctrl>+<cmd>+c` stands in where the configured chord names no key (ADR 0008) | `src/platform/portal_input.rs` |
+| Focused app, KDE Wayland | KWin's `org_kde_plasma_window_management`, so per-app overrides match by app id (ADR 0009) | `src/platform/plasma_windows.rs` |
+| Restore token | Saved with what it was granted for, and not offered to a session that asks for something else | `src/platform/portal_input.rs` |
+| A shortcut with no key | Noticed from the desktop's list, said once, and repaired by "Ask my desktop" through `ConfigureShortcuts` | `src/platform/portal_input.rs` |
+| A worker ended from outside | Told apart from a crashed one by its exit status; only a crash or a hang takes the GPU off the ladder | `src/speech/session.rs` |
+
+The names are a prototype's own. Today's app locks `cadent.lock` and writes
+`com.mikeallisonjs.cadent.desktop`, so the two neither shut each other out nor overwrite each
+other's login entry. There is still no pill on the Wayland tiers, as ADR 0014 has it.
+
+### Shared code this slice changed
+
+- `platform/mod.rs`: `HotkeyTap::watch_also` (a default that does nothing) and
+  `runnable_cleanup_combo` are new. `autostart()`, `single_instance()`, `adopt_child()` and
+  `physical_cores()` gained Linux branches.
+- `resident.rs`: two lines. It calls `watch_also` before the tap starts, and the cleanup
+  chord goes through `runnable_cleanup_combo`. Before, a cleanup chord with no key fell back
+  to the dictation chord's default on Wayland.
+- `speech/session.rs`: `died_of_a_fault` decides whether a dead worker counts against the
+  GPU. On Unix a worker ended by `SIGTERM`, `SIGKILL`, `SIGINT` or `SIGHUP`, or one that
+  left with status 0, does not. Windows is unchanged: every death counts.
+- `tray.rs`: `Tray::notify` sends a desktop notification on Linux. The unused
+  `View::pause_label` is gone.
+- `tray/sni.rs`: the menu was rebuilt from the view, with ticks.
+- `main.rs`: `cadent signal <pid> down|up|quit|pause|cleanup|autostart` and `cadent leash
+  <pid>` on Linux.
+- `Cargo.toml`: `wayland-protocols-plasma` on Linux.
+- `platform/win32/paint.rs` is compiled into the X11 pill by path and is not changed. The
+  layout and drawing in `x11_pill.rs` repeat `win32/overlay.rs`; both belong in one shared
+  module once the branch is quiet.
+
+### The three bars again
+
+**1. Idle under 20 MiB with the workers unloaded: passed.** The real, locked KDE Wayland
+session, sampled every 10 s for 130 s (`bench/real.sh`, `bench/bar1.sh`).
+
+| | First prototype | Now |
+|---|---|---|
+| Before any dictation, RSS / PSS / anonymous | 6.9 / 4.3 / 0.9 MiB | 9.1 / 6.4 / 1.0 MiB |
+| After a dictation from the real microphone | 9.7 / 5.7 / 2.0 MiB | 11.8 / 7.8 / 2.2 MiB |
+| CPU | 0.000 to 0.015% of one core | 0.008% |
+
+The 2 MiB is the larger executable (3.8 to 6.0 MiB on disk), mapped and clean.
+
+**2. Hotkey release to text: passed on Vulkan, failed on the CPU from 11 s, as before.**
+Seconds, median of 7 after one is dropped, through the real XRecord hotkey (`bench/bar2.sh`).
+
+| | 3.5 s clip | 11.0 s | 22.0 s |
+|---|---|---|---|
+| Today: Parakeet v2 on ONNX Runtime, landed on the CPU | 0.460 | 0.825 | 1.590 |
+| First prototype, Vulkan | 0.123 | 0.326 | 0.541 |
+| **Now, Vulkan** | **0.134** | **0.359** | **0.577** |
+| First prototype, CPU | 0.374 | 1.068 | 2.192 |
+| Now, CPU | 0.387 | 1.118 | 2.240 |
+
+It is 11 to 50 ms slower than the first prototype. With `history_enabled` off the 22 s clip
+takes 0.548 s again, so the difference is the history row written before the text is
+inserted. Today's figures are the ones measured for the first prototype.
+
+**3. The portal path as ADRs 0007 and 0008 have it: passed again** on KDE Wayland (a
+headless KWin with KDE's portal backend on a private bus) and on X11 (a private rootful
+Xwayland): first grant with both shortcuts bound, a real hold of the hotkey, paste and
+restore, restart on the restore token with no dialog, and XTEST typing.
+
+**Launch.** Speech is ready 1.3 s after the process starts on Vulkan with a warm shader
+cache, 0.5 s on the CPU, and 8.6 s the first time a worker of that name runs. The tray and
+the hotkey are up within 0.1 s. Today's app spends 0.55 s importing and 5.4 s loading
+Parakeet.
+
+### Cleanup
+
+Qwen3 4B Instruct 2507 at Q4_K_M, fetched by the app's own downloader. The worker is
+llama.cpp's `llama-server` b13842, the Vulkan build for Ubuntu, unpacked beside the
+executable. Today's figures are today's `Cleaner` on `llama-cpp-python` 0.3.38 in a bare
+Python process (`bench/today_cleanup.py`), two seconds between transcripts. The prototype's
+are 16 event-driven dictations (`bench/clean.sh`), the first dropped.
+
+| Seconds, median of 5 | about 11 words | about 30 | about 60 |
+|---|---|---|---|
+| Today, GPU, cleanup alone | 0.496 | 0.892 | 2.074 |
+| **Prototype, GPU, cleanup alone** | **0.483** | **0.872** | **2.035** |
+| **Prototype, GPU, release to cleaned text** | **0.650** | **1.032** | **2.202** |
+| Today, CPU, cleanup alone | 3.103 | 4.892 | 8.401 |
+| **Prototype, CPU, cleanup alone** | **2.016** | **4.594** | **8.512** |
+| **Prototype, CPU, release to cleaned text** | **2.395** | **5.006** | **8.915** |
+
+- On the GPU all 15 cleaned texts are word for word today's. On the CPU 8 of 15 are.
+- The first cleanup after a load takes 2.3 s on the GPU where a warm one takes 0.5 s.
+- The CPU runs use four threads, one per physical core.
+
+| | Today | Prototype |
+|---|---|---|
+| Load, GPU | 7.8 s (one run) | 3.0 s; 10.2 s the first time this server ran |
+| Load, CPU | 3.3 s | 7.8 to 8.1 s |
+| Cleanup model loaded on the GPU | 840 MiB private | 840 MiB RSS, of which 148 anonymous; 3,022 MiB of GPU memory |
+| The same after 16 cleanups | 881 MiB private | 992 MiB RSS, 285 anonymous; 3,023 MiB on the GPU |
+| Cleanup model loaded on the CPU | 3,195 MiB private | 4,776 MiB RSS: 2,353 anonymous and 2,385 mapped file |
+| After cleanup is switched off | 545 MiB still held on the GPU run, 243 on the CPU run | 0: the process is gone |
+
+- **Both workers loaded on the GPU at once:** the tree holds 1,026 MiB RSS (235 anonymous)
+  and 3,492 MiB of the card's 6 GiB: 470 for speech and 3,022 for cleanup. After 16
+  dictations it holds 1,180 MiB RSS. The resident process stays at 9 to 11 MiB.
+- **Both models fit on this card**, so what happens when they do not was not seen here. The
+  code's answer is the ladder: a GPU rung that cannot load or cannot generate a token is
+  dropped and the server starts on the CPU, and the tray says where cleanup landed.
+- `llama-server` picked the NVIDIA card by itself on this two-GPU laptop and left the Intel
+  one alone, so no device is named on its command line.
+- On the CPU the server holds the model twice, once copied and once mapped. Today's holds it
+  once.
+- GPU memory of today's runtime was not measured.
+
+**The server dies with the resident process on every exit path** (`bench/leash.sh`, and
+`bench/tray_menu.py` for the tray). With cleanup loaded, the resident process was ended by
+`SIGKILL`, by `SIGTERM`, by `cadent signal quit`, and by Quit clicked in the tray's menu on
+the real panel. Each time the speech worker, `llama-server` and the leash helper were gone
+at the first look, 0.2 s later.
+
+### The open items from the first report
+
+- **The restore token and the clipboard.** KDE honours a token only for a session that asks
+  for exactly what the token was granted for. A token granted with the clipboard restarts
+  with the clipboard and no dialog; offered to a session without it, or the other way
+  round, the desktop asks again. The token is now saved with what it was granted for, and a
+  mismatch is treated as no grant: the tray says permission is needed and nothing is asked
+  until "Ask my desktop". It only arises when a desktop changes what it offers.
+- **A shortcut left with no key.** Fixed as far as the ADRs allow, since the desktop owns
+  the binding. Cadent reads the desktop's list, says once that its shortcut has no key, and
+  "Ask my desktop" then calls `ConfigureShortcuts` (GlobalShortcuts version 2), which opened
+  System Settings in the nested session. Nobody was there to set the key in it.
+- **The shader cache.** The NVIDIA driver keys it on the executable's name, not its path. A
+  renamed worker took 8.5 s to be ready, a moved one 1.3 s, and
+  `__GL_SHADER_DISK_CACHE_PATH` is honoured. So the worker's file name must stay
+  `cadent-speech` across updates, and nothing else needs doing. The first prototype's cold
+  starts after a new `XDG_CACHE_HOME` were the cache's location, not its key.
+- **The focused app on Wayland.** Done for Plasma (above). A dictation into a window whose
+  app id had a "type" override was typed through the input session in 26 ms and left the
+  clipboard alone. KWin offers the protocol only to a client whose desktop file carries
+  `X-KDE-Wayland-Interfaces=org_kde_plasma_window_management`, so the installed entry needs
+  that line. Other compositors still answer `unknown`.
+- **Typing on wlroots compositors.** Not done. `zwp_virtual_keyboard_v1` needs a keymap
+  built and uploaded, and nothing on seven offers the protocol to test it against. The Rust
+  app should do what ADR 0007 says: probe for it first and type through it there, with the
+  RemoteDesktop portal beneath. Until then Sway and Hyprland are not covered.
+
+### What else was found
+
+- **`GGML_VK_DISABLE_COOPMAT2` reaches the engine on Linux and changes nothing on this
+  card.** The driver reports `matrix cores: none` for the GTX 1060, so there is nothing to
+  switch off. Over 420 back-to-back runs of three lengths the Vulkan worker stayed at 176
+  MiB RSS and 470 to 568 MiB of GPU memory, by clip length, with no growth.
+- **A speech worker ended from outside** (`SIGTERM`) is reloaded on Vulkan inside the same
+  dictation, which took 0.6 s. One that aborted (`SIGABRT`) puts the session on the CPU.
+- **The downloader does not retry.** A connection reset failed the cleanup model's download
+  for that run, and nothing tried again until the next start.
+- **`llama-server` cannot be ended by `SIGTERM`.** It inherits the resident process's
+  blocked signals. The leash uses `SIGKILL`, so nothing depends on it.
+- **KWin keeps Ctrl+Alt+F1 to F12 for itself.** A chord on those keys binds and never fires.
+- **KDE shows its own "exercising remote control privileges" notification** each time the
+  input session starts, so once per launch.
+- **`pytest` hangs when it can reach a live KDE Wayland session.** Seen again; run without
+  the session it passes.
+
+### What was exercised, and how
+
+Nothing was typed or pasted into the real session, and nothing on it was clicked. Its
+clipboard and primary selection were read before and after every run on it and did not
+change.
+
+- **A headless KWin on a private bus, with scratch `XDG_*` directories:** the Wayland tier
+  end to end, the cleanup chord, the per-app override, notifications (seen as calls on that
+  bus; it has no notification service), the keyless shortcut, the restore tokens. The
+  RemoteDesktop grant was pre-authorised in that session's own permission store, and the
+  bind dialog was accepted by a key press from a test driver.
+- **A private rootful Xwayland inside it:** the X11 tier, the pill (captured as pictures),
+  single instance, start at login (written to the scratch `XDG_CONFIG_HOME`, read back,
+  removed), cleanup on GPU and CPU, the exit paths, the worker deaths.
+- **The real session:** idle memory, launch, capture from the real microphone, and the tray
+  on Plasma's own panel, read and clicked through its D-Bus menu interface only.
+
+Not tested: GNOME, for want of `gnome-shell`; a real KDE X11 session, for want of
+`kwin_x11`; wlroots compositors; a second display; a display scale other than 1; a human
+at the consent dialogs or looking at the tray, the pill or a notification; recovery after
+a `Closed` portal session; a GPU too small for both models; cleanup on the GPU falling to
+the CPU; the settings window, which is not built here.
+
+### Commands
+
+```sh
+bench/nest.sh bench/nest-e2e.sh <name>        # Wayland tier, grant and restart (ACCEPT, NO_PREAUTH, KEYS)
+bench/nest.sh bench/wl-slice.sh               # focused app, override, cleanup chord, notifications
+bench/nest.sh bench/keyless.sh                # a shortcut left with no key
+bench/nest.sh bench/x11-slice.sh              # pill, single instance, start at login
+bench/nest.sh bench/x11-run.sh bench/clean.sh auto|cpu
+bench/nest.sh bench/x11-run.sh bench/leash.sh
+bench/nest.sh bench/x11-run.sh bench/worker-death.sh
+bench/bar2.sh                                 # release to text
+bench/real.sh <log> CADENT_TEST_SIGNALS=1     # the live session, nothing inserted
+python bench/tray_menu.py org.kde.StatusNotifierItem-<pid>-1 [word]
+python bench/today_cleanup.py <model.gguf> auto|cpu bench/win/texts.txt 2
+```

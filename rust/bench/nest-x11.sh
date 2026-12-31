@@ -11,7 +11,7 @@ H=$!
 sleep ${GAP:-3}
 W=$(xdotool search --name "cadent test target" | head -1); xdotool windowfocus $W; echo "focused window $W"
 if [ -n "$VMIC" ]; then MIC="PIPEWIRE_RUNTIME_DIR=/run/user/$(id -u) PIPEWIRE_NODE=cadent-test-mic"; else MIC="CADENT_FAKE_MIC=$S/clips/${CLIP:-c03}.wav"; fi
-env -u WAYLAND_DISPLAY XDG_SESSION_TYPE=x11 XDG_DATA_HOME=$N/datax11 CADENT_LOG_TEXT=1 $MIC $S/bin/cadent >$OUT/cadent.log 2>&1 &
+env -u WAYLAND_DISPLAY XDG_SESSION_TYPE=x11 CADENT_DATA_DIR=${DATA:-$S/d/x11} CADENT_LOG_TEXT=1 $MIC $S/bin/cadent >$OUT/cadent.log 2>&1 &
 C=$!
 sleep ${WARM:-6}
 for i in 1 ${REPEAT:-}; do

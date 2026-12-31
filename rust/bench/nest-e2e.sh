@@ -11,7 +11,7 @@ fi
 QT_QPA_PLATFORM=wayland $PY $(dirname "$0")/text_target.py $OUT/target.jsonl "clipboard before dictation" >$OUT/harness.log 2>&1 &
 H=$!
 sleep 3
-CADENT_TEST_SIGNALS=1 CADENT_LOG_TEXT=1 CADENT_FAKE_MIC=$S/clips/c03.wav $S/bin/cadent >$OUT/cadent.log 2>&1 &
+CADENT_DATA_DIR=${DATA:-$S/d/wl} CADENT_TEST_SIGNALS=1 CADENT_LOG_TEXT=1 CADENT_FAKE_MIC=$S/clips/${CLIP:-c03}.wav $S/bin/cadent >$OUT/cadent.log 2>&1 &
 C=$!
 if [ -n "$ACCEPT" ]; then
   sleep 5
@@ -27,7 +27,7 @@ else
   kill -USR1 $C; sleep 1.5; kill -USR2 $C
 fi
 sleep ${AFTER:-4}
-echo "--- token file"; ls -la $N/data/Cadent/portal-tokens.json 2>&1 | cut -c1-80
+echo "--- token file"; ls -la ${DATA:-$S/d/wl}/portal-tokens.json 2>&1 | cut -c1-80
 kill -TERM $C; sleep 1; kill $H 2>/dev/null
 echo "--- cadent log"; cat $OUT/cadent.log; echo "--- kglobalshortcutsrc"; grep -A3 -i cadent $N/config/kglobalshortcutsrc 2>&1 | head -8
 echo "--- target"; cat $OUT/target.jsonl
