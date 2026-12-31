@@ -4,6 +4,50 @@ The first prototype named in `docs/research/native-host-language.md` §8. It doe
 dictation loop on Linux with no settings UI, reading today's `config.json`. It is not shipped,
 not packaged and not built in CI. The Python app is untouched.
 
+## Before a beta
+
+What is left before this can be offered beside the Python app. The behaviour-by-behaviour
+audit is `docs/research/rust-parity.md`; this is the short list. The macOS and Linux lines
+are taken from those sections of this file and were not checked by the thread that wrote
+the list.
+
+**Decisions that are Mike's**
+
+- `slint`'s licence: GPL, the royalty-free licence with its attribution, or a paid one.
+  Nothing is chosen; the About page keeps the royalty-free one possible.
+- How a tester's settings come across: copy on request (recommended, and the one piece
+  built), share today's folder, or take it over at retirement. See the parity document.
+- A version line and a tag name that cannot be mistaken for the Python app's `v*`.
+- Whether a beta needs Parakeet v3, the 25-language model today's app offers.
+
+**Only Mike can do**
+
+- Windows: run the installer on a PC or VM that is not beast's daily account, then
+  upgrade over it and uninstall it. Look for a notification, under "Cadent (Rust
+  preview)", in Settings, Notifications. Run it once on a PC with no graphics driver.
+  Dictate into an app that swallows typed keys, and into an elevated window. Switch on a
+  contrast theme, the text-size setting, and Narrator. Sign the installer.
+- macOS: the twelve steps under "By hand, on the Mac": the Accessibility and microphone
+  grants for the bundle, Increase Contrast, Reduce Motion, VoiceOver, and a Developer ID
+  for a signed, notarised disk image.
+- Linux: a person at the consent dialogs, GNOME, a KDE X11 session, a wlroots
+  compositor, a second display and a display scale other than 1.
+
+**Work an agent can do**
+
+- Windows: spoken alerts for a screen reader; reload the vocabulary pane when its file
+  changes; the hint-budget note; the pill's fade; a button in Settings for "bring over
+  from Cadent", once the route is decided; signing steps in the package job, once there
+  is a certificate to give it. Sizes are in the parity document.
+- macOS: tray notifications (they need the bundle and a permission prompt); the crates'
+  and Slint's licences in the bundle, by `packaging/notices.py`; a row in `rust.yml`'s
+  `package` job; a chord recorded end to end; a microphone other than the default.
+- Linux: the settings window, the wizard and the history window on a desktop (they
+  compile and pass their tests on CI and have not been opened there); typing on wlroots
+  compositors; a package, its licences and a row in the `package` job; "About Cadent…"
+  in the tray if the royalty-free licence is chosen.
+- All three: Parakeet v3, if it is wanted.
+
 ## What is here
 
 Two executables from one crate:
@@ -1138,6 +1182,118 @@ Still not run live:
   test switch's.
 - **Choosing a file in the dialog**, which would mean input into a system window.
 - A contrast theme, the text-size setting and a screen reader, which stay off limits.
+
+### Fifth slice: what stood between the draft and a beta
+
+`slint`'s licence is where the fourth slice left it: nothing chosen. The parity audit and
+the write-up on bringing settings over are in `docs/research/rust-parity.md`.
+
+#### Starting without a graphics driver
+
+`cadent-speech.exe` imported `vulkan-1.dll`, so Windows would not start it on a PC that
+lacks the file, processor rung included. It is now delay-loaded: `build.rs` passes
+`/DELAYLOAD:vulkan-1.dll` for the worker, and `platform/win32/delayload.rs` answers the
+linker's two hooks. When the library cannot be loaded, every Vulkan function is stood in
+for by one that returns `VK_ERROR_INITIALIZATION_FAILED`, the GPU rung fails as an
+ordinary rung does, and the ladder goes on to the processor.
+
+Shown on beast, with nothing on the system changed:
+
+- **The import table** (`python bench/win/imports.py <exe>`). Before: `vulkan-1.dll`
+  among the libraries needed to start. After: 30 libraries needed to start, none of them
+  Vulkan's, and `vulkan-1.dll` alone under "loaded on first use". The same listing is
+  printed by CI's package job for the executable it builds.
+- **A run as built**: the worker loaded `vulkan-1.dll` and the NVIDIA driver, reported
+  "on Vulkan0 (NVIDIA GeForce RTX 4090)", and a dictation took 95 ms in the engine.
+- **A run with `CADENT_TEST_NO_VULKAN=1`**, which makes the hook refuse the library before
+  Windows is asked for it: no Vulkan module in the worker (its module list was read),
+  the log says the GPU did not come up and then "on CPU (13th Gen Intel…)", and the same
+  dictation gave the same text in 160 ms. One run each, the engine's own figure from the
+  log.
+
+What that proves: the worker no longer needs the file to start, and when no Vulkan call
+can succeed it reaches the processor and dictates. What it does not prove: what the real
+Windows loader does on a PC where the file is absent. There the failure arrives through
+the other hook (`on_failure`), which two unit tests cover and no run has reached. Nor
+does it cover `llama-server`, whose `ggml-vulkan.dll` is loaded by llama.cpp's own code.
+Only a PC or VM with no graphics driver can show either.
+
+#### Third-party notices
+
+`packaging/notices.py <out> --target <triple>` writes the whole licence folder, for any
+of the three systems. It asks `cargo tree` for the crates linked for that target and
+feature set, with build dependencies and procedural macros left out, and copies each
+crate's licence files from its source at any depth, which brings transcribe.cpp's ggml,
+miniz and Silero VAD texts and Slint's three licences. `--cargo-arg` passes feature flags
+through (`--cargo-arg=--features=cadent/metal`), `--llama-server <dir>` adds llama.cpp's
+texts, and `--msvc-runtime` adds a notice for Microsoft's runtime. A crate with no text
+anywhere fails the run.
+
+For Windows: 221 crates, where the fourth slice's script named 326 (it listed every crate
+any feature could pull in). 210 ship their own text. Eleven ship none, and theirs were
+fetched by hand from each project's repository into `packaging/licenses/supplied/`:
+`accesskit`, `accesskit_consumer`, `accesskit_windows`, `accesskit_winit`,
+`clipboard-win`, `dasp_sample`, `lyon_algorithms`, `lyon_extra`, `lyon_geom`, `lyon_path`
+and `taffy`. So were three of llama.cpp's: its `LICENSE`, and the nlohmann/json and
+shaderc texts from its `licenses/` folder at tag b13842; the release itself ships only
+the OpenMP runtime's. `supplied/SOURCES.md` lists each with where it came from, and goes
+into the package. The crate texts came from each project's main branch, not the tag of
+the pinned version; nobody has compared them byte for byte. The Visual C++ runtime's
+notice is written by the script and points at Microsoft's terms, which is not the same
+as shipping their text.
+
+The licence folder is 421 files and 2.2 MiB, from 578 and 3.2.
+
+#### The notification
+
+Why none could be found: on beast, at the time of the test, no tray balloon is shown for
+any program. What was checked, reading only:
+
+- Cadent's call succeeded: `Shell_NotifyIcon` returned true for the notification.
+- Windows said it was accepting them: `SHQueryUserNotificationState` gave
+  `QUNS_ACCEPTS_NOTIFICATIONS`, do-not-disturb was off, and no screen saver or lock was up.
+- Nothing in the user's notification settings switches them off as a whole.
+- A notification from the prototype made no new top-level window and no text that UI
+  Automation could find.
+- **So did one from a plain PowerShell script** (`NotifyIcon.ShowBalloonTip`), which is
+  not Cadent's code at all; and the corner of the screen where they appear did not change
+  by one pixel in the seconds after. Only the share of changed pixels was kept; no
+  picture of the screen was saved.
+
+So it is the machine's state and not the prototype's code, and the cause was not found.
+Windows files a tray notification from a program with no identity of its own under a name
+it makes up from the program's path (`NotifyIconGeneratedAumid_…`), and its settings
+list had 32 such names, two of them switched off, none of which can be matched to a
+program from outside. A person looking at Settings, Notifications would see it at once.
+
+What an installer can provide, and now does: an identity. `cadent-rust.iss` gives the
+Start menu shortcut the AppUserModelID `MikeAllison.Cadent.RustPreview`, and a build made
+by `build.ps1` is compiled with the same id (`CADENT_APP_USER_MODEL_ID`) and claims it at
+start with `SetCurrentProcessExplicitAppUserModelID`. Its notifications would then be
+filed under "Cadent (Rust preview)" with a switch of their own. **Not verified**: it
+needs the shortcut, so it needs an install, and nothing was installed. A build with no
+installer names no identity and behaves as before.
+
+On beast, for this: two prototype notifications and three from the script were sent,
+each with a tray icon that was there for a few seconds; the notification settings in the
+user's registry and Windows' notification database were read, names and counts only.
+
+#### Bringing settings over
+
+`cadent-speech bring-over --from FOLDER [--apply]`. Nothing calls it. The routes, the
+recommendation and the test against a folder made by today's storage code are in
+`docs/research/rust-parity.md`.
+
+#### The package job
+
+`.github/workflows/rust.yml` has a second job, `package`, a matrix with one row per
+system. The Windows row fetches the Vulkan SDK (1.4.370.0), llama.cpp's release (b13842)
+and Inno Setup (7.1.1, as `build-installer.yml` pins it), each checked against a pinned
+SHA-256, runs `packaging/windows/build.ps1`, prints the worker's import table, and
+uploads the unsigned installer as an artifact of the run, kept 14 days. No release, tag,
+signing, secret or publishing step. The macOS and Linux rows go in that job's `include`
+list, with their steps under `if: matrix.system == '...'` and the files to upload named in
+the row's `files`.
 
 ## macOS
 
