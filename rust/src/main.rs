@@ -75,7 +75,11 @@ fn driver(args: &[String]) -> Option<i32> {
             println!("{:.1}", testing::pointer_idle_seconds());
             Some(0)
         }
-        (Some("clipboard"), Some(verb)) => Some(testing::clipboard(verb)),
+        (Some("clipboard"), Some(verb)) => Some(match (verb.as_str(), args.get(2)) {
+            ("save", Some(file)) => testing::clipboard_save(std::path::Path::new(file)),
+            ("restore", Some(file)) => testing::clipboard_restore(std::path::Path::new(file)),
+            _ => testing::clipboard(verb),
+        }),
         (Some("shown-check"), dir) => Some(testing::shown_check(dir.map(Into::into))),
         _ => None,
     }

@@ -671,7 +671,7 @@ waiting to be answered.
 
 | Part | How | File |
 |---|---|---|
-| Tray | An `NSStatusItem` with a menu. The mark is handed over as a template image built from the same silhouettes, so the menu bar picks the ink (ADR 0006). A click opens the menu | `src/platform/darwin/shell.rs`, `src/tray/darwin.rs` |
+| Tray | An `NSStatusItem` with today's menu in today's order, with ticks for cleanup, pause and start at login. The mark is handed over as a template image built from the same silhouettes, so the menu bar picks the ink (ADR 0006). A click opens the menu | `src/platform/darwin/shell.rs`, `src/tray/darwin.rs` |
 | Hotkey | A listen-only `CGEventTap` on a thread of its own. Sided modifiers from flags-changed events; Cadent's own events and other programs' ignored; switched back on if macOS disables it | `src/platform/darwin/input.rs` |
 | Capture | `cpal` on CoreAudio. `src/audio.rs` is unchanged but for a line that reads the default device | `src/audio.rs` |
 | Speech | The same worker and protocol, Metal then the CPU | `src/speech/` |
@@ -680,7 +680,11 @@ waiting to be answered.
 | App identity | The frontmost app's bundle identifier, then its executable's name (ADR 0004) | `src/platform/darwin/focus.rs` |
 | Permission | `AXIsProcessTrusted` is the one check (ADR 0002). The tap is made only once it is true, the tray says so within 2 s of a change, and the menu opens System Settings (ADR 0012) | `focus.rs`, `input.rs` |
 | Secure input | A password field in front turns a dictation into notify-only and names the app | `src/platform/darwin/focus.rs` |
-| Pill | A borderless, non-activating `NSPanel` at the status level that ignores the mouse: one red dot while recording, three grey dots while the text is on its way | `src/platform/darwin/shell.rs` |
+| Pill | A borderless, non-activating `NSPanel` at the status level that ignores the mouse, painting today's pill to today's measurements: the mode's glyph, a level meter that follows the microphone and sweeps while waiting, labels cut to fit, two themes, and the user's placement | `src/platform/darwin/overlay.rs`, `pill.rs` |
+| Cleanup child | `llama-server` is ended with the resident process by a leash: a copy of the executable holding a pipe that closes when the resident process ends, however it ends | `src/platform/darwin/leash.rs` |
+| One at a time | `flock` on `cadent-rs.lock` in the data directory. A second launch sends the first `SIGINFO` and leaves | `src/platform/darwin/login.rs` |
+| Start at login | A LaunchAgent named `com.mikeallisonjs.cadent-rs`, `RunAtLoad` and no `KeepAlive`, carrying `--data-dir` | `src/platform/darwin/login.rs` |
+| App picker | The apps with a Dock icon, by name, with the identity an override is keyed by (ADR 0004) | `src/platform/darwin/focus.rs` |
 
 AppKit is the only UI code in the process, and it is the system's. The resident executable
 loads AppKit, CoreGraphics, ApplicationServices, Carbon and the two audio frameworks, and
@@ -697,6 +701,16 @@ Decisions made here:
 - **No per-length warm-up on Metal.** Metal builds its whole shader library when the backend
   starts, so the four silences the Vulkan platforms run cost 0.36 s a launch for nothing.
   macOS proves the device with one.
+- **A third process holds the cleanup child's leash.** macOS has no job object and no
+  parent-death signal, and a process killed outright runs nothing. So `adopt_child` starts
+  `cadent hold-leash <pid>`, which reads a pipe only the resident process holds and kills
+  the child when it closes. It names the child by pid and start time, so a pid that has been
+  used again is never killed. It costs 1.6 MiB while cleanup is on. The child is always
+  killed, never asked to quit: llama.cpp aborts in its own teardown with a Metal model open.
+- **Names of the prototype's own.** The lock file, the LaunchAgent's label and the leash
+  are not today's, so an installed Cadent is neither shut out nor overwritten.
+- **The pill's arithmetic is written out a second time.** The first copy lives inside the
+  Windows layer. Hoisting both into `src/pill.rs` is for whoever can build both.
 - **The worker closes its model on every exit path it can.** Told to unload, on a closed
   pipe (the resident process killed), and on `SIGTERM` or `SIGHUP`, where a thread waits for
   a run in flight, closes the model and exits. A worker stuck for 5 s leaves by `_exit`,
@@ -704,31 +718,29 @@ Decisions made here:
 
 ### What shared code changed, and why
 
-- `platform/mod.rs`: `host`, above. `PASTE_CHORD` was Ctrl+V on every OS and is Cmd+V on
-  macOS. The tray's refresh interval was tied to the tier; it is now `Capabilities.health_poll`,
-  with the same values as before on Linux and Windows and 2 s on macOS, where a grant can
-  come and go under a running process.
-- `resident.rs`: `run` hands its loop to `host`.
-- `keys.rs`: the macOS key codes, beside the Windows ones.
-- `config.rs`: the macOS data directory, `~/Library/Application Support/Cadent`.
+- `platform/mod.rs`: `host` runs the resident loop beside AppKit's main thread. `helper`
+  is new: a platform's work in a copy of the executable, asked for first in both mains;
+  only macOS answers it, with the leash. `adopt_child`, `autostart`, `single_instance` and
+  `raise_running` have macOS branches. `PASTE_CHORD` is Cmd+V on macOS, and
+  `Capabilities.health_poll` is 2 s there, where a grant can come and go.
+- `audio.rs`: the recorder numbers its dictations, and a release waits at most 1.5 s for a
+  microphone that has not opened. That is every OS's code now, and changes nothing where an
+  open takes less. `default_input` reads the default device without opening it.
+- `resident.rs`: `run` hands its loop to `host`. Under `CADENT_TEST_SIGNALS`, `SIGWINCH`,
+  `SIGURG` and `SIGIO` stand in for the tray's cleanup, pause and login items on unix, as
+  Windows' named events do. On macOS `SIGINFO` is a second launch asking to be shown.
+  `Event::Show` is allowed to go unused on Linux, where nothing raises it yet.
+- `tray.rs`: `View::pause_label` is Linux's alone; it was unused on macOS as on Windows.
+- `main.rs`, `bin/cadent-speech.rs`: the call to `helper`, and the macOS test drivers.
+- `keys.rs`, `config.rs`: the macOS key codes and data directory.
 - `speech/mod.rs`: on macOS the worker's threads are the chip's performance cores.
-  `/proc/cpuinfo` does not exist, and half the logical cores was 5 of an M1 Max's 8.
-- `speech/session.rs`: the warm-up lengths, above. Linux and Windows keep four.
-- `speech/worker.rs`: the worker's runtime is behind a mutex so the signal thread can close
-  it. That thread exists only on macOS.
-- `speech/runtime.rs`, `bench.rs`: `bench --engine-env NAME=VALUE` sets a variable the way
-  the worker would, to show it reaches the engine.
-- `audio.rs`: `default_input` reads the default device's name and format without opening it.
-- `tray.rs`, `main.rs`, `lib.rs`: the macOS transport and test drivers.
-- `Cargo.toml`: a `metal` feature and the macOS dependencies. `build.rs` is new: on macOS
-  the resident executable's link drops the frameworks it never calls.
+- `speech/session.rs`: one warm-up length on macOS. Linux and Windows keep four.
+- `speech/worker.rs`: the runtime is behind a mutex; the signal thread is macOS's alone.
+- `speech/runtime.rs`, `bench.rs`: `bench --engine-env NAME=VALUE`.
+- `Cargo.toml`: a `metal` feature and the macOS dependencies. `build.rs` acts on macOS only.
 
-Linux and Windows were not built here. For the first macOS commit both were type-checked
-and linted from this Mac with the native dependencies stubbed out
-(`bench/mac/cross-check.sh`), and both were clean. Since the downloader and SQLite arrived
-that script needs a C cross-compiler this Mac does not have, so the second macOS commit was
-not checked that way. What it changes outside `platform/darwin` is the removal of a trait
-method only macOS used, a macOS-only dependency feature, and the macOS test drivers.
+Linux and Windows are built by the `rust` workflow now, which is how the two lint failures
+above were found. Nothing here was run on either.
 
 ### Build
 
@@ -737,7 +749,7 @@ Needs Rust 1.82 or later, CMake and the Xcode command-line tools. No Vulkan SDK.
 ```sh
 cd rust
 cargo build --release --no-default-features --features metal
-cargo test --release --no-default-features --features metal                # 100 tests, one more with --ignored
+cargo test --release --no-default-features --features metal                # 159 tests, one more with --ignored
 cargo test --release --no-default-features --features metal -- --ignored   # writes the real pasteboard, and puts it back
 ```
 
@@ -758,9 +770,12 @@ because the executable is not in a bundle:
 - **Accessibility**, for the event tap and for Cmd+V. System Settings, Privacy & Security,
   Accessibility. Without it the tray shows the attention mark and offers the settings page,
   and no tap is made.
-- **Microphone.** macOS asks at the first dictation. While the prompt is unanswered the
-  resident loop waits inside that dictation and takes no other event, `SIGTERM` included.
-  Left unanswered, the open failed after 9 minutes and the loop went on.
+- **Microphone.** macOS asks at the first dictation. While the prompt is unanswered each
+  dictation is given up 1.5 s after its release, and the tray and quit go on working.
+
+Cleanup needs llama.cpp's own `llama-server` in a `llama-server` folder beside the
+executable, or where `CADENT_LLAMA_SERVER` says. The bench used the project's published
+`llama-b13842-bin-macos-arm64.tar.gz` as it comes, Metal included.
 
 Test drivers added with macOS, besides the switches in the tables above:
 
@@ -770,8 +785,11 @@ Test drivers added with macOS, besides the switches in the tables above:
 | `cadent text-target <log> <lifetime-s> <idle-s>` | A window with one text box that writes down what arrives. Comes to the front only if nobody has moved the pointer for `idle-s`, or pressed a key for 3 s |
 | `cadent press-keys <combo> <ms> <pid>` | Hold a chord as a keyboard would, only while `pid` is the app in front. Lets go at once if it is not |
 | `cadent shown-check [<dir>]` | Put up the status item and the pill with no dictation and print where each is and whether it is on screen with nothing over it. With a directory, save each view's own drawing there |
-| `cadent clipboard types` and `clear` | The kinds of data on the clipboard, never the data; and empty it, which is how a test puts back a clipboard it found empty |
+| `cadent clipboard types`, `save <file>`, `restore <file>`, `clear` | The kinds of data on the clipboard, never the data; every item and kind written to a file and put back from it, which is how the live script leaves the clipboard as it found it |
 | `cadent idle-seconds`, `pointer-idle-seconds` | Seconds since the last key or pointer event, and since the last pointer event alone |
+| `cadent hold-leash <pid>` | Not a test driver: the leash holder, started by the resident process |
+| `CADENT_LAUNCH_AGENTS_DIR` | Where Start at login writes its agent, in place of `~/Library/LaunchAgents`. The bench always sets it |
+| `SIGWINCH`, `SIGURG`, `SIGIO` | Under `CADENT_TEST_SIGNALS`: the tray's cleanup, pause and login items |
 | `CADENT_LOG_POSTED_KEYS` | Log the key events another program posted, and whether the tap ignored them. A person's keys are never logged |
 
 `SIGUSR1` and `SIGUSR2` stand in for the hotkey under `CADENT_TEST_SIGNALS`, as on Linux.
@@ -802,6 +820,7 @@ resident process loads the model at launch, so "before" is after that load and i
 | One executable, after a dictation | 14.5 MiB | 46.5 | 0.019% |
 | Screen unlocked: before, then after a dictation | 12.9, then 14.8 MiB | 44.4, 46.4 | 0.023% |
 | After the rebase onto the shared modules, unlocked: before, then after | 13.0, then 14.9 MiB | 45.6, 47.6 | 0.053% |
+| With pipeline, history, cleanup and the windows' host (`fab48d9`): before, then after | 13.0, then 15.4 MiB | 45.7, 49.1 | 0.048%, 0.041% |
 | Today's app | not measured | | |
 
 Every sample in a run was the same to 0.1 MiB. Of the 13 MiB, 7.5 is the heap of a process
@@ -827,6 +846,8 @@ Today's app has one rung on macOS, the CPU (ADR 0003); `auto` and `cpu` gave the
 | **Prototype, `cpu`** | **0.129** | **0.386** | **0.829** |
 | Prototype, `auto`, screen unlocked | 0.095 | 0.140 | 0.238 |
 | Prototype, `cpu`, screen unlocked | 0.128 | 0.387 | 0.831 |
+| Prototype, `auto`, with pipeline and history (`fab48d9`) | 0.090 | 0.150 | 0.248 |
+| Prototype, `cpu`, with pipeline and history (`fab48d9`) | 0.136 | 0.400 | 0.852 |
 | Engine alone, back to back, Metal (`bench/mac/engine.sh`) | 0.056 | 0.102 | 0.203 |
 | Engine alone, back to back, CPU | 0.105 | 0.363 | 0.841 |
 
@@ -847,6 +868,7 @@ From process start to the model having answered its warm-up (`bench/mac/launch.s
 | A worker under a new file name, or a rebuilt one | 0.38 to 0.58 s (load 0.24 to 0.32 s) | not measured |
 | Later runs | 0.23 to 0.24 s | 0.27 to 0.29 s |
 | Later runs, screen unlocked | 0.24 to 0.25 s | 0.29 to 0.30 s |
+| Later runs, with pipeline and history (`fab48d9`) | 0.28 s | 0.33 to 0.34 s |
 | Later runs with the four warm-up lengths the other platforms use | 0.58 to 0.60 s | unchanged |
 | Today's app: its engine's load alone, same harness | not applicable | 1.1 to 1.2 s |
 | First dictation after an idle unload, 10.2 s clip, a hold of 0.4 s | 0.133 s | 0.391 s |
@@ -871,11 +893,52 @@ The resident process stays at 12.4 to 15.5 MiB of footprint through all of it. A
 idle worker uses 0.2 to 0.3% of one core on either rung. ggml lets go of the GPU's memory by
 itself between the fourth and fifth idle minute, which is the research note's figure.
 
-#### 4. Behaviour against the ADRs and the darwin tests
+#### 4. Cleanup
+
+The Windows thread's method (`bench/mac/clean.sh`, the twin of `bench/win/clean.ps1`): 15
+transcripts of three lengths as `CADENT_TEST_TEXT`, 1.8 s apart on Metal and 9 s on the CPU,
+five of each length after one thrown away. Cleanup model: Qwen3 4B Instruct 2507 at Q4_K_M,
+today's default, the copy already on this Mac. `llama-server` is the project's build b13842
+for macOS arm64, as published. Today's figures are today's `Cleaner` on `llama-cpp-python`
+0.3.38 built here with Metal, over the same transcripts (`bench/mac/today_cleanup.py`).
+
+Seconds, median of 5:
+
+| | Short | Medium | Long | Load |
+|---|---|---|---|---|
+| Today's `Cleaner`, Metal, cleanup alone | 0.298 | 0.672 | 1.339 | 0.72 |
+| **Prototype, Metal, cleanup alone** | **0.244** | **0.550** | **1.088** | 0.88 to 0.99 |
+| **Prototype, Metal, release to cleaned text** | **0.342** | **0.647** | **1.176** | |
+| Today's `Cleaner`, CPU, cleanup alone | 0.716 | 1.518 | 3.579 | 3.97 |
+| **Prototype, CPU, cleanup alone** | **0.540** | **1.276** | **2.435** | 4.19 |
+| **Prototype, CPU, release to cleaned text** | **0.644** | **1.381** | **2.529** | |
+
+The prototype's load is from the toggle to a generated token; the first load of the day
+took 2.2 s. Today's whole path from release to cleaned text was not timed, as on Windows.
+
+MiB of physical footprint, and the graphics driver's memory in use, system-wide:
+
+| | Footprint | GPU memory |
+|---|---|---|
+| Both workers loaded on Metal: the tree | 804 | 3,830 |
+| of which `llama-server` / speech worker / resident / leash | 666 / 124 / 12.1 / 1.6 | |
+| After 16 dictations, Metal: the tree | 871 | 3,495 |
+| Cleanup switched off, Metal | 95.5 | 481 |
+| Paused, cleanup still on in `config.json` | 95.4 | 481 |
+| Both workers loaded, cleanup on the CPU: the tree | 3,175 | 754 |
+| After 16 dictations, cleanup on the CPU | 3,247 | 481 |
+| Cleanup switched off, CPU | 88.9 | 480 |
+| Today's `Cleaner` in its own Python process: loaded, after, unloaded (Metal) | 711, 740, 109 | not read |
+| The same on the CPU | 3,106, 3,135, 103 | not read |
+
+Of the 481 MiB that stays after cleanup is switched off, about 470 is the speech model.
+Switching cleanup off ends `llama-server`, and that gives everything of its back.
+
+#### 5. Behaviour against the ADRs and the darwin tests
 
 Exercised on the live desktop (`bench/mac/live.sh`), into a window the script opened in a
-scratch app bundle, after two minutes with the pointer still. All nine steps were run twice,
-before and after the rebase onto the shared modules, with the same results:
+scratch app bundle, after two minutes with the pointer still. The first nine steps were run
+three times, the last with pipeline, history and cleanup in the build, with the same results:
 
 - A hold of Ctrl+Cmd, seen by the real event tap as flags-changed events with their sides,
   started and stopped a dictation. The same with right Ctrl and right Cmd.
@@ -891,18 +954,48 @@ before and after the rebase onto the shared modules, with the same results:
 - Events carrying Cadent's tag were ignored by the tap, even when it was told to count
   posted keys. That is the rule that keeps Cadent's own Cmd+V out of the chord (the first
   two passes, by accident: the driver's keys still carried the tag).
+- A tap of the cleanup chord (Ctrl+Shift+Option) switched cleanup on: `llama-server` loaded
+  on Metal and nothing was typed.
+- With cleanup on, "um so I think we should uh ship it on friday" arrived in the window as
+  "So I think we should ship it on Friday.", 0.35 s after the release.
 - When the pointer moved between two steps the script sent nothing for the rest.
 - The clipboard was empty before the script and empty after it.
 
 Seen on the screen (`cadent shown-check`, and screenshots of only those two places):
 
 - The mark in the menu bar, in the menu bar's ink, in all three states by shape.
-- The pill above the Dock: one red dot while recording, three grey dots while working, and
-  gone afterwards. Never key, ignoring the mouse, the app in front unchanged.
+- The pill above the Dock, never key, ignoring the mouse, the app in front unchanged. Since
+  redrawn to today's design, and each state's own drawing saved (`shown-check <dir>`): the
+  microphone and a meter standing at the level it was given, the cleanup glyph, the sweep,
+  "Cleaning up", "Paused", "Cancelled", and a failure cut to fit with an ellipsis.
+
+The cleanup child's life (`bench/mac/behave2.sh`), listing what was left running after each:
+
+- `SIGTERM` to the resident process, which is the arm of the loop the tray's Quit takes:
+  nothing left, `llama-server` included.
+- The resident process killed outright with the cleanup model loaded on Metal: nothing left.
+- The same in the middle of a cleanup: nothing left.
+- Cleanup switched off and on from the tray's stand-in: `llama-server` and its leash go and
+  come back.
+- `llama-server` killed: the next dictation is inserted raw, and the tray says cleanup is
+  unavailable until it is toggled.
+- No crash report named `cadent` or `llama-server` was written by any of it.
+- The one gap: with the leash holder itself killed first, and then the resident process,
+  `llama-server` is left running. Nothing is left to end it.
+
+One at a time, and at login (`bench/mac/behave3.sh`):
+
+- A second launch on the same data directory left at once, and the first logged the
+  request to show its settings.
+- After a quit, the next launch took the lock.
+- Start at login, switched from the tray's stand-in, wrote
+  `com.mikeallisonjs.cadent-rs.plist` under the scratch directory with this executable and
+  `--data-dir`, which `plutil` accepts, and removed it again. Nothing named cadent was ever
+  written to `~/Library/LaunchAgents`.
 
 Exercised with no input sent (`bench/mac/behave.sh`, and the runs above):
 
-- The loop from the stand-in hotkey to the injector's decision. All 96 timed dictations
+- The loop from the stand-in hotkey to the injector's decision. All 144 timed dictations
   returned their text.
 - Secure input found and its owner named, while the screen was locked:
   `secure keyboard input is on (loginwindow)`.
@@ -929,22 +1022,26 @@ In tests only:
 
 Not reproduced yet:
 
-- The single-instance lock and "Start at login" (`DarwinSingleInstance`, `DarwinAutostart`).
-  The shared code now asks the platform for both, and macOS answers that it has neither.
-- The pill's labels, level meter, placement and theme, which the shared code now offers a
-  pill. The macOS pill draws the three states and takes the defaults for the rest.
+- A click on the tray actually starting Cadent at login: the agent was never written where
+  macOS would run it. Whether macOS runs an unbundled, unsigned executable from an agent
+  without asking is not known.
 - Notifications: the words go to the log, as on Linux.
-- The window rectangle, the running-apps picker and the display-name lookup, which only the
-  windows that are out of scope use.
+- The window rectangle and the display-name lookup, which only the windows use.
 - The microphone hint after a silent capture, the Reduce Motion probe and the hardware probes.
-- The cleanup chord, and any display but the main one.
-- A restore of anything but text. Today's adapter is the same.
+- A pill on any display but the one with the keyboard focus, and its animation when it
+  comes and goes.
+- A restore of anything but text after a paste. Today's macOS adapter restores text only,
+  so there was nothing more to bring over.
 - The wizard's and the banner's permission wording (ADR 0012); only the menu item is here.
+- The settings window: `cadent-settings` is not built here, and the menu leaves its two
+  items out while it is not beside the executable.
 
 Could not be tested:
 
-- **The microphone.** The grant was not determined. Opening the device raised macOS's
-  prompt, which was left unanswered, so no sample was captured and the open failed. `cpal` found the default
+- **The microphone.** The grant is still not determined, so the device was not opened
+  again. The meter was drawn from a level handed to it, never from a voice. The fix for the
+  held loop was tested against a stand-in device that takes 4.5 s to open, not against
+  macOS's prompt. `cpal` found the default
   device (MacBook Pro Microphone, 48 kHz, one channel).
 - **A key pressed by hand, and a click on the status item or its menu.** The tap saw keys
   posted by a test driver and was told to count them.
@@ -986,9 +1083,15 @@ Could not be tested:
   kept the tag until they were made without it. Nothing in the app depends on clearing it.
 - **A paste onto an empty clipboard leaves the transcript there.** There is nothing to
   restore, so nothing is put back. Today's `inject.py` does the same.
-- **The first dictation waits on the microphone prompt.** The loop is inside that dictation
-  until the prompt is answered or, as here, until macOS gives up on the open 9 minutes
-  later (`Unknown property`): the tray's commands and `SIGTERM` wait with it.
+- **The first dictation waited on the microphone prompt**, and the loop with it, for the
+  9 minutes macOS took to give up on the open. A release now gives up after 1.5 s instead.
+- **A signal macOS ignores by default never reaches `sigwait`**, blocked or not, unless it
+  has a handler; and one sent to the process lands on whichever thread has it unblocked,
+  which on macOS was AppKit's. The stand-ins for the tray's items needed both put right.
+- **`flock` and a process being started.** For the instant between fork and exec a child
+  holds a copy of the lock, so a lock just let go can look held. Only the test met it.
+- **The published `llama-server` needs nothing done to it** on macOS: Metal is in it, it
+  lists the device, and it ran from where it was unpacked.
 - **A worker ended politely is treated as a failed GPU.** After `SIGTERM` to the worker the
   next dictation runs on the CPU for the rest of the session. That is the shared code's rule
   for a worker that died, and on macOS it fires for one that did not.

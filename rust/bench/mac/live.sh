@@ -15,17 +15,11 @@ esac
 [ "$($B/cadent pointer-idle-seconds | cut -d. -f1)" -ge $IDLE ] || { echo "someone moved the pointer in the last $IDLE s; nothing was done"; exit 1; }
 [ "$($B/cadent idle-seconds | cut -d. -f1)" -ge 5 ] || { echo "a key was pressed in the last 5 s; nothing was done"; exit 1; }
 FOUND=$($B/cadent clipboard types | sed 's/ change_count.*//'); echo "clipboard as found: $FOUND"
-case "$FOUND" in
-  "types=[]") EMPTY=1;;
-  *public.utf8-plain-text*) EMPTY=0
-    osascript -e 'clipboard info' | grep -q -E "TIFF|PNGf|JPEG|PDF|furl" && { echo "the clipboard holds something that is not text, which this script could not put back; nothing was done"; exit 1; };;
-  *) echo "the clipboard holds no plain text, so this script could not put it back; nothing was done"; exit 1;;
-esac
+SAVED=$L/clipboard.saved; $B/cadent clipboard save $SAVED || { echo "the clipboard could not be saved; nothing was done"; exit 1; }
 mkdir -p $APP/Contents/MacOS; cp $B/cadent $T
 printf '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>%s</string><key>CFBundleName</key><string>Cadent live target</string><key>CFBundleExecutable</key><string>cadent-live-target</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>\n' $ID > $APP/Contents/Info.plist
-SAVED=$L/clipboard.saved; : > $SAVED; [ $EMPTY = 1 ] || pbpaste > $SAVED
 SENTINEL="cadent live test: this was on the clipboard"
-put_back() { if [ $EMPTY = 1 ]; then $B/cadent clipboard clear; else pbcopy < $SAVED; fi; }
+put_back() { $B/cadent clipboard restore $SAVED > /dev/null; }
 step() {
   NAME=$1; CONFIG=$2; shift 2
   [ -z "$ONLY" ] || case " $ONLY " in *" $NAME "*) ;; *) return;; esac
@@ -37,14 +31,14 @@ step() {
   sleep 1.5
   grep -q "focused=true" $L/$NAME.target || { echo "the test window did not come to the front ($(cat $L/$NAME.target)); skipped"; wait; put_back; return; }
   TARGET=$(sed -E 's/pid=([0-9]+).*/\1/' $L/$NAME.target); WINDOW=$(sed -E 's/.*window=([0-9]+).*/\1/' $L/$NAME.target)
-  env CADENT_DATA_DIR=$D CADENT_FAKE_MIC=$S/audio/03.wav CADENT_ONLY_APP=$ID CADENT_TEST_INJECTED_KEYS=1 CADENT_LOG_TEXT=1 CADENT_IDLE_UNLOAD_S=3600 "$@" $B/cadent >> $D/run.log 2>&1 &
+  env CADENT_DATA_DIR=$D CADENT_FAKE_MIC=$S/audio/03.wav CADENT_ONLY_APP=$ID CADENT_TEST_INJECTED_KEYS=1 CADENT_LOG_TEXT=1 CADENT_IDLE_UNLOAD_S=3600 CADENT_LAUNCH_AGENTS_DIR=$S/launch-agents "$@" $B/cadent >> $D/run.log 2>&1 &
   PID=$!
-  until grep -q -E "ready in|did not come up" $D/run.log; do sleep 0.1; done
+  until grep -q -E "${WAITFOR:-ready in|did not come up}" $D/run.log; do sleep 0.1; done
   sleep 0.3
-  $B/cadent press-keys "$COMBO" 1200 $TARGET 2>&1
+  $B/cadent press-keys "$COMBO" ${HOLD:-1200} $TARGET 2>&1
   sleep 2; screencapture -x -o -l $WINDOW $L/$NAME.png
   sleep 1; kill -TERM $PID; wait
-  grep -E "WARN|dictation:" $D/run.log | sed -E 's/^[0-9.]+ //; s/ level=[0-9.]+//'
+  grep -E "WARN|dictation:|cleanup:" $D/run.log | sed -E 's/^[0-9.]+ //; s/ level=[0-9.]+//'
   echo "the window holds: $(tail -1 $L/$NAME.jsonl | sed -E 's/^\{"t": [0-9.]+, //; s/\}$//')"
   NOW=$(pbpaste)
   if [ "$NOW" = "$SENTINEL" ]; then echo "clipboard after: the sentinel, as before the step"
@@ -64,5 +58,12 @@ step override-notify-only "{$BASE, \"app_overrides\": [{\"process\": \"$ID\", \"
 step override-other-app "{$BASE, \"app_overrides\": [{\"process\": \"com.example.other\", \"strategy\": \"notify-only\"}]}"
 step no-restore "{$BASE, \"injection_method\": \"clipboard-no-restore\"}"
 CLIP=empty; step empty-clipboard "{$BASE}"; CLIP=
+LLAMA=$(ls -d $S/llama-dl/llama-*/llama-server 2>/dev/null | tail -1); QWEN=$(ls $S/models/llm/*.gguf $HOME/.cache/huggingface/hub/models--unsloth--Qwen3-4B-Instruct-2507-GGUF/snapshots/*/*Q4_K_M.gguf 2>/dev/null | head -1)
+if [ -n "$LLAMA" ] && [ -n "$QWEN" ]; then
+  COMBO="<ctrl>+<shift>+<alt>"; HOLD=150
+  step cleanup-chord "{$BASE, \"llm_model_path\": \"$QWEN\"}" CADENT_LLAMA_SERVER=$LLAMA
+  COMBO="<ctrl>+<cmd>"; HOLD=; WAITFOR="cleanup: (ready|.*failed)"
+  step cleaned-paste "{$BASE, \"cleanup_mode\": true, \"llm_model_path\": \"$QWEN\"}" CADENT_LLAMA_SERVER=$LLAMA "CADENT_TEST_TEXT=um so I think we should uh ship it on friday"
+fi
 put_back; : > $SAVED
 echo "clipboard as left: $($B/cadent clipboard types | sed 's/ change_count.*//')"

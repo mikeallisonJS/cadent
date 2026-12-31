@@ -13,13 +13,14 @@ use crate::keys::{keys_for, mac_keycode_for_keysym};
 use crate::pill::{self, State};
 use dispatch2::DispatchQueue;
 use objc2::rc::Retained;
-use objc2::runtime::AnyClass;
+use objc2::runtime::{AnyClass, ProtocolObject};
 use objc2::{msg_send, sel, MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationOptions, NSApplicationActivationPolicy, NSBackingStoreType,
-    NSEventMask, NSMenu, NSMenuItem, NSPasteboard, NSTextView, NSWindow, NSWindowStyleMask,
+    NSEventMask, NSMenu, NSMenuItem, NSPasteboard, NSPasteboardItem, NSPasteboardWriting, NSTextView,
+    NSWindow, NSWindowStyleMask,
 };
-use objc2_foundation::{NSDate, NSDefaultRunLoopMode, NSPoint, NSRect, NSSize, NSString};
+use objc2_foundation::{NSArray, NSData, NSDate, NSDefaultRunLoopMode, NSPoint, NSRect, NSSize, NSString};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -284,6 +285,82 @@ pub fn clipboard(verb: &str) -> i32 {
         }
         _ => 2,
     }
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn unhex(text: &str) -> Vec<u8> {
+    (0..text.len() / 2)
+        .filter_map(|i| u8::from_str_radix(&text[2 * i..2 * i + 2], 16).ok())
+        .collect()
+}
+
+/// `cadent clipboard save <file>`: every item on the clipboard and every
+/// kind of data each holds, written to `file` and never printed.
+pub fn clipboard_save(file: &Path) -> i32 {
+    let items: Vec<Vec<(String, String)>> = NSPasteboard::generalPasteboard()
+        .pasteboardItems()
+        .map(|items| {
+            items
+                .iter()
+                .map(|item| {
+                    item.types()
+                        .iter()
+                        .filter_map(|kind| Some((kind.to_string(), hex(&item.dataForType(&kind)?.to_vec()))))
+                        .collect()
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let kinds: usize = items.iter().map(Vec::len).sum();
+    match std::fs::write(file, serde_json::to_vec(&items).unwrap_or_default()) {
+        Ok(()) => {
+            println!("saved {} items, {kinds} kinds of data", items.len());
+            0
+        }
+        Err(e) => {
+            eprintln!("cadent: {e}");
+            1
+        }
+    }
+}
+
+/// `cadent clipboard restore <file>`: put back exactly what `save` found,
+/// an empty clipboard included.
+pub fn clipboard_restore(file: &Path) -> i32 {
+    let Some(items) = std::fs::read(file)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Vec<Vec<(String, String)>>>(&bytes).ok())
+    else {
+        eprintln!("cadent: {} holds no saved clipboard", file.display());
+        return 1;
+    };
+    let pasteboard = NSPasteboard::generalPasteboard();
+    pasteboard.clearContents();
+    let restored: Vec<Retained<NSPasteboardItem>> = items
+        .iter()
+        .map(|kinds| {
+            let item = NSPasteboardItem::new();
+            for (kind, data) in kinds {
+                item.setData_forType(&NSData::with_bytes(&unhex(data)), &NSString::from_str(kind));
+            }
+            item
+        })
+        .collect();
+    if !restored.is_empty() {
+        let writers: Vec<&ProtocolObject<dyn NSPasteboardWriting>> = restored
+            .iter()
+            .map(|item| ProtocolObject::from_ref(&**item))
+            .collect();
+        if !pasteboard.writeObjects(&NSArray::from_slice(&writers)) {
+            eprintln!("cadent: the clipboard refused what was saved");
+            return 1;
+        }
+    }
+    println!("restored {} items", items.len());
+    0
 }
 
 /// `cadent shown-check [<dir>]`: put up the status item and the pill with no
