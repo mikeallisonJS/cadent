@@ -151,7 +151,9 @@ pub mod testing {
         dir
     }
 
-    /// A context on a scratch data directory, on the OS asked for.
+    /// A context on a scratch data directory, on the OS asked for. The rules
+    /// in its config are the ones that OS ships, whatever machine the test
+    /// runs on.
     pub fn ctx_on(name: &str, os: Os, session: Session) -> (Ctx, Rc<RefCell<Log>>) {
         let log = Rc::new(RefCell::new(Log::default()));
         let data_dir = scratch(name);
@@ -178,6 +180,17 @@ pub mod testing {
             high_contrast: false,
             shell: Box::new(Recorder(log.clone())),
         };
+        ctx.reload();
+        let shipped: Vec<Value> = if os == Os::Windows {
+            cadent::config::windows_default_overrides()
+        } else {
+            Vec::new()
+        }
+        .iter()
+        .map(cadent::config::AppOverride::to_raw)
+        .collect();
+        let (mut store, _) = ConfigStore::open(&ctx.config_path(), ctx.default_strategy());
+        store.set(&[("app_overrides", Value::Array(shipped))]);
         ctx.reload();
         (ctx, log)
     }
