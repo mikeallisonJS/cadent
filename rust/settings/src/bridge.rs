@@ -147,6 +147,7 @@ where
     theme.set_danger(color(palette.danger));
     theme.set_focus(color(palette.focus));
     theme.set_contrast(look.contrast);
+    theme.set_dark(crate::theme::is_dark(palette));
     theme.set_scale(look.scale);
     theme.set_animate(look.animate);
 }

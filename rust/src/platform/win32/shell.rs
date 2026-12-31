@@ -60,6 +60,7 @@ const MENU_CANCEL_DOWNLOAD: usize = 5;
 const MENU_SETTINGS: usize = 6;
 const MENU_HISTORY: usize = 7;
 const MENU_SETUP: usize = 8;
+const MENU_ABOUT: usize = 9;
 
 const PERSONALIZE_KEY: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Themes\Personalize";
 
@@ -362,6 +363,7 @@ pub(crate) fn menu_items(view: &View) -> Vec<(usize, String, bool)> {
     items.push((0, String::new(), false));
     items.push((MENU_SETTINGS, "Settings…".to_string(), false));
     items.push((MENU_HISTORY, "History…".to_string(), false));
+    items.push((MENU_ABOUT, "About Cadent…".to_string(), false));
     if let Some((label, enabled)) = view.autostart {
         items.push((0, String::new(), false));
         items.push((MENU_AUTOSTART, label.to_string(), enabled));
@@ -406,6 +408,9 @@ unsafe fn show_menu(window: HWND) {
         MENU_CANCEL_DOWNLOAD => send_command(Command::CancelDownload),
         MENU_SETTINGS => send_command(Command::OpenSettings),
         MENU_HISTORY => send_command(Command::OpenHistory),
+        MENU_ABOUT => {
+            super::testing::raise(std::process::id(), "about");
+        }
         MENU_SETUP => send_command(Command::RunSetup),
         MENU_QUIT => send_command(Command::Quit),
         _ => {}
@@ -685,6 +690,7 @@ mod tests {
                 "",
                 "Settings…",
                 "History…",
+                "About Cadent…",
                 "",
                 "Quit"
             ]
@@ -706,6 +712,7 @@ mod tests {
                 "",
                 "Settings…",
                 "History…",
+                "About Cadent…",
                 "",
                 "[x] Start with Windows",
                 "",
@@ -726,6 +733,7 @@ mod tests {
                 MENU_CANCEL_DOWNLOAD,
                 MENU_SETTINGS,
                 MENU_HISTORY,
+                MENU_ABOUT,
                 MENU_AUTOSTART,
                 MENU_QUIT
             ]

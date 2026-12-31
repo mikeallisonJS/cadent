@@ -114,6 +114,10 @@ impl Shell for Outside {
         self.pending.borrow_mut().copy = Some(text.to_string());
     }
 
+    fn open_licences(&mut self) {
+        sys::open_licences();
+    }
+
     fn close(&mut self) {
         self.pending.borrow_mut().close = true;
     }

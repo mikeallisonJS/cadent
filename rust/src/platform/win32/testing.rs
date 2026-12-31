@@ -37,13 +37,15 @@ pub enum Signal {
     CancelDownload,
     Settings,
     History,
+    /// The tray's own "About Cadent…".
+    About,
     /// Another copy of Cadent was started.
     Show,
 }
 
 const SHOW_EVENT: &str = "Local\\Cadent-rs-show";
 
-const SIGNALS: [(Signal, &str); 9] = [
+const SIGNALS: [(Signal, &str); 10] = [
     (Signal::Quit, "quit"),
     (Signal::Down, "down"),
     (Signal::Up, "up"),
@@ -53,6 +55,7 @@ const SIGNALS: [(Signal, &str); 9] = [
     (Signal::CancelDownload, "cancel-download"),
     (Signal::Settings, "settings"),
     (Signal::History, "history"),
+    (Signal::About, "about"),
 ];
 
 fn event_name(pid: u32, name: &str) -> Vec<u16> {
@@ -72,7 +75,7 @@ impl Signals {
         let show = unsafe { CreateEventW(std::ptr::null(), 0, 0, wide(SHOW_EVENT).as_ptr()) };
         let events = SIGNALS
             .iter()
-            .filter(|(signal, _)| with_hotkey || *signal == Signal::Quit)
+            .filter(|(signal, _)| with_hotkey || matches!(signal, Signal::Quit | Signal::About))
             .filter_map(|(signal, name)| {
                 let event = unsafe { CreateEventW(std::ptr::null(), 0, 0, event_name(pid, name).as_ptr()) };
                 Owned::new(event).map(|event| (*signal, event))

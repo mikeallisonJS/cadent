@@ -281,6 +281,25 @@ pub fn open(path: &Path, data_dir: &Path) {
     let _ = std::process::Command::new("xdg-open").arg(path).spawn();
 }
 
+/// The folder of licence texts beside the program, where a package put one.
+pub fn licences_dir() -> Option<PathBuf> {
+    let beside = std::env::current_exe().ok()?.parent()?.join("licenses");
+    beside.is_dir().then_some(beside)
+}
+
+/// Show that folder in the system's file manager.
+pub fn open_licences() {
+    let Some(folder) = licences_dir() else {
+        return;
+    };
+    #[cfg(windows)]
+    windows::open(&folder);
+    #[cfg(target_os = "macos")]
+    let _ = std::process::Command::new("open").arg(&folder).spawn();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let _ = std::process::Command::new("xdg-open").arg(&folder).spawn();
+}
+
 /// Ask for a GGUF file. `None` when the user backs out, and where the
 /// platform's own file dialog has not been wired in yet.
 pub fn choose_gguf(start: &Path) -> Option<PathBuf> {

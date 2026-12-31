@@ -52,6 +52,11 @@ enum Event {
     /// Cadent was started a second time. Linux has no way to say so yet.
     #[cfg_attr(target_os = "linux", allow(dead_code))]
     Show,
+    /// "About Cadent…" in the tray: the settings window on its About page.
+    /// Not a tray command, because every tray matches those exhaustively
+    /// and only the Windows menu has this entry so far.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    About,
     Quit,
 }
 
@@ -153,6 +158,7 @@ fn watch_signals(events: Sender<Event>) {
                     Signal::Settings => Event::Tray(Command::OpenSettings),
                     Signal::History => Event::Tray(Command::OpenHistory),
                     Signal::Show => Event::Show,
+                    Signal::About => Event::About,
                 };
                 if events.send(event).is_err() {
                     return;
@@ -1393,6 +1399,7 @@ impl App {
             Event::Tray(Command::AskPermission) => {}
             Event::Tray(Command::OpenSettings) | Event::Show => self.open_window(Window::Settings, ""),
             Event::Tray(Command::OpenHistory) => self.open_window(Window::History, ""),
+            Event::About => self.open_window(Window::Settings, "about"),
             Event::Tray(Command::RunSetup) => self.open_window(Window::Wizard, ""),
             Event::Window(window, message) => self.window_said(window, message),
             Event::Captured(keysym, down) => self

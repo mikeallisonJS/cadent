@@ -19,6 +19,8 @@ pub trait Shell {
     fn choose_file(&mut self, start: &Path) -> Option<PathBuf>;
     fn copy(&mut self, text: &str);
     fn close(&mut self);
+    /// Show the folder of licence texts that ships beside the program.
+    fn open_licences(&mut self) {}
 }
 
 /// What the machine is, as far as a recommendation needs to know.

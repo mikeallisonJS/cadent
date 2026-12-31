@@ -4,6 +4,7 @@
 // what happens when one is used is the program's, where it can be tested
 // without a window.
 
+import { AboutSlint, Palette } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Choice, TableRow, Action, Ring, Btn, Check, LineEdit, TextArea, Spin, Combo, Progress, Meter, Scroll, Table } from "controls.slint";
 
@@ -503,6 +504,28 @@ component ItemView inherits VerticalLayout {
             if (self.focused) {
                 root.shown();
             }
+        }
+    }
+    if root.item.kind == "about-slint": HorizontalLayout {
+        alignment: start;
+        // The toolkit's own attribution widget, shown as its licence asks.
+        // It draws its mark for a light or a dark page by the toolkit's
+        // palette, so that follows the page it is on.
+        Rectangle {
+            property <bool> dark: Theme.dark;
+            init => {
+                Palette.color-scheme = self.dark ? ColorScheme.dark : ColorScheme.light;
+            }
+            changed dark => {
+                Palette.color-scheme = self.dark ? ColorScheme.dark : ColorScheme.light;
+            }
+            width: 280px;
+            height: 112px;
+            border-radius: Theme.card-radius;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: Theme.border;
+            AboutSlint { }
         }
     }
     if root.item.kind == "progress": Progress {

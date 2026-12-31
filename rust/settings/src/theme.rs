@@ -109,6 +109,12 @@ pub fn contrast(system: &SystemColors) -> Palette {
     }
 }
 
+/// Whether a palette's page is darker than its text.
+pub fn is_dark(palette: &Palette) -> bool {
+    let weight = |color: u32| ((color >> 16) & 0xFF) + ((color >> 8) & 0xFF) + (color & 0xFF);
+    weight(palette.bg) < weight(palette.text)
+}
+
 /// What a window wears.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Look {

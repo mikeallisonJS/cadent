@@ -17,13 +17,14 @@ pub const MOVE_MESSAGE: &str = "Drag the pill to where you want it, then choose 
 const SPEECH_MODEL: &str = "speech model";
 
 /// `(id, title, the group it starts)`.
-pub const NAV: [(&str, &str, &str); 6] = [
+pub const NAV: [(&str, &str, &str); 7] = [
     ("general", "General", "WORKSPACE"),
     ("hotkeys", "Hotkeys", ""),
     ("speech", "Speech & cleanup", "TEXT"),
     ("vocabulary", "Vocabulary & snippets", ""),
     ("overrides", "App overrides", ""),
     ("history", "History", "PRIVACY"),
+    ("about", "About", "CADENT"),
 ];
 
 /// How near the centre line or the bottom margin a dragged pill has to come
@@ -134,6 +135,7 @@ impl Settings {
             "speech" => self.speech.build(ctx),
             "vocabulary" => self.vocab.build(ctx),
             "overrides" => self.overrides.build(ctx),
+            "about" => crate::panes::about::build(),
             _ => self.recent.build(ctx),
         }
     }
@@ -190,6 +192,7 @@ impl Settings {
             "paused" => ctx.set(&[("paused", json!(number != 0))]),
             "quit" => ctx.shell.tell(ToResident::Quit),
             "config.open" => ctx.shell.open_path(&ctx.config_path()),
+            "licences.open" => ctx.shell.open_licences(),
             "config.fresh" => Settings::start_fresh(ctx),
             "permission.ask" => ctx.shell.tell(ToResident::AskPermission),
             "overlay_move" => {
@@ -254,6 +257,7 @@ impl Settings {
                     "speech" => self.speech.act(ctx, id, number, text),
                     "vocabulary" => self.vocab.act(ctx, id, number, text),
                     "overrides" => self.overrides.act(ctx, id, number, text),
+                    "about" => true,
                     _ => self.recent.act(ctx, id, number, text),
                 };
             }
@@ -315,7 +319,7 @@ mod tests {
     use cadent::link::Standing;
 
     #[test]
-    fn six_panes_in_three_groups_as_today() {
+    fn todays_six_panes_in_three_groups_and_about_after_them() {
         let titles: Vec<&str> = NAV.iter().map(|(_, title, _)| *title).collect();
         assert_eq!(
             titles,
@@ -325,7 +329,8 @@ mod tests {
                 "Speech & cleanup",
                 "Vocabulary & snippets",
                 "App overrides",
-                "History"
+                "History",
+                "About"
             ]
         );
         let groups: Vec<&str> = NAV
@@ -333,7 +338,7 @@ mod tests {
             .map(|(_, _, group)| *group)
             .filter(|g| !g.is_empty())
             .collect();
-        assert_eq!(groups, vec!["WORKSPACE", "TEXT", "PRIVACY"]);
+        assert_eq!(groups, vec!["WORKSPACE", "TEXT", "PRIVACY", "CADENT"]);
     }
 
     #[test]
