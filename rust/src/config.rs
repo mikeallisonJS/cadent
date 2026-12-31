@@ -55,6 +55,13 @@ fn bundle_data_folder() -> Option<String> {
 }
 
 /// Where today's Cadent keeps its files, or `CADENT_DATA_DIR` when that is set.
+/// The name Windows knows a packaged build by, which is also on the Start
+/// menu shortcut its installer makes. A notification from the tray icon is
+/// then the app's, with its name and its own switch in Settings, and not an
+/// unnamed program's. A build that no installer wraps has no shortcut to
+/// match, so it names nothing and Windows makes up a name from its path.
+pub const APP_USER_MODEL_ID: Option<&str> = option_env!("CADENT_APP_USER_MODEL_ID");
+
 pub fn data_dir() -> PathBuf {
     if let Some(dir) = set("CADENT_DATA_DIR") {
         return dir;

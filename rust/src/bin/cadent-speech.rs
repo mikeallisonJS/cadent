@@ -7,6 +7,24 @@
 //! executable with itself as the worker, which is how the cost of shipping
 //! one executable instead of two is measured.
 
+/// The two hooks of the linker's delay-load helper, which finds them by
+/// these names. They answer for the Vulkan loader on a PC that has none.
+#[cfg(all(windows, feature = "vulkan"))]
+mod without_vulkan {
+    use cadent::platform::win32::delayload::{on_failure, on_notice, Info};
+    use std::ffi::c_void;
+
+    type Hook = Option<unsafe extern "system" fn(u32, *mut Info) -> *const c_void>;
+
+    #[used]
+    #[no_mangle]
+    pub static __pfnDliFailureHook2: Hook = Some(on_failure);
+
+    #[used]
+    #[no_mangle]
+    pub static __pfnDliNotifyHook2: Hook = Some(on_notice);
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if let Some(code) = cadent::platform::helper(&args) {

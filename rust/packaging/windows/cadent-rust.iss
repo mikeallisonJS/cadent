@@ -62,7 +62,11 @@ Name: "autostart"; Description: "Start Cadent (Rust preview) when you sign in"; 
 Source: "{#Payload}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 
 [Icons]
-Name: "{autoprograms}\Cadent (Rust preview)"; Filename: "{app}\CadentRust.exe"
+; The id is compiled into the executables too (CADENT_APP_USER_MODEL_ID in
+; build.ps1), so that Windows files the tray icon's notifications under this
+; shortcut's name and gives them a switch of their own in Settings.
+Name: "{autoprograms}\Cadent (Rust preview)"; Filename: "{app}\CadentRust.exe"; \
+  AppUserModelID: "MikeAllison.Cadent.RustPreview"
 
 [Registry]
 ; The value the app itself manages (rust\src\platform\win32\autostart.rs).

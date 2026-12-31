@@ -8,6 +8,7 @@
 
 pub mod autostart;
 mod clipboard;
+pub mod delayload;
 mod focus;
 mod input;
 mod overlay;
@@ -165,6 +166,9 @@ pub fn terminate_process(pid: u32) {
 
 pub fn create() -> Result<Platform, String> {
     unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+    if let Some(id) = crate::config::APP_USER_MODEL_ID {
+        unsafe { windows_sys::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID(wide(id).as_ptr()) };
+    }
     Ok(Platform {
         capabilities: capabilities_for(Tier::Whole, true, None),
         keyboard: Arc::new(input::Win32Keyboard::new()),

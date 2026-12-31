@@ -10,8 +10,10 @@ $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { "$rust\tar
 if (-not $NoBuild) {
   # The data folder's name is compiled in, so this build can never open an installed Cadent's settings, history or models.
   $env:CADENT_DATA_NAME = $DataName
+  # The same id as the Start menu shortcut in cadent-rust.iss carries.
+  $env:CADENT_APP_USER_MODEL_ID = 'MikeAllison.Cadent.RustPreview'
   try { Push-Location $rust; cargo build --release --locked; if ($LASTEXITCODE) { throw 'the resident process did not build' }
-    cargo build --release --locked -p cadent-settings; if ($LASTEXITCODE) { throw 'the windows did not build' } } finally { Pop-Location; Remove-Item env:CADENT_DATA_NAME }
+    cargo build --release --locked -p cadent-settings; if ($LASTEXITCODE) { throw 'the windows did not build' } } finally { Pop-Location; Remove-Item env:CADENT_DATA_NAME, env:CADENT_APP_USER_MODEL_ID }
 }
 $app = "$Out\app"; if (Test-Path $app) { Remove-Item -Recurse -Force $app }; New-Item -ItemType Directory -Force $app, "$app\licenses" | Out-Null
 # The resident process takes a name of its own: today's installer stops Cadent.exe by image name, and image names ignore case.
