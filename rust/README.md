@@ -2627,9 +2627,10 @@ Written down, not made. No release, signing, Store or tag workflow was touched.
 - **KWin's screenshot plugin crashed the nested compositor**, twice, when Spectacle asked it
   for a picture while KWin was drawing in software (`KWIN_COMPOSE=Q`, and again with Mesa
   forced). The first crash took the nested session's portal with it, and **nine core dumps
-  were stored in `/var/lib/systemd/coredump`**, about 12 MiB, owned by root, from
-  `kwin_wayland`, `spectacle`, `plasma-apply-colorscheme` and `xdg-desktop-portal-kde`.
-  They are still there. Every later run set `ulimit -c 0`, which stored none.
+  were stored in `/var/lib/systemd/coredump`**, 15.8 MiB, owned by root: one of
+  `kwin_wayland`, one of `spectacle`, one of `plasma-apply-colorscheme` and six of
+  `xdg-desktop-portal-kde`. They are still there. Every later run set `ulimit -c 0`; the
+  second crash left eleven entries in the journal and no file.
 - **The nested KWin used the Quadro**, by its own default, for the first two runs of this
   slice and for one deliberate check of a tree after a pane change. Every other run set
   `KWIN_COMPOSE=Q`. The card's memory read 288 MiB before and after.
