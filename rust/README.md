@@ -1759,6 +1759,56 @@ None of this was done, and no release, signing, notarisation or tag workflow was
   so the two apps can both start at login. Two Cadents with the same hotkey would both
   dictate; the beta should say so, or default to another chord.
 
+#### Live on the unlocked desktop, once Mike said the Mac was free
+
+The screen was unlocked and the Microphone grant for T3 Code read "authorized", both
+checked before anything ran. Every send went into a window the scripts opened, after two
+minutes with the pointer still; once the pointer had moved eight seconds earlier and the
+script sent nothing until it had been still again.
+
+Ran live, on the build at `527a700`:
+
+- **`bench/mac/live.sh`, all eleven steps**: the hold through the real tap with either
+  hand's keys, the paste, Unicode pasted and typed, the three overrides, no-restore, the
+  empty clipboard, a tap of the cleanup chord, and a cleaned paste. The clipboard was left
+  as it was found, another app's marker beside the text included.
+- **A real dictation, end to end** (`bench/mac/live-mic.sh`). The bench clip was played
+  through the Mac's own speakers at a third of the volume, the MacBook's microphone heard
+  it, the chord was held for 4.2 s through the tap, and the window received "Can you pick
+  up milk and eggs on the way home tonight?", word for word: 4.01 s of audio, 93 ms from
+  release to text, 175 ms to paste. The volume setting was not changed.
+- **The pill's meter on the real level**, captured from the screen in the middle of that
+  hold: the microphone glyph and bars standing at what the microphone heard
+  (`screen-pill-recording-real-microphone.png`).
+- **The three windows as a person gets them** (`bench/mac/live-windows.sh`): each came to
+  the front when its tray command was raised, was captured from the screen with its title
+  bar (`screen-settings.png`, `screen-history.png`, `screen-wizard.png`), and when it
+  closed the app that had been in front was in front again. The settings window's meter
+  was listening to the real microphone, in a quiet room.
+- **Cmd+Q closes a window. Cmd+W does not.** Both were sent to the test's own windows.
+  A Mac user expects Cmd+W to close; the toolkit gives the window no such shortcut.
+
+Did not run, and why:
+
+- **The fix for the loop held by the microphone prompt, against the real prompt.** With
+  the grant given there is no prompt left to wait on. It stands on its test with a slow
+  stand-in device.
+- **Anything that needs a hand.** No key was pressed by a person and nothing was clicked.
+
+What Mike would do to close those, and what he should see:
+
+1. Run `~/bench-agentx/target/release/cadent --data-dir ~/bench-agentx/data-try` from a
+   terminal in T3 Code. A microphone mark appears in the menu bar.
+2. Click the mark. The menu reads, in order: a status line, "Clean up transcripts (AI)",
+   "Pause dictation", "Settings…", "History…", "Start at login", "Quit".
+3. Choose "Settings…". The window in `screen-settings.png` comes to the front.
+4. Click into any text editor, hold Ctrl+Cmd, say a sentence, let go. The pill appears
+   above the Dock with moving bars while the keys are held, and the sentence is pasted
+   where the cursor was. That is the one path no test here covered with a real key.
+5. Choose "Quit". The mark goes, and Activity Monitor shows no `cadent` or
+   `cadent-speech`.
+
+
 ## Linux, second slice
 
 The Linux layer brought level with what the resident process now does, and run on a desktop.
