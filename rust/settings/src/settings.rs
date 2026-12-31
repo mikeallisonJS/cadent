@@ -117,6 +117,18 @@ impl Settings {
 
     /// Pause and Quit are in the window's footer only where there is no tray
     /// to hold them.
+    /// What a screen reader should be told when it changes.
+    pub fn alerts(&self) -> crate::announce::Alerts {
+        let (override_undo, already) = self.overrides.alerts();
+        vec![
+            ("chord", self.hotkeys.problem.clone()),
+            ("download", self.speech.download.alert()),
+            ("terms", self.vocab.undo_offer()),
+            ("rules", override_undo),
+            ("already", already),
+        ]
+    }
+
     pub fn footer(&self, ctx: &Ctx) -> bool {
         !ctx.session.tray_available
     }
@@ -801,6 +813,27 @@ mod tests {
         assert_eq!(ctx.config.app_overrides.len(), 8);
         settings.act(&mut ctx, "undo", 0, "");
         assert_eq!(ctx.config.app_overrides.len(), 9);
+    }
+
+    #[test]
+    fn an_undo_on_offer_and_an_app_that_has_a_rule_are_said_aloud() {
+        use crate::announce::Announcer;
+        let (mut ctx, _) = ctx("settings-alerts");
+        let mut settings = Settings::new(&mut ctx, "overrides");
+        let mut announcer = Announcer::default();
+        assert_eq!(announcer.hear(settings.alerts(), None), None);
+        settings.act(&mut ctx, "apps", 0, "");
+        assert_eq!(announcer.hear(settings.alerts(), None), None);
+        settings.act(&mut ctx, "remove", 0, "");
+        let said = announcer.hear(settings.alerts(), None).unwrap();
+        assert!(said.starts_with("Removed "), "{said}");
+        settings.act(&mut ctx, "undo", 0, "");
+        assert_eq!(announcer.hear(settings.alerts(), None), None);
+        settings.act(&mut ctx, "add", 1, "NOTEPAD.EXE");
+        assert_eq!(
+            announcer.hear(settings.alerts(), None).as_deref(),
+            Some("notepad.exe already has an override.")
+        );
     }
 
     #[test]

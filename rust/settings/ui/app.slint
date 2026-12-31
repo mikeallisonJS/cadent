@@ -623,7 +623,26 @@ component Modal inherits Rectangle {
     }
 }
 
+// What the window says aloud. A screen reader is told a live region's text
+// when it changes; nothing is drawn, and nobody can reach it with Tab.
+component Announcer inherits Rectangle {
+    in property <string> words;
+    width: 1px;
+    height: 1px;
+    Text {
+        text: root.words;
+        color: transparent;
+        width: 1px;
+        height: 1px;
+        overflow: clip;
+        accessible-role: text;
+        accessible-label: root.words;
+        accessible-live-region: polite;
+    }
+}
+
 export component SettingsWindow inherits Window {
+    in property <string> announcement;
     in property <[Nav]> nav;
     in property <int> current;
     in property <[Item]> banners;
@@ -654,6 +673,11 @@ export component SettingsWindow inherits Window {
         visible: false;
         text: root.to-copy;
         accessible-role: none;
+    }
+    Announcer {
+        x: 0;
+        y: 0;
+        words: root.announcement;
     }
     HorizontalLayout {
         visible: root.modal.length == 0;
@@ -874,6 +898,7 @@ export component SettingsWindow inherits Window {
 }
 
 export component WizardWindow inherits Window {
+    in property <string> announcement;
     in property <string> heading;
     in property <string> dots;
     in property <string> status;
@@ -891,6 +916,11 @@ export component WizardWindow inherits Window {
     min-height: 420px;
     background: Theme.bg;
     default-font-size: Theme.fs-body;
+    Announcer {
+        x: 0;
+        y: 0;
+        words: root.announcement;
+    }
     FocusScope {
         key-pressed(event) => {
             if (event.text == Key.Escape) {

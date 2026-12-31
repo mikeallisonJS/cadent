@@ -179,6 +179,22 @@ impl Wizard {
         self.completed
     }
 
+    /// What a screen reader should be told when it changes: the page, as
+    /// today's wizard announces it, and what the page itself reports.
+    pub fn alerts(&self, ctx: &Ctx) -> crate::announce::Alerts {
+        let frame = self.frame();
+        let granted = match (&ctx.facts.permission, self.step()) {
+            (Some(permission), Step::Permission) if ctx.standing.permission_granted => permission.granted,
+            _ => "",
+        };
+        vec![
+            ("page", format!("{} — {}", frame.dots, frame.heading)),
+            ("permission", granted.to_string()),
+            ("download", self.download.alert()),
+            ("status", frame.status),
+        ]
+    }
+
     pub fn frame(&self) -> Frame {
         let steps = self.steps();
         let step = self.step();
@@ -763,6 +779,34 @@ mod tests {
         assert_eq!(
             log.borrow().told,
             vec![ToResident::SetupFinished { complete: false }]
+        );
+    }
+
+    #[test]
+    fn a_page_is_announced_as_it_turns_and_the_test_dictation_as_it_goes() {
+        use crate::announce::Announcer;
+        let (mut ctx, _) = ctx("wizard-alerts");
+        let mut wizard = Wizard::new(&ctx);
+        let mut announcer = Announcer::default();
+        assert_eq!(announcer.hear(wizard.alerts(&ctx), None), None);
+        wizard.act(&mut ctx, "next", 0, "");
+        let said = announcer.hear(wizard.alerts(&ctx), None).unwrap();
+        assert!(
+            said.starts_with("Step 2 of ") && said.ends_with(" — Microphone & basics"),
+            "{said}"
+        );
+        let mut wizard = at(&ctx, Step::Hotkey);
+        let mut announcer = Announcer::default();
+        announcer.hear(wizard.alerts(&ctx), None);
+        wizard.told(
+            &mut ctx,
+            ToWindow::Pill {
+                text: "Recording".into(),
+            },
+        );
+        assert_eq!(
+            announcer.hear(wizard.alerts(&ctx), None).as_deref(),
+            Some("Recording")
         );
     }
 

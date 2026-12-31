@@ -36,7 +36,7 @@ pub struct Hotkeys {
     recording: Option<&'static str>,
     recorder: Recorder,
     pub sided: bool,
-    problem: String,
+    pub problem: String,
 }
 
 fn field(id: &str) -> Option<&'static str> {

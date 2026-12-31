@@ -14,6 +14,7 @@
 
 slint::include_modules!();
 
+mod announce;
 mod bridge;
 mod catalog;
 mod ctx;
@@ -202,6 +203,10 @@ trait Screen {
         false
     }
     fn closing(&mut self, _ctx: &mut Ctx) {}
+    /// The texts a screen reader is told when they change.
+    fn alerts(&self, _ctx: &Ctx) -> announce::Alerts {
+        Vec::new()
+    }
 }
 
 impl Screen for settings::Settings {
@@ -216,6 +221,9 @@ impl Screen for settings::Settings {
     }
     fn closing(&mut self, ctx: &mut Ctx) {
         settings::Settings::closing(self, ctx);
+    }
+    fn alerts(&self, _ctx: &Ctx) -> announce::Alerts {
+        settings::Settings::alerts(self)
     }
 }
 
@@ -232,6 +240,9 @@ impl Screen for wizard::Wizard {
     fn closing(&mut self, ctx: &mut Ctx) {
         self.abandon(ctx);
     }
+    fn alerts(&self, ctx: &Ctx) -> announce::Alerts {
+        wizard::Wizard::alerts(self, ctx)
+    }
 }
 
 impl Screen for history_view::HistoryView {
@@ -247,6 +258,24 @@ struct Running<S> {
     ctx: Ctx,
     screen: S,
     meter: Meter,
+    announcer: announce::Announcer,
+    /// The last thing said aloud. The window shows it on a live region.
+    said: String,
+    /// The person used the window in this step, as against news arriving.
+    used: bool,
+}
+
+impl<S> Running<S> {
+    fn new(ctx: Ctx, screen: S, meter: Meter) -> Running<S> {
+        Running {
+            ctx,
+            screen,
+            meter,
+            announcer: announce::Announcer::default(),
+            said: String::new(),
+            used: false,
+        }
+    }
 }
 
 type Step<S> = Rc<dyn Fn(&dyn Fn(&mut Running<S>))>;
@@ -336,7 +365,15 @@ where
             let Ok(mut state) = running.try_borrow_mut() else {
                 return;
             };
+            let before = state.ctx.config.clone();
             change(&mut state);
+            let restarted = std::mem::take(&mut state.used)
+                .then(|| announce::restart(&before, &state.ctx.config))
+                .flatten();
+            let alerts = state.screen.alerts(&state.ctx);
+            if let Some(words) = state.announcer.hear(alerts, restarted) {
+                state.said = words;
+            }
             state.ctx.peek();
             let mut system = sys::appearance();
             if let Some(scale) = forced_scale {
@@ -364,7 +401,10 @@ where
     let act: Act = {
         let step = step.clone();
         Rc::new(move |id: &str, number: i32, text: &str| {
-            step(&|state: &mut Running<S>| state.screen.act(&mut state.ctx, id, number, text));
+            step(&|state: &mut Running<S>| {
+                state.used = true;
+                state.screen.act(&mut state.ctx, id, number, text);
+            });
         })
     };
     wire(&ui, act.clone());
@@ -758,7 +798,7 @@ fn main() -> Result<(), slint::PlatformError> {
             let last_pane = RefCell::new(usize::MAX);
             drive(
                 ui,
-                Running { ctx, screen, meter },
+                Running::new(ctx, screen, meter),
                 arguments.linked,
                 move |ui: &SettingsWindow, state| {
                     items.set(state.screen.items(&state.ctx));
@@ -769,6 +809,7 @@ fn main() -> Result<(), slint::PlatformError> {
                     ui.set_current(state.screen.pane as i32);
                     ui.set_paused(state.ctx.config.paused);
                     ui.set_footer(state.screen.footer(&state.ctx));
+                    ui.set_announcement(shared(&state.said));
                     if last_pane.replace(state.screen.pane) != state.screen.pane {
                         ui.invoke_top();
                     }
@@ -800,7 +841,7 @@ fn main() -> Result<(), slint::PlatformError> {
             let last_step = RefCell::new(None);
             drive(
                 ui,
-                Running { ctx, screen, meter },
+                Running::new(ctx, screen, meter),
                 arguments.linked,
                 move |ui: &WizardWindow, state| {
                     let step = state.screen.step();
@@ -816,6 +857,7 @@ fn main() -> Result<(), slint::PlatformError> {
                     ui.set_can_skip(frame.can_skip);
                     ui.set_can_next(frame.can_next);
                     ui.set_next_label(shared(frame.next_label));
+                    ui.set_announcement(shared(&state.said));
                 },
                 |_, _| {},
                 |ui, act| ui.on_act(move |id, number, text| act(&id, number, &text)),
@@ -830,11 +872,7 @@ fn main() -> Result<(), slint::PlatformError> {
             ui.set_modal(modal.model());
             drive(
                 ui,
-                Running {
-                    ctx,
-                    screen,
-                    meter: Meter::new(),
-                },
+                Running::new(ctx, screen, Meter::new()),
                 arguments.linked,
                 move |ui: &HistoryWindow, state| {
                     items.set(state.screen.items(&state.ctx));

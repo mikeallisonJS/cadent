@@ -356,6 +356,14 @@ impl Vocab {
     }
 
     /// Put back what was last removed. Ctrl+Z and the strip's own link.
+    /// What is on offer to undo, in the words on the strip.
+    pub fn undo_offer(&self) -> String {
+        self.undo
+            .as_ref()
+            .map(|(text, _)| text.clone())
+            .unwrap_or_default()
+    }
+
     pub fn undo(&mut self, ctx: &Ctx) {
         match self.undo.take() {
             Some((_, Undo::Term { term, aliases, order })) => {
@@ -628,6 +636,27 @@ mod tests {
             json!(["Kubernetes", {"term": "Cadent", "soundsLike": ["kay dent", "cadence"]}, "PyTorch"])
         );
         assert!(!words(&pane.build(&ctx)).contains("Removed"));
+    }
+
+    #[test]
+    fn a_file_edited_elsewhere_is_shown_at_the_next_look_and_the_selection_follows_it() {
+        let (mut ctx, mut pane) = seeded("vocab-elsewhere");
+        pane.act(&mut ctx, "terms", 1, "");
+        assert_eq!(find(&pane.build(&ctx), "term").value, "Cadent");
+        write(
+            &ctx,
+            json!({"terms": ["Slint", "Kubernetes", {"term": "Cadent", "soundsLike": ["cadence"]}]}),
+            json!({"new trigger": "said elsewhere"}),
+        );
+        let items = pane.build(&ctx);
+        assert_eq!(terms(&items), vec!["Slint", "Kubernetes", "Cadent"]);
+        assert_eq!(find(&items, "term").value, "Cadent");
+        assert_eq!(find(&items, "aliases").value, "cadence");
+        assert_eq!(find(&items, "triggers").rows[0].cells[0], "new trigger");
+        pane.act(&mut ctx, "vocab.remove", 0, "");
+        assert_eq!(vocab_file(&ctx)["terms"], json!(["Slint", "Kubernetes"]));
+        write(&ctx, json!({"terms": ["Slint"]}), json!({}));
+        assert_eq!(terms(&pane.build(&ctx)), vec!["Slint"]);
     }
 
     #[test]

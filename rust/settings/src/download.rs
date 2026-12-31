@@ -127,6 +127,19 @@ impl DownloadState {
         percent(self.done, self.total)
     }
 
+    /// What a screen reader is told: that a download began, that it is being
+    /// stopped, and how it ended. Never the running total, which changes
+    /// several times a second.
+    pub fn alert(&self) -> String {
+        if self.cancelling {
+            CANCELLING.to_string()
+        } else if self.downloading {
+            crate::announce::DOWNLOADING.to_string()
+        } else {
+            self.outcome.clone()
+        }
+    }
+
     pub fn status(&self) -> String {
         if self.cancelling {
             CANCELLING.to_string()
@@ -155,6 +168,21 @@ mod tests {
         assert_eq!(percent(0, 0), 0);
         assert_eq!(percent(50, 200), 25);
         assert_eq!(percent(208, 200), 100);
+    }
+
+    #[test]
+    fn a_screen_reader_is_told_the_start_the_stop_and_the_end_and_never_the_running_total() {
+        let mut state = DownloadState::default();
+        assert_eq!(state.alert(), "");
+        state.press();
+        assert_eq!(state.alert(), crate::announce::DOWNLOADING);
+        state.progress(130_000_000, 793_000_000);
+        state.progress(260_000_000, 793_000_000);
+        assert_eq!(state.alert(), crate::announce::DOWNLOADING);
+        state.press();
+        assert_eq!(state.alert(), CANCELLING);
+        state.cancelled();
+        assert_eq!(state.alert(), CANCELLED);
     }
 
     #[test]

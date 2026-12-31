@@ -374,6 +374,21 @@ impl Overrides {
         self.undo = Some((message, current));
     }
 
+    /// What is on offer to undo, and the app that was found to have a rule
+    /// already, each in the words the page shows.
+    pub fn alerts(&self) -> (String, String) {
+        (
+            self.undo
+                .as_ref()
+                .map(|(text, _)| text.clone())
+                .unwrap_or_default(),
+            self.flashed
+                .as_ref()
+                .map(|app| format!("{app} already has an override."))
+                .unwrap_or_default(),
+        )
+    }
+
     pub fn undo(&mut self, ctx: &mut Ctx) {
         if let Some((_, rule)) = self.undo.take() {
             let mut rules = ctx.config.app_overrides.clone();
