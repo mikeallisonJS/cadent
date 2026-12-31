@@ -721,8 +721,8 @@ All additive; no signature another platform implements changed.
   `cadent-settings` is beside the executable; without it Cadent sets itself up as before.
 
 For the other platforms to pick up, none of it done blind here: the tray's three new
-commands in `tray/sni.rs` and `tray/darwin.rs`; `running_apps()` with names and identities
-on Linux and macOS, which is what their "Add app" box offers; `raise_running()` and a
+commands in `tray/darwin.rs` (the Linux tray took them up in `93e78cb`); `running_apps()`
+with names and identities, which is what the "Add app" box offers off Windows; `raise_running()` and a
 single-instance guard; `rebind` where the desktop owns the binding; a file dialog and the
 system's contrast, text size and animation settings in `settings/src/sys.rs`; and whether
 a tray host exists, which decides if Pause and Quit move into the window (`facts::Session::
