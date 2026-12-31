@@ -38,7 +38,6 @@ from cadent.settings_ui import SettingsWindow  # noqa: E402
 from cadent.theme.tokens import tokens  # noqa: E402
 from cadent.wizard import SetupWizard  # noqa: E402
 
-
 PANES = ("general", "hotkeys", "speech", "vocabulary", "overrides", "history")
 
 

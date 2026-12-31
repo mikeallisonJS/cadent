@@ -658,6 +658,288 @@ of its own under `settings-eval/`, with captures, memory, size and the UI Automa
 `egui` 105 MiB, the webview 70 MiB across seven processes. The note recommends `slint` and
 says what it would still need.
 
+### Third slice: the windows
+
+Step 4 of `docs/research/native-host-language.md` §8, on Windows: the settings window, the
+first-run wizard and the history view, in `slint` drawn in software, as a process of their
+own that is gone when the window is closed. The resident process links none of it.
+
+#### What is here
+
+| File | What it is |
+|---|---|
+| `settings/` | A second package in this workspace, `cadent-settings`: one executable that is all three windows, one window to a process. `--window settings\|wizard\|history`, `--pane`, `--data-dir`. |
+| `settings/ui/controls.slint` | Every control, drawn here and not taken from a widget style: button, check box, drop-down (with the two-line rows and chip of the model pickers), text box, text area, spin box, table, progress bar, meter, scroll area. Each is a `FocusScope`, so the element that takes the keyboard is the one that carries the role and the name. |
+| `settings/ui/app.slint` | The three windows. Each is a list of items the program writes: a title, a card row with one control, a table, a notice. The markup knows how an item looks and what it tells a screen reader, and nothing about what it means. |
+| `settings/src/view.rs` | That list as plain data, so what a pane says can be tested with no window. A pane always writes the same number of items in the same order, so the window updates them in place and a control keeps the keyboard when something above it appears. |
+| `settings/src/panes/*.rs` | The six panes: General, Hotkeys, Speech & cleanup, Vocabulary & snippets, App overrides, History. Today's copy, today's rules. |
+| `settings/src/settings.rs`, `wizard.rs`, `history_view.rs` | The three windows' own logic: the sidebar, banners and the "move overlay" card; the wizard's pages and its gate; search, copy, detail, delete and delete all. |
+| `settings/src/theme.rs`, `sys.rs` | Today's light and dark tokens; the system's own colours under a contrast theme; the system's text size and its animation setting. Windows is filled in, the others answer plainly. |
+| `settings/src/keyboard.rs` | The keyboard, tested through the real markup on the toolkit's testing backend, with no screen. |
+| `src/uihost.rs`, `src/link.rs` | The resident process's side: at most one process for each window, and what the two say to each other over the window's standard input and output, one JSON object to a line. |
+| `src/facts.rs` | What the windows say that differs by OS: permission copy (ADR 0012), modifier captions, what run at login is called, where the app picker gets its list. One function of the OS and the session, so every OS's column is tested on every OS. |
+| `src/recorder.rs`, `src/jsonstore.rs` | `ChordRecorder` and `jsonstore.py`, ported. |
+| `bench/win/ui.ps1`, `windows.ps1`, `today_ui.py` | Open a window on scratch data without activating it and capture it; run the resident process and its windows together; open today's window on scratch data for its tree. |
+| `.github/workflows/rust.yml` | Builds, lints and tests both packages on Windows, macOS and Linux. |
+
+#### Who owns the UI loop
+
+The window does, in its own process, on every OS. Three reasons, in the order they matter.
+A toolkit's memory then leaves with the window instead of staying in a process that idles
+for days: the resident process is 1.7 MiB before the settings window opens and after it
+closes. A toolkit that crashes or hangs cannot take the hotkey down with it. And nothing
+has to share a main thread: AppKit already owns the resident process's on macOS for the
+status item, and a second loop there would have to be the same loop. The cost is that the
+two halves talk over a pipe instead of calling each other, and that a window opened with no
+resident process (`cadent-settings` by hand) can change every setting but cannot record a
+hotkey, download a model or move the overlay, and says so.
+
+`config.json` stays the truth. A window writes a field and says "changed"; the resident
+process reads the file again and restarts only what the difference touches (`changes()` in
+`resident.rs`): the chords, the microphone, the speech worker, the cleanup model, the
+overlay, the theme, retention, run at login. It does the same the other way when it writes
+(pause, cleanup, a learned rule), and an open window follows. Nothing needs Cadent
+restarted.
+
+#### Shared code this slice changed
+
+All additive; no signature another platform implements changed.
+
+- `platform::HotkeyTap`: `stop()` and `rebind(combo)`, both with defaults. The chords are
+  matched in `resident::Hotkeys`, which the loop swaps under a running tap, so a tap that
+  hears every key has nothing to do in `rebind`. Windows takes its hook out in `stop`.
+- `platform::FocusedApp::running_apps()`, default empty. Windows lists executable names.
+- `platform::raise_running()`: what starting Cadent a second time does. Windows sets a named
+  event the running copy waits on; elsewhere it answers false.
+- `tray::Command`: `OpenSettings`, `OpenHistory`, `RunSetup`. `tray::View`: `setup_owed`.
+  The Windows menu has "Settings…", "History…" and, while the wizard is owed, "Finish
+  setup…".
+- `ledger::Fault::SetupUnfinished`; `history::History` gains `search`, `delete`, `purge`
+  and `app_names`; `audio` gains `input_devices()` and `Recorder::monitor`, which listens
+  and keeps nothing; `CleanupSession::set_request`.
+- `resident.rs`: the first run opens the wizard instead of downloading unasked, where
+  `cadent-settings` is beside the executable; without it Cadent sets itself up as before.
+
+For the other platforms to pick up, none of it done blind here: the tray's three new
+commands in `tray/sni.rs` and `tray/darwin.rs`; `running_apps()` with names and identities
+on Linux and macOS, which is what their "Add app" box offers; `raise_running()` and a
+single-instance guard; `rebind` where the desktop owns the binding; a file dialog and the
+system's contrast, text size and animation settings in `settings/src/sys.rs`; and whether
+a tray host exists, which decides if Pause and Quit move into the window (`facts::Session::
+tray_available`, true everywhere for now).
+
+#### Where it differs from today's windows
+
+Forced by `slint`:
+
+- **No tooltips.** An own-drawn control has none. The "learned" chip's explanation is a line
+  under the rule instead; "Release to set, Escape to cancel" is a line under the card while
+  a chord is recorded; a microphone name too long for its box is cut with an ellipsis and
+  has nothing to hover.
+- **Three glyphs the system font does not carry are gone or replaced**: `⟳` before each
+  restart hint (dropped), `▸` in "Settings ▸ Speech & cleanup" (now `›`), and the drop-down
+  arrow `▾` (now `▼`). `slint`'s software renderer did not fall back to a font that has
+  them.
+- **Moving the overlay.** Today a stand-in pill is dragged on the screen itself. A
+  borderless, translucent, always-on-top window is not something `slint`'s software
+  renderer does, so here the pill is dragged on a map of the screen inside the window (or
+  moved with the arrow keys) and the real pill shows and follows while it is. Nothing is
+  written until Done, as today.
+- **A card takes the window over.** Moving the overlay, reading one dictation and "delete
+  all" are cards in place of the page, not dialogs of their own: `slint` has no modal
+  window that also confines Tab.
+- **No file dialog of its own.** "Choose a file…" opens the Windows dialog directly; on the
+  other platforms it does nothing until theirs is wired in.
+- **What is scrolled out of view is not in the UI Automation tree** until it is scrolled
+  in. Tab reaches it and the page scrolls to it, but a screen reader's own listing of the
+  page stops at the fold. Qt lists everything.
+- **Tables are lists.** A row is one list item named by its cells ("testapp.exe, Paste it,
+  learned"), not a row of cells with column headers.
+- **Nothing is announced.** Today's app raises an alert when a setting restarts an engine,
+  when a download starts and ends, and when an undo is offered. Here the words are on
+  screen and in the tree, and nothing speaks them unasked.
+
+Chosen, and so open to being chosen otherwise:
+
+- **A term is edited in two boxes under the table**, and a snippet's trigger in a box of
+  its own, not in the table's cells. Today's pane has no way to rename a snippet's trigger
+  at all; this one does.
+- **The strategy of a rule is changed in the card under the table**, not in a drop-down in
+  each row.
+- **A third click on a heading returns the vocabulary to file order.** Today says "reload
+  the pane".
+- **Each step of a spin box is written**, where today's coalesces them.
+- **A button is named by its caption** ("Run setup wizard") with its row's description,
+  where today names it by its row's title ("Setup"). A chord button is "Dictation hotkey:
+  Ctrl+Win".
+
+Not here because this engine has nothing for it to do: the wizard's GPU support pack page
+and the tray's GPU section (Vulkan is built in); two engines in one model list, the
+Parakeet GPU gate and the note about vocabulary biasing (there is one engine, and it takes
+hints); the hint-budget note. The speech list is this engine's two rows; a `config.json`
+that names one of today's models shows as the default row, which is what it loads.
+
+Not here and owed: the two notices about `config.json` being edited outside Cadent or
+holding a value that is not valid (the file is read again here, so the first has nothing to
+say; the second is silent); the clickable notification that opens App overrides on the rule
+just learned (`--pane overrides:app.exe` does the opening; the notification does not call
+it yet).
+
+#### Measured
+
+Beast, release build, 200% display scale. Memory is the window's process alone.
+
+| | |
+|---|---|
+| Settings window open | 12.6 to 13.2 MiB private working set, 13.4 to 14.1 MiB commit, over 21 openings of every pane in every look. 14.4 MiB at most with the resident process linked. |
+| Wizard open | 8.5 to 8.8 MiB private, 9.2 to 9.6 MiB commit |
+| History open | 10.2 to 10.5 MiB private, 10.9 to 11.3 MiB commit |
+| After close | The process is gone: nothing. |
+| Start to a window | 38 to 359 ms, median 50 ms, from starting the process to a visible window, over 45 starts. From the tray's command to the window saying it is shown, by the resident process's log: 12 to 29 ms. |
+| Size added | `cadent-settings.exe` is 12.5 MiB. `cadent.exe` went from 2.95 to 2.97 MiB. |
+| Resident process, idle, before this slice | 1.6 to 1.7 MiB private, 2.3 MiB commit, 0.000% CPU (the second slice's build, 20 to 80 s after start, twice) |
+| Resident process, idle, after | 1.6 to 1.7 MiB private, 2.3 to 2.6 MiB commit, 0.000% CPU |
+| Resident process with the settings window open, and after it closed | 1.9 to 2.0 MiB private while open; 2.1 to 2.3 MiB after, having also dictated |
+| Today's settings window, for scale | 86 to 89 MiB private, 832 MiB commit, 1.1 to 1.4 s to a window: `today_ui.py`, which is the window alone in a Python process and not the installed app. |
+
+#### The UI Automation trees
+
+Read with `System.Windows.Automation` from PowerShell, for each of the 15 pages
+(`docs/research/settings-window/uia/`) and for today's 12 (`today-uia/`), today's opened by
+`bench/win/today_ui.py` on a scratch data directory. Narrator was not started.
+
+- **Every control has a name, in both.** Today's has one unnamed edit box (inside the "Add
+  app" combo); this has none.
+- **Every control that can be used is keyboard focusable, in both.**
+- **The wizard's five pages match control for control**: the same buttons, combo box, check
+  box and text, with the same names.
+- **The sidebar** is a tab list of six tabs here, and a list of nine items today, three of
+  them the group headings.
+- **Check boxes** carry Toggle with their state, **drop-downs** Value and ExpandCollapse
+  with the chosen row's words, the chip first; **the spin box** RangeValue with its limits;
+  **the progress bar** a value from 0 to 100; **list rows** SelectionItem. The live test
+  below works every one of them through those patterns and nothing else.
+- **Fewer elements**: 20 to 37 on a settings page here against 37 to 71, since Qt also lists panes,
+  groups, scroll bars and table headers. And see "scrolled out of view" above: that is
+  elements this tree is missing, not noise it is spared.
+
+#### Today's UI tests, ported and not
+
+Today's windows have 264 tests in `test_settings_ui.py`, `test_wizard.py` and
+`test_history_ui.py`, and more beside them. Here: 139 tests in `settings/`, one of which is
+the 13 keyboard checks, and in the library `recorder` (7), `jsonstore` (6), `facts` (7),
+`link` (3), `uihost` (8) and `resident` (7).
+
+Ported, as tests of the same behaviour: six panes in three groups; opening on a pane and
+being sent to another; instant apply with no OK or Cancel; every row's copy and its restart
+hint; the microphone list with its "(not connected)" row; the theme row per platform and
+the contrast reason; the overlay rows only where there is an overlay; the tier line and the
+no-tray row and footer; recording a chord from the tap, the three problems, sides, Escape,
+a second click and leaving the button, and that no key presses the button meanwhile; mode
+and minimum hold; the desktop-owned and hotkey-off variants; the model rows, the chip rule,
+recommended and warned rows by memory, cores and Metal; bring your own file, with the
+dialog cancelled and answered; the runtimes behind the disclosure; the download button,
+bar, caption, cancel, cancel once, late readings, failure, and a download found already
+running; `vocabulary.json` and `snippets.json` row by row, blank never written, rename in
+place, undo to the same place, move, filter over aliases, sort for reading only, the
+duplicate warning, both empty states, an unreadable file; every rule of App overrides:
+listing, sorting, plain-language strategies, knobs by strategy, paste without restore, add,
+duplicate add, remove with its reason and undo, restore built-ins, the Notepad note, the
+paste-shortcut warning, the picker per platform; retention and its hand-edited value; the
+unreadable-config banner and "start fresh"; the permission banner per platform; the
+wizard's order, gate, skip, cancel, download, permission step, hotkey copy per platform,
+its last page with and without a model; history's empty and no-match states, copy, detail,
+delete and delete all; the overlay's "writes nothing until Done", one write, fractions,
+reset and snap; Delete in a table, Ctrl+Z, and Tab order on every page.
+
+Not ported, with why:
+
+- **Qt's layout and paint** (about 45): column and sidebar widths, elision and tooltips for
+  long device names, separators and card borders, popup width, "painted in the theme",
+  "rows are divided by one line". They test a stylesheet and widgets this does not have.
+  The captures stand in for them.
+- **Announcements and the focus-ring filter** (`test_a11y.py`, and the wizard's "announces"
+  tests): nothing is announced here, and the ring is drawn by the control that has the
+  keyboard.
+- **What this engine has no use for** (about 30): the GPU pack page and its late hardware
+  probe, the two-engine list and the Parakeet gate, the biasing note, the hint budget.
+- **The microphone's lifetime** (about 10): listening only while the meter's page shows is
+  in `main.rs` (`Meter::follow`) and is not under test; `wants_meter` is.
+- **The stand-in pill's window** (about 8): there is no stand-in window.
+- **Divergence and sanitize notices** (4), **the row's own strategy drop-down** (2), **the
+  spin box's coalescing** (1), **the file watcher** (2): not built, or built another way,
+  as above.
+
+#### What was exercised, and how
+
+No key was typed and nothing was clicked. The Windows Security prompt from an earlier slice
+still holds beast's foreground; it was left alone and nothing here needed the foreground.
+
+- **`bench/win/windows.ps1`**, 24 checks, all passing: the resident process on a scratch
+  directory, driven by its test signals, and its windows worked through UI Automation's own
+  patterns. The tray's command opens the settings window; starting Cadent a second time
+  raises that window and starts no second; a dictation into an app with no rule falls back,
+  the resident process learns a rule, and the rule appears in the open window; the mode
+  drop-down, the spin box, the overlay check box and the theme each write `config.json` and
+  the resident process applies each with no restart; run at login switched on from the tray
+  ticks the box in the window, and unticking it takes the login entry away; the speech
+  runtime replaces the speech worker and the next dictation lands; the history window opens
+  as a second process and a new dictation appears in it; closing a window ends its process;
+  quitting Cadent closes the window still open; nothing is left running.
+- **`windows.ps1 -Wizard`**, 23 checks, all passing: a first run with no model opens the
+  wizard by itself and downloads nothing unasked; the hotkey does nothing; the model page
+  holds Next and offers Skip; Download starts the resident process's downloader and
+  progress shows; Skip leaves while it runs; Cancel stops it and what arrived is kept; the
+  download carries on from there and finishes (135 MB from Hugging Face); the hotkey page
+  can be tried and says what the pill did ("Inserted 12 words"); Finish completes setup
+  and the wizard's process is gone.
+- **Captures**: 15 pages in light, dark and contrast, and two at larger text, in
+  `docs/research/settings-window/`. Each window was opened without being activated, in the
+  corner of the screen, for about two seconds, and read with `PrintWindow`; none took the
+  foreground. A window has to be on a screen to be captured: placed off it, `PrintWindow`
+  returned a blank page.
+- **Tests**: `cargo test` in both packages on Windows, and by CI on all three.
+
+Not exercised:
+
+- **A real contrast theme.** The contrast captures are Cadent's mapping fed Windows' "High
+  Contrast Black" colours. Turning a contrast theme on would have changed Mike's screen.
+  The mapping from system colours is tested; reading them from a live contrast theme is
+  not.
+- **A real key.** Recording a chord goes through the tap and needs keys pressed; it is
+  tested from the tap's events down, and from the window's keys down, and not end to end.
+  The same for Tab on a real screen: the keyboard tests run on the toolkit's testing
+  backend.
+- **The Windows text-size setting**: the two large-text captures set the scale through
+  `CADENT_UI_SCALE`. Reading `TextScaleFactor` is not tested against a changed setting.
+- **Copy**, which writes the clipboard: tested to the point of asking the window to copy.
+- **The file dialog**, which is a system window.
+- **The meter** against a microphone: every window here ran with `CADENT_UI_NO_MIC`.
+- **Narrator** or any other screen reader.
+- **Linux and macOS**, beyond compiling and passing the tests in CI. No window was opened
+  on either.
+
+#### Try it by hand
+
+The copy at `C:\Users\djmik\cadent-bench-scratch\rs-win\try` now has `cadent-settings.exe`
+beside `cadent.exe`. Start it as before:
+
+```powershell
+& 'C:\Users\djmik\cadent-bench-scratch\rs-win\try\cadent.exe' --data-dir 'C:\Users\djmik\cadent-bench-scratch\rs-win\try\data'
+```
+
+Right-click its tray icon for "Settings…" and "History…". Starting it a second time with
+the same command opens the settings window too. "Run setup wizard" on the General page
+opens the wizard. Everything it writes is under `try\data`.
+
+#### Licence
+
+`slint` is offered under GPL-3.0, its royalty-free licence, or a paid one. The royalty-free
+licence covers a desktop app at no cost and asks for attribution: an "About Slint" mention
+in the app or a notice where it is distributed. Cadent is MIT. Nothing here adds the
+attribution; it is a decision to make before this ships, and the toolkit note did not
+raise it.
+
 ## macOS
 
 The third platform layer, behind the same traits: the same resident process does the

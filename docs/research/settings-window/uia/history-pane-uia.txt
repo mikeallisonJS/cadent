@@ -1,0 +1,20 @@
+Window "Cadent — Settings" focusable [Window,Transform]
+  Tab "Settings sections" [Selection]
+    TabItem "General" focusable [SelectionItem]
+    TabItem "Hotkeys" focusable [SelectionItem]
+    TabItem "Speech & cleanup" focusable [SelectionItem]
+    TabItem "Vocabulary & snippets" focusable [SelectionItem]
+    TabItem "App overrides" focusable [SelectionItem]
+    TabItem "History" selected focusable [SelectionItem]
+  Text "History"
+  Text "Keep dictations for"
+  Text "Older transcripts are deleted the next time Cadent starts, and now"
+  ComboBox "Keep dictations for" value='Keep forever' focusable [Selection,Value,ExpandCollapse]
+  Text "RECENT DICTATIONS"
+  List "Recent dictations" [Selection]
+    ListItem "2026-12-30 16:41, code.exe, The quick brown fox jumps over the lazy dog." selected focusable [SelectionItem]
+    ListItem "2026-12-30 15:39, slack.exe, remember to email the release notes to the team before friday" focusable [SelectionItem]
+    ListItem "2026-12-30 14:37, windowsterminal.exe, open the pod bay doors please" focusable [SelectionItem]
+    ListItem "2026-12-30 13:36, outlook.exe, The meeting is moved to 3:30 tomorrow." focusable [SelectionItem]
+    ListItem "2026-12-30 12:34, chrome.exe, kubernetes cluster is healthy" focusable [SelectionItem]
+  Button "Copy" focusable [Invoke]

@@ -1,0 +1,10 @@
+Window "Cadent — Setup" value='' focusable [Invoke,Value,Window,Transform]
+  Text "You're set up" [Invoke]
+  Text "Step 5 of 5" [Invoke]
+  Group "" value='' [Invoke,Value]
+    Text "Microphone: System default
+Speech model: Fast — Whisper Small
+Hotkey: hold Ctrl+Win and speak." [Invoke]
+  Text "" [Invoke]
+  Button "Back" value='' focusable [Invoke,Value]
+  Button "Finish" value='' focusable [Invoke,Value]

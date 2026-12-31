@@ -54,7 +54,7 @@ component PillMap inherits FocusScope {
     property <length> pill-h: 16px;
     property <length> margin: 8px;
     function place(fx: float, fy: float) {
-        root.moved(root.snap && abs(fx - 0.5) < 0.04 ? 0.5 : max(0, min(1, fx)), root.snap && fy > 0.93 ? 1.0 : max(0, min(1, fy)));
+        root.moved(max(0, min(1, fx)), max(0, min(1, fy)));
     }
     height: self.width / root.aspect;
     accessible-role: slider;

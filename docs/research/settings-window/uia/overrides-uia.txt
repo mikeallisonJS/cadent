@@ -1,0 +1,37 @@
+Window "Cadent — Settings" focusable [Window,Transform]
+  Tab "Settings sections" [Selection]
+    TabItem "General" focusable [SelectionItem]
+    TabItem "Hotkeys" focusable [SelectionItem]
+    TabItem "Speech & cleanup" focusable [SelectionItem]
+    TabItem "Vocabulary & snippets" focusable [SelectionItem]
+    TabItem "App overrides" selected focusable [SelectionItem]
+    TabItem "History" focusable [SelectionItem]
+  Text "App overrides"
+  Text "How Cadent inserts text into each app. Overrides Cadent ships, ones it learned, and ones you wrote all look alike here."
+  List "App overrides" [Selection]
+    ListItem "alacritty.exe, Paste it" focusable [SelectionItem]
+    ListItem "conhost.exe, Paste it" focusable [SelectionItem]
+    ListItem "mintty.exe, Paste it" focusable [SelectionItem]
+    ListItem "mstsc.exe, Paste it" focusable [SelectionItem]
+    ListItem "notepad.exe, Paste it" focusable [SelectionItem]
+    ListItem "openconsole.exe, Paste it" focusable [SelectionItem]
+    ListItem "wezterm-gui.exe, Paste it" focusable [SelectionItem]
+    ListItem "windowsterminal.exe, Paste it" selected focusable [SelectionItem]
+    ListItem "wt.exe, Paste it" focusable [SelectionItem]
+  Text "Strategy"
+  Text "How Cadent inserts text into windowsterminal.exe"
+  ComboBox "Strategy" value='Paste it' focusable [Selection,Value,ExpandCollapse]
+  Text "Paste shortcut"
+  Text "The shortcut this app uses to paste — e.g. ctrl+shift+v"
+  Edit "Paste shortcut" value='ctrl+shift+v' focusable [Value,Text]
+  Text "Wait before restoring the clipboard"
+  Spinner "Wait before restoring the clipboard" value='150' range=150[0..5000] focusable [Value,RangeValue]
+  Text "Put my clipboard back afterwards"
+  CheckBox "Put my clipboard back afterwards" toggle=On focusable [Toggle]
+  Edit "Add app" value='' help='app.exe' focusable [Value,Text]
+  ComboBox "Running apps" value='' focusable [Selection,Value,ExpandCollapse]
+  Button "Add app" focusable [Invoke]
+  Button "Remove" focusable [Invoke]
+  Text "9 app overrides"
+  Button "Restore built-in overrides" focusable [Invoke]
+  Button "Open config.json" focusable [Invoke]

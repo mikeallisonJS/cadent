@@ -26,6 +26,22 @@ pub const NAV: [(&str, &str, &str); 6] = [
     ("history", "History", "PRIVACY"),
 ];
 
+/// How near the centre line or the bottom margin a dragged pill has to come
+/// before it is pulled onto it, as a fraction of the screen.
+const SNAP: f64 = 0.04;
+
+/// Soft-snap to the centre and to the bottom margin, where snapping is on.
+/// A pill dragged well away from both is left where it was put.
+pub fn snapped(x: f64, y: f64, snap: bool) -> (f64, f64) {
+    if !snap {
+        return (x, y);
+    }
+    (
+        if (x - 0.5).abs() < SNAP { 0.5 } else { x },
+        if y > 1.0 - SNAP * 1.5 { 1.0 } else { y },
+    )
+}
+
 #[derive(Default)]
 pub struct Settings {
     pub pane: usize,
@@ -191,7 +207,7 @@ impl Settings {
             "map" => {
                 let mut parts = text.split(',').filter_map(|part| part.trim().parse::<f64>().ok());
                 if let (Some(x), Some(y), true) = (parts.next(), parts.next(), self.moving.is_some()) {
-                    let at = (x.clamp(0.0, 1.0), y.clamp(0.0, 1.0));
+                    let at = snapped(x.clamp(0.0, 1.0), y.clamp(0.0, 1.0), ctx.config.overlay_snap);
                     self.moving = Some(at);
                     ctx.shell.tell(ToResident::PreviewPill {
                         on: true,
@@ -539,6 +555,28 @@ mod tests {
             (raw["overlay_anchor_x"].clone(), raw["overlay_anchor_y"].clone()),
             (json!(0.5), json!(1.0))
         );
+    }
+
+    #[test]
+    fn snapping_pulls_to_the_guides_and_a_far_drag_is_left_alone() {
+        assert_eq!(snapped(0.52, 0.5, true), (0.5, 0.5));
+        assert_eq!(snapped(0.3, 0.97, true), (0.3, 1.0));
+        assert_eq!(snapped(0.3, 0.6, true), (0.3, 0.6));
+        assert_eq!(snapped(0.52, 0.97, false), (0.52, 0.97));
+        let (mut ctx, log) = ctx("settings-snap");
+        let mut settings = Settings::new(&mut ctx, "");
+        settings.act(&mut ctx, "overlay_move", 0, "");
+        settings.act(&mut ctx, "map", 0, "0.51,0.98");
+        assert_eq!(
+            log.borrow().told.last(),
+            Some(&ToResident::PreviewPill {
+                on: true,
+                at: Some((0.5, 1.0))
+            })
+        );
+        ctx.set(&[("overlay_snap", json!(false))]);
+        settings.act(&mut ctx, "map", 0, "0.51,0.98");
+        assert_eq!(find(&settings.modal(&ctx).1, "map").x, 0.51);
     }
 
     #[test]

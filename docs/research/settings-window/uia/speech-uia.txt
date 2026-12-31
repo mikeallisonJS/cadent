@@ -1,0 +1,32 @@
+Window "Cadent — Settings" focusable [Window,Transform]
+  Tab "Settings sections" [Selection]
+    TabItem "General" focusable [SelectionItem]
+    TabItem "Hotkeys" focusable [SelectionItem]
+    TabItem "Speech & cleanup" selected focusable [SelectionItem]
+    TabItem "Vocabulary & snippets" focusable [SelectionItem]
+    TabItem "App overrides" focusable [SelectionItem]
+    TabItem "History" focusable [SelectionItem]
+  Text "Speech & cleanup"
+  Text "SPEECH RECOGNITION"
+  Text "Speech model"
+  Text "Everything runs on this PC. Nothing is uploaded."
+  Text "Speech engine restarts when you pick a model (~2 s)"
+  ComboBox "Speech model" value='Recommended, Fast and accurate — Parakeet v2, Accurate everyday dictation, and quick.  ·  475 MB' focusable [Selection,Value,ExpandCollapse]
+  Button "Download model" focusable [Invoke]
+  Text "AI CLEANUP"
+  Text "Clean up transcripts before inserting them"
+  Text "A local LLM removes filler words and fixes punctuation"
+  CheckBox "Clean up transcripts before inserting them" toggle=Off focusable [Toggle]
+  Text "Cleanup model"
+  Text "Bigger models clean up better and take longer"
+  Text "The cleanup model reloads when you change this (~3 s)"
+  ComboBox "Cleanup model" value='Recommended, Best quality — Qwen3 4B, Best cleanup quality. Adds the most delay.  ·  2.5 GB' focusable [Selection,Value,ExpandCollapse]
+  Button "Hide advanced" focusable [Invoke]
+  Text "Speech runtime"
+  Text "Automatic uses the graphics card and falls back to the processor if it can't."
+  Text "Speech engine restarts when you pick a model (~2 s)"
+  ComboBox "Speech runtime" value='Automatic — use the GPU if it works' focusable [Selection,Value,ExpandCollapse]
+  Text "Cleanup runtime"
+  Text "Cleanup is much faster on a graphics card."
+  Text "The cleanup model reloads when you change this (~3 s)"
+  ComboBox "Cleanup runtime" value='Automatic — use the GPU if it works' focusable [Selection,Value,ExpandCollapse]

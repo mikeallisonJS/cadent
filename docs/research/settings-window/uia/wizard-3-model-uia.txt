@@ -1,0 +1,13 @@
+Window "Cadent — Setup" focusable [Window,Transform]
+  Text "Speech model"
+  Text "Step 3 of 5"
+  Text "Cadent downloads one speech model from Hugging Face. After that it never touches the network to transcribe."
+  Text "Model"
+  Text "Runs on the graphics card where one works, and on the processor where it doesn't."
+  ComboBox "Model" value='Recommended, Fast and accurate — Parakeet v2, Accurate everyday dictation, and quick.  ·  475 MB' focusable [Selection,Value,ExpandCollapse]
+  Button "Download model" focusable [Invoke]
+  Text "No connection right now? Skip this for now — Cadent stays in the tray with dictation off, and you can download a model later from Settings › Speech & cleanup."
+  Text ""
+  Button "Back" focusable [Invoke]
+  Button "Skip for now" focusable [Invoke]
+  Button "Next" focusable disabled [Invoke]

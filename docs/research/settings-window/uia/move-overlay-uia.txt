@@ -1,0 +1,7 @@
+Window "Cadent — Settings" focusable [Window,Transform]
+  Group "Move overlay"
+    Text "Move overlay"
+    Text "Drag the pill to where you want it, then choose Done."
+    Slider "Overlay position" value='50% across, 100% down' focusable [Value]
+    Button "Reset" focusable [Invoke]
+    Button "Done" focusable [Invoke]

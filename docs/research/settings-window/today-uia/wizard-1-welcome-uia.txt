@@ -1,0 +1,8 @@
+Window "Cadent — Setup" value='' focusable [Invoke,Value,Window,Transform]
+  Text "Welcome to Cadent" [Invoke]
+  Text "Step 1 of 5" [Invoke]
+  Group "" value='' [Invoke,Value]
+    Text "Hold a key, speak, release — Cadent types what you said. Everything runs on this PC; nothing you dictate is uploaded." [Invoke]
+  Text "" [Invoke]
+  Button "Back" value='' focusable disabled [Invoke,Value]
+  Button "Next" value='' focusable [Invoke,Value]
