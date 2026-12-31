@@ -10,7 +10,10 @@ mod ffi;
 mod focus;
 mod input;
 pub mod leash;
+pub mod login;
+mod overlay;
 mod pasteboard;
+mod pill;
 pub mod shell;
 pub mod testing;
 
@@ -45,7 +48,7 @@ pub fn create() -> Result<Platform, String> {
         clipboard: Arc::new(pasteboard::DarwinClipboard),
         focused_app: Arc::new(focus::DarwinFocusedApp),
         hotkey_tap: Arc::new(input::DarwinHotkeyTap::default()),
-        pill: Some(Arc::new(shell::DarwinPill)),
+        pill: Some(Arc::new(overlay::DarwinPill)),
         tray_ink_is_dark: false,
     })
 }
@@ -65,6 +68,7 @@ fn block_resident_signals() {
             libc::SIGWINCH,
             libc::SIGURG,
             libc::SIGIO,
+            login::SHOW_SIGNAL,
         ] {
             libc::sigaddset(&mut set, signal);
         }

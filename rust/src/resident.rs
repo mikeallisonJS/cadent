@@ -49,7 +49,8 @@ enum Event {
     Window(Window, Option<ToResident>),
     /// A key from the tap, while a window has asked to hear them.
     Captured(u32, bool),
-    /// Cadent was started a second time.
+    /// Cadent was started a second time. Linux has no way to say so yet.
+    #[cfg_attr(target_os = "linux", allow(dead_code))]
     Show,
     Quit,
 }
@@ -81,6 +82,17 @@ extern "C" fn taken_by_sigwait(_signal: libc::c_int) {}
 fn watch_signals(events: Sender<Event>) {
     let test_signals = std::env::var_os("CADENT_TEST_SIGNALS").is_some();
     let mut wanted = vec![libc::SIGTERM, libc::SIGINT];
+    #[cfg(target_os = "macos")]
+    {
+        let show = platform::darwin::login::SHOW_SIGNAL;
+        unsafe {
+            libc::signal(
+                show,
+                taken_by_sigwait as extern "C" fn(libc::c_int) as libc::sighandler_t,
+            )
+        };
+        wanted.push(show);
+    }
     if test_signals {
         let menu_stand_ins = [libc::SIGWINCH, libc::SIGURG, libc::SIGIO];
         for signal in menu_stand_ins {
@@ -108,6 +120,8 @@ fn watch_signals(events: Sender<Event>) {
                 libc::SIGWINCH => Event::Tray(Command::ToggleCleanup),
                 libc::SIGURG => Event::Tray(Command::TogglePause),
                 libc::SIGIO => Event::Tray(Command::ToggleAutostart),
+                #[cfg(target_os = "macos")]
+                platform::darwin::login::SHOW_SIGNAL => Event::Show,
                 _ => Event::Quit,
             };
             if events.send(event).is_err() {

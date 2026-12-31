@@ -1,24 +1,20 @@
-//! What Cadent shows on macOS, all of it on the main thread: the status item
-//! with its menu, and the overlay pill.
+//! The status item and its menu, kept on the main thread.
 //!
 //! The mark goes to the menu bar as a template image, so macOS picks the ink
-//! (ADR 0006). The pill is a panel that never takes the focus and lets every
-//! click through.
+//! (ADR 0006). The menu is today's, in today's order, with ticks for what is
+//! switched on.
 
-use crate::platform::{Pill, PillState};
 use crate::tray::{Command, Mark, Silhouette, View};
 use dispatch2::DispatchQueue;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
-use objc2::{define_class, msg_send, sel, AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly};
+use objc2::{define_class, msg_send, sel, AnyThread, MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
-    NSBackingStoreType, NSBezierPath, NSBitmapImageFileType, NSBitmapImageRep, NSColor,
-    NSDeviceRGBColorSpace, NSImage, NSMenu, NSMenuItem, NSPanel, NSScreen, NSStatusBar, NSStatusItem,
-    NSStatusWindowLevel, NSView, NSWindow, NSWindowCollectionBehavior, NSWindowOcclusionState,
-    NSWindowStyleMask,
+    NSBitmapImageFileType, NSBitmapImageRep, NSDeviceRGBColorSpace, NSImage, NSMenu, NSMenuItem, NSStatusBar,
+    NSStatusItem, NSView, NSWindow, NSWindowOcclusionState,
 };
-use objc2_foundation::{NSDictionary, NSObject, NSPoint, NSRect, NSSize, NSString};
-use std::cell::{Cell, RefCell};
+use objc2_foundation::{NSDictionary, NSObject, NSSize, NSString};
+use std::cell::RefCell;
 use std::path::Path;
 use std::sync::mpsc::Sender;
 
@@ -26,13 +22,9 @@ use std::sync::mpsc::Sender;
 const MARK_POINTS: f64 = 18.0;
 const SQUARE_STATUS_ITEM: f64 = -2.0;
 
-const PILL_WIDTH: f64 = 72.0;
-const PILL_HEIGHT: f64 = 28.0;
-const PILL_ABOVE_DOCK: f64 = 24.0;
-
 /// Run `work` on the main thread, soon. Nothing happens in a process that
 /// has no AppKit loop, which is every test.
-fn on_main(work: impl FnOnce(MainThreadMarker) + Send + 'static) {
+pub(crate) fn on_main(work: impl FnOnce(MainThreadMarker) + Send + 'static) {
     DispatchQueue::main().exec_async(move || {
         if let Some(mtm) = MainThreadMarker::new() {
             work(mtm);
@@ -51,7 +43,6 @@ struct Shown {
 thread_local! {
     static SHOWN: RefCell<Option<Shown>> = const { RefCell::new(None) };
     static COMMANDS: RefCell<Option<Sender<Command>>> = const { RefCell::new(None) };
-    static PILL: RefCell<Option<(Retained<NSPanel>, Retained<PillView>)>> = const { RefCell::new(None) };
 }
 
 fn send(command: Command) {
@@ -84,6 +75,26 @@ define_class!(
             send(Command::CancelDownload);
         }
 
+        #[unsafe(method(toggleAutostart:))]
+        fn toggle_autostart(&self, _sender: Option<&AnyObject>) {
+            send(Command::ToggleAutostart);
+        }
+
+        #[unsafe(method(openSettings:))]
+        fn open_settings(&self, _sender: Option<&AnyObject>) {
+            send(Command::OpenSettings);
+        }
+
+        #[unsafe(method(openHistory:))]
+        fn open_history(&self, _sender: Option<&AnyObject>) {
+            send(Command::OpenHistory);
+        }
+
+        #[unsafe(method(runSetup:))]
+        fn run_setup(&self, _sender: Option<&AnyObject>) {
+            send(Command::RunSetup);
+        }
+
         #[unsafe(method(askPermission:))]
         fn ask_permission(&self, _sender: Option<&AnyObject>) {
             send(Command::AskPermission);
@@ -95,46 +106,6 @@ define_class!(
         }
     }
 );
-
-define_class!(
-    #[unsafe(super(NSView))]
-    #[thread_kind = MainThreadOnly]
-    #[name = "CadentPillView"]
-    #[ivars = Cell<PillState>]
-    struct PillView;
-
-    impl PillView {
-        #[unsafe(method(drawRect:))]
-        fn draw_rect(&self, _dirty: NSRect) {
-            let bounds = self.bounds();
-            let (w, h) = (bounds.size.width, bounds.size.height);
-            NSColor::colorWithSRGBRed_green_blue_alpha(0.11, 0.11, 0.13, 0.92).setFill();
-            NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(bounds, h / 2.0, h / 2.0).fill();
-            for (centre, radius, colour) in pill_dots(self.ivars().get(), w, h) {
-                NSColor::colorWithSRGBRed_green_blue_alpha(colour[0], colour[1], colour[2], 1.0).setFill();
-                NSBezierPath::bezierPathWithOvalInRect(NSRect::new(
-                    NSPoint::new(centre - radius, h / 2.0 - radius),
-                    NSSize::new(radius * 2.0, radius * 2.0),
-                ))
-                .fill();
-            }
-        }
-    }
-);
-
-/// The dots of a pill `w` by `h`: one red dot while recording, three grey
-/// ones while the text is on its way. Shape says which, as it does in the
-/// tray, and the sizes are the ones the Windows pill is painted with.
-pub(crate) fn pill_dots(state: PillState, w: f64, h: f64) -> Vec<(f64, f64, [f64; 3])> {
-    match state {
-        PillState::Hidden => Vec::new(),
-        PillState::Recording => vec![(w / 2.0, h * 0.21, [0.90, 0.29, 0.29])],
-        PillState::Working => [-1.0, 0.0, 1.0]
-            .iter()
-            .map(|step| (w / 2.0 + step * h * 0.36, h * 0.11, [0.72, 0.72, 0.76]))
-            .collect(),
-    }
-}
 
 /// A silhouette as premultiplied RGBA: black at the mark's coverage, which is
 /// all a template image is read for.
@@ -197,33 +168,87 @@ fn draw(mtm: MainThreadMarker, shown: &mut Shown) {
     }
     let menu = &shown.menu;
     menu.removeAllItems();
-    let status = menu_item(mtm, &view.status, None);
-    status.setEnabled(false);
-    menu.addItem(&status);
-    menu.addItem(&NSMenuItem::separatorItem(mtm));
-    let cleanup = if view.cleanup {
-        "Stop cleaning up transcripts (AI)"
-    } else {
-        "Clean up transcripts (AI)"
-    };
-    let mut actions = vec![
-        (view.pause_label(), sel!(togglePause:)),
-        (cleanup, sel!(toggleCleanup:)),
-    ];
+    for entry in menu_entries(&shown.view, crate::uihost::window_executable().is_file()) {
+        let item = match entry {
+            Entry::Separator => NSMenuItem::separatorItem(mtm),
+            Entry::Status(text) => {
+                let item = menu_item(mtm, &text, None);
+                item.setEnabled(false);
+                item
+            }
+            Entry::Action(title, command, ticked) => {
+                let item = menu_item(mtm, title, Some(selector_for(command)));
+                unsafe { item.setTarget(Some(&shown.target)) };
+                item.setState(if ticked { 1 } else { 0 });
+                item
+            }
+        };
+        menu.addItem(&item);
+    }
+}
+
+#[derive(Debug, PartialEq)]
+pub(crate) enum Entry {
+    Status(String),
+    Separator,
+    /// A title, what choosing it asks for, and whether it carries a tick.
+    Action(&'static str, Command, bool),
+}
+
+/// The menu, in today's order: the status line, "Finish setup…" while the
+/// wizard is owed, cleanup and pause as ticks, the two windows where they
+/// are installed, the way to the Accessibility grant while it is owed, start
+/// at login, and quit.
+pub(crate) fn menu_entries(view: &View, windows_installed: bool) -> Vec<Entry> {
+    let mut entries = vec![Entry::Status(view.status.clone()), Entry::Separator];
+    if view.setup_owed {
+        entries.push(Entry::Action("Finish setup…", Command::RunSetup, false));
+    }
+    entries.push(Entry::Action(
+        "Clean up transcripts (AI)",
+        Command::ToggleCleanup,
+        view.cleanup,
+    ));
+    entries.push(Entry::Action(
+        "Pause dictation",
+        Command::TogglePause,
+        view.paused,
+    ));
     if view.downloading {
-        actions.push(("Cancel download", sel!(cancelDownload:)));
+        entries.push(Entry::Action("Cancel download", Command::CancelDownload, false));
     }
     if view.permission_owed {
-        actions.push(("Open System Settings", sel!(askPermission:)));
+        entries.push(Entry::Action(
+            "Open System Settings",
+            Command::AskPermission,
+            false,
+        ));
     }
-    actions.push(("Quit Cadent", sel!(quit:)));
-    for (title, action) in actions {
-        if title == "Quit Cadent" {
-            menu.addItem(&NSMenuItem::separatorItem(mtm));
-        }
-        let item = menu_item(mtm, title, Some(action));
-        unsafe { item.setTarget(Some(&shown.target)) };
-        menu.addItem(&item);
+    if windows_installed {
+        entries.push(Entry::Separator);
+        entries.push(Entry::Action("Settings…", Command::OpenSettings, false));
+        entries.push(Entry::Action("History…", Command::OpenHistory, false));
+    }
+    if let Some((label, enabled)) = view.autostart {
+        entries.push(Entry::Separator);
+        entries.push(Entry::Action(label, Command::ToggleAutostart, enabled));
+    }
+    entries.push(Entry::Separator);
+    entries.push(Entry::Action("Quit", Command::Quit, false));
+    entries
+}
+
+fn selector_for(command: Command) -> objc2::runtime::Sel {
+    match command {
+        Command::TogglePause => sel!(togglePause:),
+        Command::ToggleCleanup => sel!(toggleCleanup:),
+        Command::ToggleAutostart => sel!(toggleAutostart:),
+        Command::CancelDownload => sel!(cancelDownload:),
+        Command::AskPermission => sel!(askPermission:),
+        Command::OpenSettings => sel!(openSettings:),
+        Command::OpenHistory => sel!(openHistory:),
+        Command::RunSetup => sel!(runSetup:),
+        Command::Quit => sel!(quit:),
     }
 }
 
@@ -267,68 +292,9 @@ pub(crate) fn hide_tray() {
     });
 }
 
-fn make_pill(mtm: MainThreadMarker) -> (Retained<NSPanel>, Retained<PillView>) {
-    let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(PILL_WIDTH, PILL_HEIGHT));
-    let panel = NSPanel::initWithContentRect_styleMask_backing_defer(
-        NSPanel::alloc(mtm),
-        frame,
-        NSWindowStyleMask::Borderless | NSWindowStyleMask::NonactivatingPanel,
-        NSBackingStoreType::Buffered,
-        false,
-    );
-    unsafe { panel.setReleasedWhenClosed(false) };
-    panel.setLevel(NSStatusWindowLevel);
-    panel.setOpaque(false);
-    panel.setBackgroundColor(Some(&NSColor::clearColor()));
-    panel.setHasShadow(false);
-    panel.setIgnoresMouseEvents(true);
-    panel.setHidesOnDeactivate(false);
-    panel.setCollectionBehavior(
-        NSWindowCollectionBehavior::CanJoinAllSpaces
-            | NSWindowCollectionBehavior::Stationary
-            | NSWindowCollectionBehavior::IgnoresCycle
-            | NSWindowCollectionBehavior::FullScreenAuxiliary,
-    );
-    let view = PillView::alloc(mtm).set_ivars(Cell::new(PillState::Hidden));
-    let view: Retained<PillView> = unsafe { msg_send![super(view), initWithFrame: frame] };
-    panel.setContentView(Some(&view));
-    (panel, view)
-}
-
-fn draw_pill(mtm: MainThreadMarker, state: PillState) {
-    PILL.with_borrow_mut(|pill| {
-        if state == PillState::Hidden {
-            if let Some((panel, view)) = pill {
-                view.ivars().set(state);
-                panel.orderOut(None);
-            }
-            return;
-        }
-        let (panel, view) = pill.get_or_insert_with(|| make_pill(mtm));
-        if let Some(screen) = NSScreen::mainScreen(mtm) {
-            let area = screen.visibleFrame();
-            panel.setFrameOrigin(NSPoint::new(
-                area.origin.x + (area.size.width - PILL_WIDTH) / 2.0,
-                area.origin.y + PILL_ABOVE_DOCK,
-            ));
-        }
-        view.ivars().set(state);
-        view.setNeedsDisplay(true);
-        panel.orderFrontRegardless();
-    });
-}
-
-pub struct DarwinPill;
-
-impl Pill for DarwinPill {
-    fn show(&self, state: PillState) {
-        on_main(move |mtm| draw_pill(mtm, state));
-    }
-}
-
 /// Save a view's own drawing as a PNG: what AppKit paints for it, without
 /// reading the screen.
-fn save_drawing(view: &NSView, path: &Path) {
+pub(crate) fn save_drawing(view: &NSView, path: &Path) {
     let bounds = view.bounds();
     let Some(rep) = view.bitmapImageRepForCachingDisplayInRect(bounds) else {
         return;
@@ -343,7 +309,7 @@ fn save_drawing(view: &NSView, path: &Path) {
 
 /// A window as AppKit and the window server have it: its frame, and whether
 /// any part of it is on screen with nothing over it.
-fn describe_window(window: &NSWindow) -> String {
+pub(crate) fn describe_window(window: &NSWindow) -> String {
     let frame = window.frame();
     format!(
         "window={} x={:.0} y={:.0} w={:.0} h={:.0} level={} visible={} unobscured_on_screen={}",
@@ -386,33 +352,6 @@ pub(crate) fn describe_tray(mtm: MainThreadMarker, pictures: Option<&Path>) -> S
     })
 }
 
-/// The pill, for the test driver: where it is, whether it is on screen, and
-/// that it can neither take the focus nor a click.
-pub(crate) fn describe_pill(_mtm: MainThreadMarker, pictures: Option<&Path>) -> String {
-    PILL.with_borrow(|pill| match pill {
-        None => "pill: never shown".to_string(),
-        Some((panel, view)) => {
-            let state = view.ivars().get();
-            if let (Some(dir), true) = (pictures, state != PillState::Hidden) {
-                save_drawing(view, &dir.join(format!("pill-{state:?}.png").to_lowercase()));
-            }
-            format!(
-                "pill: state={state:?} {} can_become_key={} is_key={} ignores_mouse={} opaque={} nonactivating={}",
-                describe_window(panel),
-                panel.canBecomeKeyWindow(),
-                panel.isKeyWindow(),
-                panel.ignoresMouseEvents(),
-                panel.isOpaque(),
-                panel.styleMask().contains(NSWindowStyleMask::NonactivatingPanel),
-            )
-        }
-    })
-}
-
-pub(crate) fn pill_for_tests(mtm: MainThreadMarker, state: PillState) {
-    draw_pill(mtm, state);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -443,18 +382,63 @@ mod tests {
         assert_eq!(widths, vec![16, 20, 24, 32, 48]);
     }
 
+    fn view() -> View {
+        View {
+            status: "Cadent — ready".into(),
+            ..View::starting()
+        }
+    }
+
     #[test]
-    fn the_pill_says_its_state_by_shape() {
-        assert!(pill_dots(PillState::Hidden, PILL_WIDTH, PILL_HEIGHT).is_empty());
-        let recording = pill_dots(PillState::Recording, PILL_WIDTH, PILL_HEIGHT);
-        assert_eq!(recording.len(), 1);
-        assert_eq!(recording[0].0, PILL_WIDTH / 2.0);
-        let working = pill_dots(PillState::Working, PILL_WIDTH, PILL_HEIGHT);
-        assert_eq!(working.len(), 3);
-        assert!(working.iter().all(|dot| dot.1 < recording[0].1));
-        assert!(
-            working[0].0 - working[0].1 > PILL_HEIGHT / 2.0,
-            "the dots stay inside the capsule's straight part"
+    fn the_menu_is_todays_in_todays_order() {
+        let titles = |view: &View, windows: bool| -> Vec<String> {
+            menu_entries(view, windows)
+                .into_iter()
+                .map(|entry| match entry {
+                    Entry::Status(text) => text,
+                    Entry::Separator => "-".into(),
+                    Entry::Action(title, _, ticked) => format!("{}{title}", if ticked { "✓" } else { "" }),
+                })
+                .collect()
+        };
+        assert_eq!(
+            titles(&view(), false),
+            [
+                "Cadent — ready",
+                "-",
+                "Clean up transcripts (AI)",
+                "Pause dictation",
+                "-",
+                "Quit"
+            ]
+        );
+        let busy = View {
+            cleanup: true,
+            paused: true,
+            downloading: true,
+            permission_owed: true,
+            setup_owed: true,
+            autostart: Some(("Start at login", true)),
+            ..view()
+        };
+        assert_eq!(
+            titles(&busy, true),
+            [
+                "Cadent — ready",
+                "-",
+                "Finish setup…",
+                "✓Clean up transcripts (AI)",
+                "✓Pause dictation",
+                "Cancel download",
+                "Open System Settings",
+                "-",
+                "Settings…",
+                "History…",
+                "-",
+                "✓Start at login",
+                "-",
+                "Quit"
+            ]
         );
     }
 }

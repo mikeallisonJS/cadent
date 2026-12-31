@@ -117,7 +117,7 @@ impl View {
         }
     }
 
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
     pub(crate) fn pause_label(&self) -> &'static str {
         if self.paused {
             "Resume dictation"

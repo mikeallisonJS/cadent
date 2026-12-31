@@ -121,7 +121,9 @@ pub trait Autostart: Send + Sync {
 pub fn autostart() -> Option<Box<dyn Autostart>> {
     #[cfg(windows)]
     return Some(Box::new(win32::autostart::RunKey::for_this_app()));
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    return Some(Box::new(darwin::login::LaunchAgent::for_this_app()));
+    #[cfg(not(any(windows, target_os = "macos")))]
     None
 }
 
@@ -130,7 +132,9 @@ pub fn autostart() -> Option<Box<dyn Autostart>> {
 pub fn single_instance() -> bool {
     #[cfg(windows)]
     return win32::autostart::claim_single_instance();
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    return darwin::login::claim_single_instance();
+    #[cfg(not(any(windows, target_os = "macos")))]
     true
 }
 
@@ -140,7 +144,9 @@ pub fn single_instance() -> bool {
 pub fn raise_running() -> bool {
     #[cfg(windows)]
     return win32::testing::raise_show();
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    return darwin::login::raise_running();
+    #[cfg(not(any(windows, target_os = "macos")))]
     false
 }
 

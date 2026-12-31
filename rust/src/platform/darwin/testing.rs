@@ -8,9 +8,9 @@ use super::ffi::{
 };
 use super::focus::{accessibility_granted, frontmost, identity, screen_locked, secure_input_notice};
 use super::input::post_chord;
-use super::shell;
+use super::{overlay, shell};
 use crate::keys::{keys_for, mac_keycode_for_keysym};
-use crate::platform::PillState;
+use crate::pill::{self, State};
 use dispatch2::DispatchQueue;
 use objc2::rc::Retained;
 use objc2::runtime::AnyClass;
@@ -319,14 +319,39 @@ pub fn shown_check(pictures: Option<PathBuf>) -> i32 {
                 println!("{}", shell::describe_tray(mtm, pictures.as_deref()));
             }));
         }
-        for state in [PillState::Recording, PillState::Working, PillState::Hidden] {
+        let frames = [
+            ("recording", pill::frame(State::Recording, false, "")),
+            ("recording-cleanup", pill::frame(State::Recording, true, "")),
+            ("transcribing", pill::frame(State::Transcribing, false, "")),
+            ("cleaning", pill::frame(State::Cleaning, true, "")),
+            ("paused", pill::frame(State::Paused, false, "")),
+            ("cancelled", pill::frame(State::Cancelled, false, "")),
+            ("failure", pill::frame(State::Failure, false, "")),
+            (
+                "failure-long",
+                pill::frame(
+                    State::Failure,
+                    false,
+                    "The speech model is still loading, try again in a moment",
+                ),
+            ),
+            ("hidden", pill::frame(State::Hidden, false, "")),
+        ];
+        let level = crate::audio::Level::default();
+        let heard = level.clone();
+        on_main(Box::new(move |_| {
+            crate::platform::Pill::set_level(&overlay::DarwinPill, heard)
+        }));
+        for (name, frame) in frames {
             let pictures = pictures.clone();
-            on_main(Box::new(move |mtm| shell::pill_for_tests(mtm, state)));
-            std::thread::sleep(Duration::from_millis(900));
+            let state = frame.state;
+            level.set(if name == "recording" { 0.2 } else { 0.0 });
+            on_main(Box::new(move |mtm| overlay::show(mtm, frame)));
+            std::thread::sleep(Duration::from_millis(700));
             on_main(Box::new(move |mtm| {
-                println!("{}", shell::describe_pill(mtm, pictures.as_deref()));
+                println!("{}", overlay::describe(mtm, pictures.as_deref(), name));
             }));
-            std::thread::sleep(Duration::from_millis(100));
+            std::thread::sleep(Duration::from_millis(300));
             let front = frontmost_pid();
             println!(
                 "  after {state:?}: frontmost_unchanged={} cadent_in_front={}",

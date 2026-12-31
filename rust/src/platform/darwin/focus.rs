@@ -4,7 +4,7 @@ use super::ffi::{AXIsProcessTrusted, CGSessionCopyCurrentDictionary, IsSecureEve
 use crate::platform::FocusedApp;
 use objc2::rc::{autoreleasepool, Retained};
 use objc2::runtime::AnyObject;
-use objc2_app_kit::{NSRunningApplication, NSWorkspace};
+use objc2_app_kit::{NSApplicationActivationPolicy, NSRunningApplication, NSWorkspace};
 use objc2_foundation::{NSDictionary, NSNumber, NSString};
 
 pub const UNKNOWN_APP: &str = "unknown";
@@ -86,6 +86,28 @@ impl FocusedApp for DarwinFocusedApp {
         accessibility_granted()
     }
 
+    /// The apps a person can see and aim at (ADR 0004): those with a Dock
+    /// icon, by name, each with the identity an override is keyed by.
+    fn running_apps(&self) -> Vec<(String, String)> {
+        autoreleasepool(|_| {
+            let mut apps: Vec<(String, String)> = NSWorkspace::sharedWorkspace()
+                .runningApplications()
+                .iter()
+                .filter(|app| app.activationPolicy() == NSApplicationActivationPolicy::Regular)
+                .map(|app| (identity(&app), app.localizedName()))
+                .filter(|(identity, _)| identity != UNKNOWN_APP)
+                .map(|(identity, name)| {
+                    (
+                        name.map(|n| n.to_string()).unwrap_or_else(|| identity.clone()),
+                        identity,
+                    )
+                })
+                .collect();
+            apps.sort_by_key(|(name, _)| name.to_lowercase());
+            apps
+        })
+    }
+
     fn injection_blocked(&self) -> Option<String> {
         if !accessibility_granted() {
             return Some(ACCESSIBILITY_MISSING.to_string());
@@ -109,6 +131,18 @@ mod tests {
         let me = NSRunningApplication::currentApplication();
         let name = identity(&me);
         assert!(!name.is_empty() && !name.contains('/'), "{name}");
+    }
+
+    #[test]
+    fn the_running_apps_are_named_and_keyed_and_in_order() {
+        let apps = DarwinFocusedApp.running_apps();
+        assert!(apps
+            .iter()
+            .all(|(name, identity)| !name.is_empty() && !identity.is_empty()));
+        let names: Vec<String> = apps.iter().map(|(name, _)| name.to_lowercase()).collect();
+        let mut sorted = names.clone();
+        sorted.sort();
+        assert_eq!(names, sorted);
     }
 
     #[test]
