@@ -11,6 +11,9 @@
 
 use std::io::Read;
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 /// The argument that turns the executable into a leash holder.
 pub const ARGUMENT: &str = "hold-leash";
@@ -57,33 +60,71 @@ pub fn hold(pid: i32) -> i32 {
     0
 }
 
-/// The resident process's end of a leash. Dropped in the ordinary way, it
-/// ends the holder first, so a child that was already ended by hand is not
-/// killed a second time by pid.
+/// How often the resident process looks whether its holder is still there.
+const WATCH: Duration = Duration::from_millis(250);
+
+fn start_holder(child_pid: u32) -> std::io::Result<Child> {
+    Command::new(std::env::current_exe()?)
+        .arg(ARGUMENT)
+        .arg(child_pid.to_string())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+}
+
+/// The resident process's end of a leash. A holder that dies by itself is
+/// replaced within a quarter of a second, so that killing the holder and
+/// then the resident process does not leave the child behind. Dropped in the
+/// ordinary way, the leash ends its holder first, so a child that was
+/// already ended by hand is not killed a second time by pid.
 struct Leash {
-    holder: Child,
+    let_go: Arc<AtomicBool>,
+    holder: Arc<Mutex<Child>>,
 }
 
 impl Drop for Leash {
     fn drop(&mut self) {
-        let _ = self.holder.kill();
-        let _ = self.holder.wait();
+        self.let_go.store(true, Ordering::SeqCst);
+        if let Ok(mut holder) = self.holder.lock() {
+            let _ = holder.kill();
+            let _ = holder.wait();
+        }
+    }
+}
+
+fn keep_a_holder(child_pid: u32, let_go: Arc<AtomicBool>, holder: Arc<Mutex<Child>>) {
+    while !let_go.load(Ordering::SeqCst) {
+        std::thread::sleep(WATCH);
+        let Ok(mut current) = holder.lock() else { return };
+        if let_go.load(Ordering::SeqCst) {
+            return;
+        }
+        if matches!(current.try_wait(), Ok(Some(_))) {
+            match start_holder(child_pid) {
+                Ok(replacement) => {
+                    crate::warn!("platform: the cleanup child's leash holder was gone; another has it");
+                    *current = replacement;
+                }
+                Err(e) => crate::warn!("platform: the leash holder could not be replaced: {e}"),
+            }
+        }
     }
 }
 
 /// Start a holder for `child`. `None` when one could not be started, and
 /// then the child outlives a resident process that is killed outright.
 pub fn adopt(child: &Child) -> Option<Box<dyn std::any::Any + Send>> {
-    let executable = std::env::current_exe().ok()?;
-    let holder = Command::new(executable)
-        .arg(ARGUMENT)
-        .arg(child.id().to_string())
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn();
-    match holder {
-        Ok(holder) => Some(Box::new(Leash { holder })),
+    let child_pid = child.id();
+    match start_holder(child_pid) {
+        Ok(first) => {
+            let (let_go, holder) = (Arc::new(AtomicBool::new(false)), Arc::new(Mutex::new(first)));
+            let (watching, watched) = (let_go.clone(), holder.clone());
+            let _ = std::thread::Builder::new()
+                .name("cadent-leash".into())
+                .spawn(move || keep_a_holder(child_pid, watching, watched));
+            Some(Box::new(Leash { let_go, holder }))
+        }
         Err(e) => {
             crate::warn!("platform: a child could not be tied to this process: {e}");
             None

@@ -26,9 +26,10 @@ up; kill -KILL $PID; after
 echo "== SIGKILL to the resident process in the middle of a cleanup"
 up; kill -USR1 $PID; sleep 0.4; kill -USR2 $PID; sleep 0.25; kill -KILL $PID; after
 
-echo "== SIGKILL to the leash holder alone, then to the resident process: the one case with nothing left to end the child"
-up; ORPHAN=$(pgrep -P $PID -f "llama-server --model"); kill -KILL $(pgrep -P $PID -f "hold-leash"); sleep 1; echo "   running: [$(names)]"; kill -KILL $PID; after
-kill -KILL $ORPHAN; sleep 1; echo "   the script ended the orphan itself: left running $(left)"
+echo "== SIGKILL to the leash holder alone, then, a second later, to the resident process"
+up; FIRST=$(pgrep -P $PID -f "hold-leash"); kill -KILL $FIRST; sleep 1
+echo "   running: [$(names)]  the holder is a new one: $([ "$(pgrep -P $PID -f hold-leash)" != "$FIRST" ] && echo yes || echo no)"
+kill -KILL $PID; after
 
 echo "== SIGKILL to llama-server; then a dictation"
 up; kill -KILL $(pgrep -P $PID -f "llama-server --model"); sleep 1
