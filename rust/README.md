@@ -1795,19 +1795,153 @@ Did not run, and why:
   stand-in device.
 - **Anything that needs a hand.** No key was pressed by a person and nothing was clicked.
 
-What Mike would do to close those, and what he should see:
+What only a person can do is in one list now: "By hand, on the Mac", at the end of this
+section.
 
-1. Run `~/bench-agentx/target/release/cadent --data-dir ~/bench-agentx/data-try` from a
-   terminal in T3 Code. A microphone mark appears in the menu bar.
-2. Click the mark. The menu reads, in order: a status line, "Clean up transcripts (AI)",
-   "Pause dictation", "Settings…", "History…", "Start at login", "Quit".
-3. Choose "Settings…". The window in `screen-settings.png` comes to the front.
-4. Click into any text editor, hold Ctrl+Cmd, say a sentence, let go. The pill appears
-   above the Dock with moving bars while the keys are held, and the sentence is pasted
-   where the cursor was. That is the one path no test here covered with a real key.
-5. Choose "Quit". The mark goes, and Activity Monitor shows no `cadent` or
-   `cadent-speech`.
+### Fifth slice: what stood between the draft and a beta
 
+The Mac's screen was locked for this slice so far. What needs a window in front is written,
+tested as far as a test reaches, and marked where it has not been seen working.
+
+#### Built
+
+- **A Mac's menu bar for Cadent's windows** (`settings/src/mac_menu.rs`). The toolkit's own
+  menu had the application's items and nothing else. Now: the application menu (About
+  Cadent in the settings window, Hide, Hide Others, Show All, Quit), **Edit** (Undo, Redo,
+  Cut, Copy, Paste, Select All) and **Window** (Close with Cmd+W, Minimise with Cmd+M,
+  Zoom). Close and Minimise go to the window the ordinary way. The toolkit draws its own
+  text boxes, so AppKit has nobody to send Copy to: each Edit item hands its command to the
+  window as the keys of its shortcut, pressing Command for it only when nobody is holding
+  Command already.
+- **"About Cadent…" in the status item's menu**, under "History…" as on Windows. It opens
+  the settings window on its About page, which carries Slint's attribution. Raised the way
+  the menu item raises it, the window opened with `--pane about` and the page was captured.
+  This keeps the royalty-free licence possible on macOS as well; it chooses nothing.
+- **The level meter has a role**: a progress indicator named "Microphone level", whose
+  value is the newest bar out of a hundred. That is the shared markup.
+- **The About page finds its licences inside a bundle** (`Contents/Resources/licenses`) as
+  well as beside the program.
+- **`bench/mac/live_keys.py`**: gives the text box on the App overrides page the keyboard
+  through the accessibility API, sends letters, Cmd+A, Cmd+C, Cmd+V, Cmd+Z, Cmd+X and Cmd+W
+  into that window only, reads the menus and the box back, and puts the clipboard back.
+
+#### A click on a notification
+
+Not built, because there is no notification on macOS to click.
+
+- The notification Windows leads to its rule from is the one for a rule Cadent learned.
+  macOS never learns a rule (ADR 0001), so that notice never fires here.
+- Cadent's other notices go to the log on macOS, and a failure is on the pill. To show
+  them as notifications macOS needs three things: an app bundle with an identifier, since
+  `UNUserNotificationCenter` has nothing to file an unbundled process under; the user's
+  permission, which is a prompt the first time and so could not be tried here; and a
+  delegate in the resident process to hear the click. A Developer ID is not needed for
+  any of it; an ad-hoc bundle can ask.
+
+#### Third-party notices
+
+The shared script is not on the branch. What is there, `packaging/windows/
+crate_licenses.py`, walks the Windows target only and sits in the Windows package. No
+second one was written. The bundle carries Cadent's licence, llama.cpp's and the one in
+`rust/LICENSES`, in `Contents/Resources/licenses`, and not yet the crates' or Slint's.
+
+#### The package job in CI
+
+`.github/workflows/rust.yml` has no package job yet, so no macOS row was added. When it
+is there the row is three commands: the workspace build with Metal, `packaging/macos/
+build_app.sh` against llama.cpp's release asset fetched by a pinned tag, and
+`scripts/build_dmg.py --app`, with the disk image uploaded as an artifact.
+
+#### macOS against today's app
+
+`docs/research/rust-parity.md` is not on the branch yet. This is its macOS column, in its
+four words, each from a run or a test named in this section.
+
+| Behaviour of today's app | macOS | From |
+|---|---|---|
+| Hold Ctrl+Cmd to dictate, either hand's keys | present | live, keys posted by a driver; not a hand |
+| Tap-or-hold and toggle modes, minimum hold | present | shared tests; only hold was run live |
+| A chord of your own, recorded in the window | partial | the tap and the recorder are tested apart; never recorded end to end |
+| The cleanup chord | present | live |
+| Capture from the default microphone | present | live |
+| Capture from a chosen microphone | partial | the device list is read; none but the default was opened |
+| Parakeet v2 on the GPU, the processor beneath | present | Metal, measured; today's app has the processor only |
+| The 110M model for slow machines | present | shared ladder; not run here |
+| faster-whisper rows | not planned | the engine replaces them |
+| Download a model at first run, resume, checksum | partial | shared code, run on Windows; not on a Mac |
+| Unload an idle model | present | measured |
+| Paste by default, clipboard put back | present | live |
+| A transcript kept out of clipboard managers | present | live, the transient marker |
+| Type instead, by override | present | live |
+| Per-app overrides by bundle identifier | present | live |
+| Notify-only apps | present | live |
+| Never learning a rule by itself | present | by construction (ADR 0001) |
+| Say so when Accessibility is missing | present | bundle with no grant: it waits, and says so |
+| Say so when a password field has the keys | present | seen under the lock screen |
+| Leave the transcript on the clipboard when all fails | present | shared tests |
+| AI cleanup on the GPU | present | Metal, measured beside today's |
+| Vocabulary and snippets | present | shared, held to today's answers |
+| History, retention, search, delete | present | shared; the window opened |
+| The mark in the menu bar, three states by shape | present | seen |
+| Today's tray menu, with ticks | present | tested; never clicked |
+| Tray notifications | missing | see above |
+| Today's pill: glyph, meter, labels, themes | present | seen, the meter on a real voice level |
+| Move the pill | present | the window's card and the placement are tested; never dragged |
+| Settings, six panes and About | present | opened, captured, trees read |
+| The first-run wizard, with its Accessibility page | present | opened; its download was not run |
+| The history window | present | opened |
+| Cmd+W, Edit and Window menus | present | written and tested as data; not yet seen with a key |
+| The open panel for a model file | present | written; a system window, not opened |
+| Increase Contrast, Reduce Motion | present | read; neither was switched on |
+| VoiceOver | partial | every control named in the tree; never heard |
+| One Cadent at a time; a second launch shows the first | present | run |
+| Start at login | partial | the agent is written and removed, in scratch; macOS never ran it |
+| An app with no Dock icon, its own identifier and data | present | bundle, smoke-tested from scratch |
+| A signed, notarised disk image | missing | ad hoc only |
+| Intel Macs | not planned | as today |
+
+#### By hand, on the Mac
+
+What only Mike can do, in one place. Nothing here was done for him, and nothing asks macOS
+for a grant until he does.
+
+**The build from the terminal, which borrows T3 Code's grants.**
+
+1. Run `~/bench-agentx/target/release/cadent --data-dir ~/bench-agentx/data-try`. A
+   microphone mark appears in the menu bar. This configuration really pastes.
+2. Click the mark. The menu reads, top to bottom: a status line, "Clean up transcripts
+   (AI)", "Pause dictation", "Settings…", "History…", "About Cadent…", "Start at login",
+   "Quit". Do not choose "Start at login" here: it would write the agent for real.
+3. Click into a text editor, hold Ctrl+Cmd, say a sentence, let go. The pill appears above
+   the Dock with bars that follow the voice, and the sentence is pasted at the cursor.
+4. Choose "Settings…". With the window in front the menu bar reads Cadent, Edit, Window.
+   Type in "Add app" on App overrides; Cmd+A, Cmd+C, Cmd+V and Cmd+Z do what they do
+   anywhere; Cmd+W closes the window and the mark stays.
+5. Choose "About Cadent…": the settings window opens on About, with the Slint badge.
+6. Choose "Quit". The mark goes; Activity Monitor shows no `cadent` or `cadent-speech`.
+
+**The bundle, with grants of its own.** `~/bench-agentx/package/Cadent Rust.app` must be
+started with a scratch data directory, or it uses `~/Library/Application Support/Cadent
+Rust`: `open --env CADENT_DATA_DIR=$HOME/bench-agentx/data-try "$HOME/bench-agentx/package/
+Cadent Rust.app"`.
+
+7. The mark appears with its exclamation shape, and the menu offers "Open System
+   Settings". Choose it; in Privacy & Security, Accessibility, switch "Cadent Rust" on.
+   Within two seconds the mark changes to its ready shape.
+8. Hold Ctrl+Cmd and speak. macOS asks whether "Cadent Rust" may use the microphone, with
+   the sentence from its `Info.plist`. Before it is answered the tray still opens and Quit
+   still quits; that is the fix no test here could show against the real prompt. Allow,
+   and dictate again: the sentence is pasted.
+9. Rebuilding the bundle makes a new ad-hoc signature, and both grants are asked for again.
+
+**Settings only Mike can change.**
+
+10. System Settings, Accessibility, Display, Increase Contrast, then open Cadent's
+    settings: the window draws in the system's own colours and the Theme row says why.
+11. Reduce Motion, in the same place: the window's animations stop.
+12. VoiceOver (Cmd+F5) on Cadent's settings: each control is read with its name; the
+    sidebar as tabs, "Hotkey mode" as a pop-up button with its value, the meter as
+    "Microphone level".
 
 ## Linux, second slice
 
