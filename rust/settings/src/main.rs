@@ -518,7 +518,7 @@ where
     }
     #[cfg(target_os = "macos")]
     let menu_timer = {
-        let (weak, act) = (ui.as_weak(), act.clone());
+        let (weak, act, step) = (ui.as_weak(), act.clone(), step.clone());
         let about_page = (std::any::TypeId::of::<S>() == std::any::TypeId::of::<settings::Settings>())
             .then(|| settings::NAV.iter().position(|(id, _, _)| *id == "about"))
             .flatten();
@@ -528,10 +528,24 @@ where
             Duration::from_millis(0),
             move || {
                 let weak = weak.clone();
-                let on_about = about_page.map(|page| {
-                    let act = act.clone();
-                    Box::new(move || act("nav", page as i32, "")) as Box<dyn Fn()>
-                });
+                let on_about: Option<Box<dyn Fn()>> = match about_page {
+                    Some(page) => {
+                        let act = act.clone();
+                        Some(Box::new(move || act("nav", page as i32, "")))
+                    }
+                    None if linked => {
+                        let step = step.clone();
+                        Some(Box::new(move || {
+                            step(&|state: &mut Running<S>| {
+                                state.ctx.shell.tell(ToResident::Open {
+                                    window: Window::Settings,
+                                    pane: "about".into(),
+                                })
+                            })
+                        }))
+                    }
+                    None => None,
+                };
                 mac_menu::install(
                     Box::new(move |command, command_held| {
                         if let Some(ui) = weak.upgrade() {

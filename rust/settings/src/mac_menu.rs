@@ -120,8 +120,10 @@ pub enum Line {
     Theirs(&'static str, &'static str, &'static str, bool),
 }
 
-/// The three menus, in the order a Mac lays them out. `about` is there only
-/// for the settings window, which is the window that has an About page.
+/// The three menus, in the order a Mac lays them out. `about` leads to the
+/// About page: in the settings window by turning to it, and from the wizard
+/// and the history view by asking the resident process for that window. A
+/// window opened by hand with no resident process has nobody to ask.
 pub fn menus(about: bool) -> Vec<(&'static str, Vec<Line>)> {
     let mut app = Vec::new();
     if about {

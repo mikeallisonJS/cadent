@@ -17,7 +17,7 @@ crate's own.
 | `accesskit_macos` | MIT OR Apache-2.0 | `LICENSE-MIT`, `LICENSE-APACHE` | the same files as `accesskit`, whose repository it is part of |
 | `objc2`, `block2`, `objc-sys`, `objc2-encode` | MIT | `LICENSE-MIT.txt` | `github.com/madsmtm/objc2`, branch `main` |
 | `dispatch2`, `objc2-app-kit`, `objc2-audio-toolbox`, `objc2-core-audio`, `objc2-core-audio-types`, `objc2-core-foundation`, `objc2-core-graphics`, `objc2-core-text`, `objc2-foundation`, `objc2-quartz-core` | Zlib OR Apache-2.0 OR MIT (the 0.2 versions of `objc2-app-kit` and `objc2-foundation`: MIT) | `LICENSE-MIT.txt`, `LICENSE-APACHE.txt`, `LICENSE-ZLIB.txt` | `github.com/madsmtm/objc2`, branch `main` |
-| `dispatch` | MIT | `LICENSE-MIT.txt` | written here: `github.com/SSheldon/rust-dispatch` publishes no licence file. It is the MIT text with the author its `Cargo.toml` names |
+| `dispatch` | MIT | `LICENSE-MIT.txt` | The project, `github.com/SSheldon/rust-dispatch`, publishes no licence file and no copyright line: its repository holds none, and its README names neither. The body is the MIT licence's standard text, from `github.com/spdx/license-list-data`, `text/MIT.txt`, unchanged. Its one placeholder line, "Copyright (c) <year> <copyright holders>", reads "Copyright (c) Steven Sheldon": the name is the `authors` field of the crate's `Cargo.toml` at 0.2.0, which also states `license = "MIT"`, and no year is given because none is stated anywhere |
 | `llama.cpp` (the `llama-server` release) | MIT, and what it bundles | `LICENSE`, `LICENSE-jsonhpp`, `LICENSE-shaderc` | `github.com/ggml-org/llama.cpp`, tag `b13842`, `LICENSE` and `licenses/` |
 
 Fetched on 2026-12-31 from the branch named, not from the tag of the version pinned in
