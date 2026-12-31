@@ -9,5 +9,5 @@ S=${CADENT_SCRATCH:-$HOME/bench-agentx}; D=$S/data-$1; CLIP=$2; shift 2
 grep -q '"injection_method": "notify-only"' "$D/config.json" || { echo "$D/config.json must be notify-only" >&2; exit 2; }
 MIC="CADENT_FAKE_MIC=$S/audio/$CLIP.wav"; [ "$CLIP" = mic ] && MIC="CADENT_REAL_MIC=1"
 env CADENT_DATA_DIR="$D" "$MIC" CADENT_TEST_SIGNALS=1 CADENT_ONLY_APP=cadent CADENT_LAUNCH_AGENTS_DIR="$S/launch-agents" "$@" \
-  ${CADENT_BIN:-$S/target/release/cadent} ${CADENT_ARGS:-} >> "$D/run.log" 2>&1 &
+  "${CADENT_BIN:-$S/target/release/cadent}" ${CADENT_ARGS:-} >> "$D/run.log" 2>&1 &
 echo $!

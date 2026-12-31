@@ -118,8 +118,9 @@ impl View {
     }
 }
 
-/// Where the tray has no notification of its own yet, the words go to the
-/// log. Windows shows them from its icon.
+/// Windows shows a notice from its icon and Linux through the desktop's
+/// notification service. macOS writes it to the log and, from the app
+/// bundle, hands it to Notification Center.
 #[cfg(not(windows))]
 impl Tray {
     pub fn notify(&self, title: &str, body: &str, tone: Tone) {
@@ -127,6 +128,8 @@ impl Tray {
         crate::platform::linux::notify(title, body, tone == Tone::Warning);
         #[cfg(not(target_os = "linux"))]
         crate::info!("notice ({tone:?}): {title}: {body}");
+        #[cfg(target_os = "macos")]
+        crate::platform::darwin::notices::post(title, body);
     }
 }
 

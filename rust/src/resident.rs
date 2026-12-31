@@ -86,7 +86,8 @@ extern "C" fn taken_by_sigwait(_signal: libc::c_int) {}
 /// With `CADENT_TEST_SIGNALS` set, SIGUSR1 and SIGUSR2 stand in for the
 /// hotkey going down and up, which is how the bench drives a dictation, and
 /// SIGWINCH, SIGURG and SIGIO for the tray's cleanup, pause and login items,
-/// and SIGXCPU, SIGVTALRM and SIGPROF for its settings, history and setup.
+/// SIGXCPU, SIGVTALRM and SIGPROF for its settings, history and setup, and
+/// SIGXFSZ for its cancel download.
 #[cfg(unix)]
 fn watch_signals(events: Sender<Event>) {
     let test_signals = std::env::var_os("CADENT_TEST_SIGNALS").is_some();
@@ -110,6 +111,7 @@ fn watch_signals(events: Sender<Event>) {
             libc::SIGVTALRM,
             libc::SIGPROF,
             libc::SIGXCPU,
+            libc::SIGXFSZ,
         ];
         for signal in menu_stand_ins {
             unsafe {
@@ -139,6 +141,7 @@ fn watch_signals(events: Sender<Event>) {
                 libc::SIGXCPU => Event::Tray(Command::OpenSettings),
                 libc::SIGVTALRM => Event::Tray(Command::OpenHistory),
                 libc::SIGPROF => Event::Tray(Command::RunSetup),
+                libc::SIGXFSZ => Event::Tray(Command::CancelDownload),
                 #[cfg(target_os = "macos")]
                 platform::darwin::login::SHOW_SIGNAL => Event::Show,
                 #[cfg(target_os = "macos")]

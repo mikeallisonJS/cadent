@@ -11,6 +11,7 @@ mod focus;
 mod input;
 pub mod leash;
 pub mod login;
+pub mod notices;
 mod overlay;
 mod pasteboard;
 mod pill;
@@ -71,6 +72,7 @@ fn block_resident_signals() {
             libc::SIGVTALRM,
             libc::SIGPROF,
             libc::SIGXCPU,
+            libc::SIGXFSZ,
             login::SHOW_SIGNAL,
             login::ABOUT_SIGNAL,
         ] {

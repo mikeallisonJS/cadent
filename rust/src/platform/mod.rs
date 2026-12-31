@@ -186,12 +186,15 @@ pub enum Asked {
 
 /// Hear those asks. On Linux a second launch knocks on a socket beside the
 /// lock, and the tray's menu and the notification service answer on threads
-/// of their own; elsewhere the OS delivers all three another way and this
-/// hears nothing. Called once, by the Cadent that won `single_instance`.
+/// of their own. On macOS Notification Center hands over a click on a
+/// notice, and the other two arrive as signals. On Windows the OS delivers
+/// all three another way and this hears nothing. Called once, by the Cadent that won `single_instance`.
 pub fn on_asked(heard: impl Fn(Asked) + Send + Sync + 'static) {
     #[cfg(target_os = "linux")]
     linux::on_asked(heard);
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "macos")]
+    darwin::notices::on_asked(heard);
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     let _ = heard;
 }
 

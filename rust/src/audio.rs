@@ -138,6 +138,11 @@ fn open(wanted: Option<&str>, max_samples: usize, level: &Level) -> Result<Captu
         match device.build_input_stream(config, on_data, on_error, None) {
             Ok(stream) => {
                 stream.play().map_err(|e| e.to_string())?;
+                let name = device
+                    .description()
+                    .map(|d| d.name().to_string())
+                    .unwrap_or_default();
+                crate::info!("audio: recording from {name:?} at {rate} Hz");
                 return Ok(Capture {
                     _stream: stream,
                     samples,
