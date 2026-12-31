@@ -258,13 +258,15 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             cmake pkg-config libasound2-dev libdbus-1-dev \
-            libfontconfig1-dev libxkbcommon-dev zstd
+            libfontconfig1-dev libxkbcommon-dev libvulkan-dev zstd
 
-      # The same SDK version as the Windows row, for its headers, its shader
-      # compiler and a loader to link against: Ubuntu 24.04's own are two
-      # years older than the engine's shaders were written for. Unpacked into
-      # the runner's temporary folder; nothing is installed system-wide. The
-      # package does not ship the loader, and the worker starts without one.
+      # The same SDK version as the Windows row, for its headers and its
+      # shader compiler: Ubuntu 24.04's own are two years older than the
+      # engine's shaders were written for. Unpacked into the runner's
+      # temporary folder; nothing is installed system-wide. The Linux SDK has
+      # no loader in it, so the build links against Ubuntu's (`libvulkan-dev`,
+      # above), from which the worker takes nothing: it defines the functions
+      # the engine names and starts without a loader.
       - name: Fetch the Vulkan SDK (Linux)
         if: matrix.system == 'linux'
         run: |
@@ -284,7 +286,6 @@ jobs:
           {
             echo "VULKAN_SDK=$root"
             echo "CMAKE_PREFIX_PATH=$root"
-            echo "LIBRARY_PATH=$root/lib"
           } >> "$GITHUB_ENV"
           echo "$root/bin" >> "$GITHUB_PATH"
 
@@ -326,9 +327,14 @@ jobs:
           chmod +x "$RUNNER_TEMP/appimagetool"
 
       # The preview's identity is compiled in, so the package sits beside an
-      # installed Cadent with a desktop id and a data folder of its own.
+      # installed Cadent with a desktop id and a data folder of its own. On
+      # Linux the engine is otherwise built for the processor it is built on
+      # (`-march=native`), which here would be the runner's; with that off it
+      # asks for AVX2, FMA, F16C and BMI2 and nothing newer.
       - name: Build the tarball and the AppImage (Linux)
         if: matrix.system == 'linux'
+        env:
+          TRANSCRIBE_CMAKE_ARGS: -DGGML_NATIVE=OFF
         run: |
           . rust/packaging/linux/identity.env
           (cd rust && cargo build --release --locked --workspace)
