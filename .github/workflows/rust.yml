@@ -342,7 +342,7 @@ jobs:
           (cd rust && cargo build --release --locked --workspace)
           APPIMAGETOOL="$RUNNER_TEMP/appimagetool" APPIMAGE_RUNTIME="$RUNNER_TEMP/appimage-runtime" \
             rust/packaging/linux/build.sh rust/target/release "$RUNNER_TEMP/llama/llama-b13842" \
-            "$GITHUB_WORKSPACE/rust-package" 0.0.0
+            "$GITHUB_WORKSPACE/rust-package"
 
       # Fails where the glibc floor is above ADR 0011's, or where the speech
       # worker is linked against the Vulkan loader, which a machine may not
@@ -350,10 +350,11 @@ jobs:
       - name: Show what each executable needs to start (Linux)
         if: matrix.system == 'linux'
         run: |
-          rust/packaging/linux/needs.sh rust-package/cadent-rs-0.0.0-x86_64 2.39
+          app=$(ls -d rust-package/cadent-rs-*-x86_64)
+          rust/packaging/linux/needs.sh "$app" 2.39
           ldconfig -p | grep -c libvulkan || echo "this runner has no Vulkan loader"
           code=0
-          rust-package/cadent-rs-0.0.0-x86_64/cadent-speech bring-over \
+          "$app/cadent-speech" bring-over \
             --from "$RUNNER_TEMP/llama" --to "$RUNNER_TEMP/no-such-folder" || code=$?
           echo "the worker started and left with $code"
           [ "$code" -lt 126 ]

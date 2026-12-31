@@ -1,5 +1,5 @@
 #!/bin/sh
-# usage: build.sh <release-dir> <llama-dir> <out-dir> [version]
+# usage: build.sh <release-dir> <llama-dir> <out-dir> [version]   the version is rust/Cargo.toml's unless given
 #   <release-dir>  cargo's release directory, holding cadent, cadent-speech and cadent-settings built with the
 #                  preview's identity compiled in (identity.env beside this script; `. identity.env` before cargo)
 #   <llama-dir>    llama.cpp's published Ubuntu Vulkan build, unpacked: llama-server, its libraries and its LICENSE
@@ -7,8 +7,10 @@
 # With APPIMAGETOOL and APPIMAGE_RUNTIME naming appimagetool and the type-2 runtime file, the AppImage is made too.
 # It installs nothing, signs nothing and publishes nothing.
 set -eu
-REL=$1; LLAMA=$2; OUT=$3; VERSION=${4:-0.0.0}
+REL=$1; LLAMA=$2; OUT=$3
 H=$(cd "$(dirname "$0")" && pwd); RUST=$(cd "$H/../.." && pwd); REPO=$(cd "$RUST/.." && pwd)
+# One number for the files' names and the About page: the crate's, unless one is given.
+VERSION=${4:-$(sed -n 's/^version *= *"\(.*\)"/\1/p' "$RUST/Cargo.toml" | head -1)}
 . "$H/identity.env"
 NAME=cadent-rs-$VERSION-x86_64; APP=$OUT/$NAME
 for exe in cadent cadent-speech cadent-settings; do [ -x "$REL/$exe" ] || { echo "no $exe in $REL" >&2; exit 2; }; done
@@ -21,6 +23,8 @@ install -m755 "$REL/cadent-speech" "$REL/cadent-settings" "$APP/"
 cp -a "$LLAMA"/llama-server "$LLAMA"/libllama-server-impl.so* "$LLAMA"/libllama.so* "$LLAMA"/libllama-common.so* "$LLAMA"/libmtmd.so* \
   "$LLAMA"/libggml.so* "$LLAMA"/libggml-base.so* "$LLAMA"/libggml-vulkan.so* "$LLAMA"/libggml-cpu-*.so "$APP/llama-server/"
 python3 "$RUST/packaging/notices.py" "$APP/licenses" --target x86_64-unknown-linux-gnu --llama-server "$LLAMA"
+# Slint draws the windows under its royalty-free licence, which the About page meets; its three texts ship with it.
+[ "$(find "$APP/licenses/crates" -path '*/slint-*/LICENSES/*' -type f | wc -l)" -ge 3 ] || { echo "slint's licence texts are not in the package" >&2; exit 1; }
 # What a package installs system-wide. A tarball or an AppImage that is simply run writes its own on first run instead.
 mkdir -p "$APP/share/applications"
 "$APP/cadent-rs" desktop-entry /opt/cadent-rs/cadent-rs > "$APP/share/applications/$CADENT_APP_ID.desktop"
