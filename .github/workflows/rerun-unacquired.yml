@@ -129,21 +129,52 @@ jobs:
             exit 0
           fi
 
-          # The actor is checked after the newest run of each ref is picked, so
-          # a newer run somebody else started still counts as superseding.
-          for workflow in test.yml build-installer-macos.yml; do
-            starved=$(gh api --method GET "repos/$REPO/actions/workflows/$workflow/runs" \
-              -F per_page=100 \
-              --jq '.workflow_runs
-                | group_by(.head_branch)[] | max_by(.id)
-                | select(.actor.login == "github-actions[bot]")
+          # Every page is read before the newest run of each ref is picked: a
+          # run and the one that superseded it can be on different pages.
+          # GitHub re-runs nothing older than 30 days, so the list stops there.
+          #
+          # `test` keys its concurrency on github.ref, which the API does not
+          # report. Event, repository and branch together stand in for it: a
+          # pull request and a manual run on its branch have different refs.
+          #
+          # The actor is checked last, so a newer run somebody else started
+          # still counts as superseding.
+          list_starved() {
+            gh api --paginate --method GET "repos/$REPO/actions/workflows/$1/runs" \
+              -F per_page=100 -f created=">=$(date -u -d '30 days ago' +%F)" \
+              --jq '.workflow_runs[]
+                | {id, event, head_branch, repo: .head_repository.id, actor: .actor.login,
+                   conclusion, run_attempt, run_started_at}' |
+              jq -rs 'group_by([.event, .repo, .head_branch])[] | max_by(.id)
+                | select(.actor == "github-actions[bot]")
                 | select(.conclusion == "failure" or .conclusion == "cancelled")
                 | select(.run_attempt < 3)
                 | select((.run_started_at | fromdate) > (now - 86400))
-                | "\(.id)\t\(.run_attempt)"')
+                | "\(.id)\t\(.run_attempt)"'
+          }
+
+          # One failed call must not keep the sweep from the other runs, so
+          # failures are collected and turn the job red at the end.
+          failed=0
+          for workflow in test.yml build-installer-macos.yml; do
+            if ! starved=$(list_starved "$workflow"); then
+              echo "::error::Could not list the runs of $workflow."
+              failed=1
+              continue
+            fi
             while IFS=$'\t' read -r run attempt; do
               [ -n "$run" ] || continue
-              rerun_if_unacquired "$run" "$attempt"
+              # Not `if ! rerun_if_unacquired`: bash ignores `set -e` inside a
+              # function called as a condition.
+              set +e
+              (set -e; rerun_if_unacquired "$run" "$attempt")
+              status=$?
+              set -e
+              if [ "$status" -ne 0 ]; then
+                echo "::error::Could not check or re-run run $run of $workflow."
+                failed=1
+              fi
             done <<< "$starved"
             echo "Swept $workflow."
           done
+          exit "$failed"
