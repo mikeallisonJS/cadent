@@ -4,6 +4,8 @@
     python atspi_act.py tree APP_NAME
     python atspi_act.py set APP_NAME ROLE TEXT [IN]   put TEXT into the first editable element of ROLE, inside the one named IN
     python atspi_act.py press APP_NAME ROLE NAME      the first action of the element of ROLE named NAME
+    python atspi_act.py fill APP_NAME ROLE NAME TEXT  put TEXT into the element of ROLE named NAME
+    python atspi_act.py focus APP_NAME ROLE NAME      give that element the keyboard focus
 
 It only ever touches the accessibility bus of the session it is run in.
 """
@@ -78,6 +80,10 @@ def main():
         return 1
     if verb == "set":
         print("set:", node.get_editable_text_iface().set_text_contents(sys.argv[4]))
+    elif verb == "fill":
+        print("fill:", node.get_editable_text_iface().set_text_contents(sys.argv[5]))
+    elif verb == "focus":
+        print("focus:", node.get_component_iface().grab_focus())
     else:
         print("press:", node.get_action_iface().do_action(0))
     return 0
