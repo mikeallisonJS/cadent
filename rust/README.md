@@ -1405,8 +1405,7 @@ Everything else arrives through shared code.
 - **The focus ring.** The Linux thread gave `Ring` its control's size. Captured on Windows
   before and after that change, by Tab into the settings window, in light and dark
   (`bench/win/ring.ps1`): before it, Windows too drew the ring as a dot in the middle of a
-  button and a combo box, and as nothing visible round a text field; after it, a whole
-  ring round each. The sidebar's ring, which names its own size, is the same pixel for
+  button, a combo box and a text field; after it, a whole ring round each. The sidebar's ring, which names its own size, is the same pixel for
   pixel. So the change fixed Windows as well, and nothing more was needed. The earlier
   Windows captures never showed it because every one was taken with the window not
   active, where nothing has the keyboard. The pictures are
