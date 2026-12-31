@@ -1034,8 +1034,8 @@ Needs Rust 1.82 or later, CMake and the Xcode command-line tools. No Vulkan SDK.
 
 ```sh
 cd rust
-cargo build --release --no-default-features --features metal
-cargo test --release --no-default-features --features metal                # 159 tests, one more with --ignored
+cargo build --release --workspace --no-default-features --features metal   # with cadent-settings
+cargo test --release --no-default-features --features metal                # 166 tests, one more with --ignored
 cargo test --release --no-default-features --features metal -- --ignored   # writes the real pasteboard, and puts it back
 ```
 
@@ -1266,8 +1266,9 @@ The cleanup child's life (`bench/mac/behave2.sh`), listing what was left running
 - `llama-server` killed: the next dictation is inserted raw, and the tray says cleanup is
   unavailable until it is toggled.
 - No crash report named `cadent` or `llama-server` was written by any of it.
-- The one gap: with the leash holder itself killed first, and then the resident process,
-  `llama-server` is left running. Nothing is left to end it.
+- With the leash holder itself killed first, the resident process starts another within a
+  quarter of a second; killed a second later, it leaves nothing running. This was the one
+  gap, closed in the fourth slice.
 
 One at a time, and at login (`bench/mac/behave3.sh`):
 
@@ -1319,16 +1320,11 @@ Not reproduced yet:
 - A restore of anything but text after a paste. Today's macOS adapter restores text only,
   so there was nothing more to bring over.
 - The wizard's and the banner's permission wording (ADR 0012); only the menu item is here.
-- The settings window: `cadent-settings` is not built here, and the menu leaves its two
-  items out while it is not beside the executable.
+- The settings window was not built here until the fourth slice, below.
 
 Could not be tested:
 
-- **The microphone.** The grant is still not determined, so the device was not opened
-  again. The meter was drawn from a level handed to it, never from a voice. The fix for the
-  held loop was tested against a stand-in device that takes 4.5 s to open, not against
-  macOS's prompt. `cpal` found the default
-  device (MacBook Pro Microphone, 48 kHz, one channel).
+- **The microphone**, until the fourth slice: see below.
 - **A key pressed by hand, and a click on the status item or its menu.** The tap saw keys
   posted by a test driver and was told to count them.
 - **ADR 0002's open question**, whether a listen-only tap hears keys with Accessibility
@@ -1381,6 +1377,192 @@ Could not be tested:
 - **A worker ended politely is treated as a failed GPU.** After `SIGTERM` to the worker the
   next dictation runs on the CPU for the rest of the session. That is the shared code's rule
   for a worker that died, and on macOS it fires for one that did not.
+
+### Fourth slice: the windows, the microphone, and a package
+
+The Mac's screen was locked for the first half of this slice and unlocked for the second.
+Nothing was typed or clicked in either.
+
+#### The windows on a Mac
+
+`cadent-settings` had compiled for macOS and passed its tests in CI, and no window had been
+opened on one. All three open: from the tray's commands (by their stand-in signals), from a
+second launch, and by hand.
+
+What macOS owed, now wired:
+
+- `settings/src/sys.rs`: the appearance (`AppleInterfaceStyle`), Increase Contrast with the
+  system's own colours, Reduce Motion, the screen's shape, the memory size, and the open
+  panel for a GGUF file. There is no system text size an app can read on macOS, as in
+  today's adapter, so the scale stays 1.
+- The three tray commands were already in the status item's menu, shown while
+  `cadent-settings` is beside the executable.
+- A tray host always exists on macOS: the menu bar. Pause and Quit stay in the menu.
+
+What was wrong on a Mac and right on Windows:
+
+- **The wizard's Accessibility page could never appear.** The wizard chose its pages when
+  it opened, from a grant it assumed was there; the resident process says how the grant
+  stands a moment later. Windows has no grant, so nothing showed it. The page now joins
+  when the grant is found missing, and a reader already past its place is not moved.
+- **"Everything runs on this PC"**, in the Speech pane, the wizard's welcome and the "may be
+  slow" chip, is today's wording on every OS. On a Mac the window says "this Mac".
+- **"Cadent types into every app, and adds one automatically if typing fails"**, under an
+  empty override list, is Windows' story. macOS pastes and never learns a rule by itself
+  (ADR 0001): "No app overrides. Cadent pastes into every app."
+- **`CADENT_UI_NO_ACTIVATE` did not hold.** A window that is not active still came to the
+  front with its app, as every app does when it starts. It took the foreground from T3 Code
+  once, for six seconds, before the switch also started the app without activating it.
+
+Right on a Mac as written, by `src/facts.rs`: Ctrl, Shift, Option and Cmd in the hotkey
+captions; ADR 0012's banner, wizard body, "Open System Settings", waiting and granted
+lines; "Start at login"; "Follows your Mac's Appearance setting"; `com.example.app` as the
+identity's placeholder; no runtime drop-down; and the app picker fed by the resident
+process's list of running apps.
+
+Where a window differs from today's macOS app, and was left:
+
+- Outside a bundle the window's process is `cadent-settings` in the menu bar, with a Dock
+  icon. Inside the bundle below both processes are "Cadent Rust" and neither has a Dock
+  icon, as today's app has none.
+- While a window is in front the menu bar holds the toolkit's app menu and nothing else:
+  no Edit menu and no Window menu. Whether Cmd+C, Cmd+V, Cmd+W and Cmd+Q do what a Mac user
+  expects was not tried, since no key was pressed.
+- The controls are the toolkit's own drawing on every OS, not AppKit's.
+- The level meter is an element with no role in the tree on the General page and the
+  wizard's microphone page, and every line of text says it can take the focus.
+
+Measured (`bench/mac/pages.sh`, `windows.sh`; memory is the window's process alone):
+
+| | |
+|---|---|
+| Settings window open | 58.2 to 59.3 MiB of footprint, 120 to 122 MiB resident, over 17 openings |
+| History open | 49.8 to 50.4 MiB of footprint |
+| Wizard open | 43.2 to 43.8 MiB of footprint |
+| After close | The process is gone: nothing |
+| Start to a window | 184 to 206 ms from starting the process, over 34 starts; 450 to 570 ms the first time after a build |
+| From the tray's command to the window saying it is shown | 370 ms, once |
+| Resident process, idle, before any window | 11.7 MiB of footprint |
+| Resident process with the settings window open, and after it closed | 11.7 MiB, and 11.7 MiB |
+| Size | `cadent-settings` is 13.7 MiB |
+| Today's settings window on this Mac | not measured: it was not opened |
+
+A window costs four times here what it costs on Windows (13 MiB private there). That is
+not the same measure, and it is still the largest thing Cadent starts besides a model. It
+leaves with the window.
+
+Evidence, in `docs/research/settings-window/mac/`: 17 pages in dark and light, each written
+by the window itself (`CADENT_UI_SNAPSHOT`), because a window under a lock screen cannot be
+read from outside; the permission banner; and the accessibility tree of each page
+(`ax/`), read through the AX API with no screen reader started.
+
+- **Every control has a name**: 44 buttons, 49 tab buttons, 8 pop-up buttons, 6 check
+  boxes, 5 lists, 3 text fields, 2 text areas, a slider and an incrementor.
+- The sidebar is a tab group of seven tab buttons, the drop-downs are pop-up buttons with
+  their chosen row as the value, the spin box is an incrementor with Increment and
+  Decrement, and check boxes carry their state.
+- The trees could only be read once the screen was unlocked. Under the lock screen the AX
+  API answers for the app and for none of its windows, a plain AppKit window included.
+
+What `windows.sh` showed, with no input: the tray's command opens the settings window
+without a second resident process; the window unticks the overlay box as it opens and
+`config.json` has it; starting Cadent a second time raises that window and starts no other;
+History and the wizard open as processes of their own; quitting Cadent closes the window
+still open; nothing is left running.
+
+The wizard's permission and microphone steps, without a prompt: the permission page was
+opened by telling the window the grant is missing (`ui.py --say`, `CADENT_UI_STEP=
+permission`). Its button would ask the resident process to run `open` on the Accessibility
+pane of System Settings; it was not pressed. The microphone page would open the device for
+its meter; every window here ran with `CADENT_UI_NO_MIC`.
+
+Not exercised: a key or a click in any window; the open panel, which is a system window;
+Increase Contrast and Reduce Motion switched on (both read "off" here; the contrast look
+is the Windows thread's sample colours, as on Windows); the app picker's list inside the
+window; the wizard's download; today's macOS windows for their trees and their memory.
+
+#### The leash and the microphone
+
+- **The leash's gap is closed.** `bench/mac/behave2.sh` kills the holder, finds a new one,
+  kills the resident process a second later, and finds nothing left running.
+- **The microphone works.** The grant for T3 Code read "authorized" this time. One guarded
+  run, inserting nowhere: 2.87 s of audio from a 3 s hold and 1.12 s from a 1.2 s hold,
+  from the MacBook's own microphone through `cpal`, 93 and 65 ms from release to text. The
+  room was not silent, so the scratch log and history of that run were deleted.
+- The fix for the held loop is still shown against a stand-in device only: with the grant
+  given there is no prompt to wait on.
+
+#### A package, built and not installed
+
+`packaging/macos/build_app.sh` lays out `Cadent Rust.app` from binaries that are already
+built, and `scripts/build_dmg.py`, with three optional arguments added and its defaults as
+they were, wraps it in today's drag-to-Applications disk image.
+
+```sh
+cargo build --release --workspace --no-default-features --features metal
+packaging/macos/build_app.sh <target>/release <unpacked llama.cpp build> <out> 0.9.0
+python ../scripts/build_dmg.py --version 0.9.0 --app "<out>/Cadent Rust.app" --stage <out>/stage --out-dir <out>
+```
+
+| | |
+|---|---|
+| Bundle identifier, name, data folder | `com.mikeallisonjs.cadent-rs`, "Cadent Rust", `~/Library/Application Support/Cadent Rust` |
+| `Info.plist` | `LSUIElement`, today's `NSMicrophoneUsageDescription`, `CadentDataFolder`, and `LSMinimumSystemVersion` 13.3, the highest among its binaries (`llama-server`'s; Cadent's own are 11.0, today's app is 15.0) |
+| Signature | Ad hoc. No identity was looked for and nothing was notarised |
+| **Disk image** | **30.5 MB**, against v0.8.0's 119 MB |
+| Bundle | 64.6 MiB |
+| of which `llama-server` and its ten libraries | 33.5 MiB |
+| `cadent-speech` | 14.3 MiB |
+| `cadent-settings` | 13.7 MiB |
+| `cadent` | 3.0 MiB |
+| Icon and licences | 0.2 MiB |
+| Models | None ship. The wizard downloads the speech model at first run (Parakeet v2, 475 MB, or the 110M model, 135 MB, on a slow processor); the cleanup model (2.5 GB) is downloaded when cleanup is first switched on |
+
+The data folder is the one thing that needed code: a bundle names it with
+`CadentDataFolder` in its `Info.plist`, and `config::data_dir` reads that. The lock file and
+the LaunchAgent's label were the prototype's own already.
+
+Smoke test, from the scratch directory, on a scratch data directory, with `open`, so that
+the bundle and not T3 Code answered for it: macOS lists both processes as "Cadent Rust",
+`com.mikeallisonjs.cadent-rs`, type UIElement, so no Dock icon; with no Accessibility grant
+the resident process logged that it is waiting for one, made no event tap and raised no
+prompt; the speech worker loaded on Metal; the settings window opened and closed; nothing
+was left running. `llama-server --list-devices` from inside the bundle lists Metal.
+
+What Mike would have to allow, and was not asked for: Accessibility for "Cadent Rust"
+(System Settings, Privacy & Security, Accessibility), and the microphone at the first
+dictation. An ad-hoc signature is its own identity each time it is made, so a rebuilt
+bundle loses both grants.
+
+Not done: the bundle was not copied to `/Applications`, not registered for login, not
+mounted and installed, and not opened from the disk image. The licence texts of `slint` and
+of the Rust crates are not in it yet; that is the Windows thread's notices work.
+
+#### What a beta beside the Python app would need, as a proposal
+
+None of this was done, and no release, signing, notarisation or tag workflow was touched.
+
+- **A tag of its own**, such as `rust-v0.9.0-beta.1`, that `tag-release.yml` does not
+  match, published as a prerelease. The bot's release PR, the changelog fragments and
+  `pyproject.toml`'s version stay the Python app's.
+- **A build job** on the macOS runner the `rust` workflow already uses: build the
+  workspace with Metal, fetch llama.cpp's release asset by a pinned tag and check its
+  SHA-256, run `build_app.sh`, then `build_dmg.py --app`.
+- **Signing from the inside out** with the Developer ID the Python app's build signs with:
+  the ten libraries, `llama-server`, the two helpers, then the bundle, all with the
+  hardened runtime. `packaging/cadent.entitlements` fits as it is for the microphone.
+  Its library-validation exemption should become unnecessary once every library carries
+  the same team's signature; that needs a build to confirm.
+- **Notarisation and stapling** of the disk image, as today's build does.
+- **Where the code sits.** `llama-server`'s libraries are in `Contents/MacOS/llama-server/`
+  because Cadent looks for the server beside its own executable. Notarisation accepts
+  signed code there; `Contents/Frameworks` is the conventional place and would need the
+  lookup to learn it.
+- **A stable identity for the grants.** With a Developer ID the Accessibility and
+  microphone grants survive an update, which an ad-hoc build's do not.
+- **Start at login** writes this bundle's executable and `--data-dir` into its own agent,
+  so the two apps can both start at login. Two Cadents with the same hotkey would both
+  dictate; the beta should say so, or default to another chord.
 
 ## Linux, second slice
 
