@@ -132,6 +132,9 @@ impl View {
 #[cfg(not(windows))]
 impl Tray {
     pub fn notify(&self, title: &str, body: &str, tone: Tone) {
+        #[cfg(target_os = "linux")]
+        crate::platform::linux::notify(title, body, tone == Tone::Warning);
+        #[cfg(not(target_os = "linux"))]
         crate::info!("notice ({tone:?}): {title}: {body}");
     }
 }

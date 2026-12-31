@@ -420,7 +420,7 @@ impl Hotkeys {
             Mode::parse(&cfg.hotkey_mode),
             cfg.min_hold_ms as f64 / 1000.0,
         )?;
-        let cleanup = TapChord::new(&platform::runnable_combo(&cfg.cleanup_hotkey, caps))
+        let cleanup = TapChord::new(&platform::runnable_cleanup_combo(&cfg.cleanup_hotkey, caps))
             .map_err(|e| crate::warn!("cleanup hotkey: {e}"))
             .ok();
         Ok((machine, cleanup))
@@ -1542,6 +1542,11 @@ fn run_loop() -> i32 {
             cfg.hotkey
         );
     }
+    platform.hotkey_tap.watch_also(
+        "cleanup",
+        "Turn Cadent's cleanup on or off",
+        &platform::runnable_cleanup_combo(&cfg.cleanup_hotkey, &caps),
+    );
     let hotkeys = match Hotkeys::new(&cfg, &caps) {
         Ok(hotkeys) => Arc::new(hotkeys),
         Err(e) => {

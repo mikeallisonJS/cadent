@@ -5,22 +5,19 @@
 //! has no grant to ask for, and no failure is swallowed: an XTEST error or an
 //! exhausted scratch keycode is an `Err`.
 
-use super::{
-    capabilities_for, Clipboard, FocusedApp, HotkeyTap, KeyEvent, Keyboard, Pill, PillState, Platform, Tier,
-};
+use super::{capabilities_for, Clipboard, FocusedApp, HotkeyTap, KeyEvent, Keyboard, Pill, Platform, Tier};
 use crate::keys::{keysym_for_char, XK_SHIFT_L};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 use x11rb::connection::{Connection, RequestConnection};
 use x11rb::protocol::record::ConnectionExt as _;
-use x11rb::protocol::shape::ConnectionExt as _;
 use x11rb::protocol::xfixes::ConnectionExt as _;
 use x11rb::protocol::xproto::{
     self, AtomEnum, ConnectionExt as _, CreateWindowAux, EventMask, PropMode, WindowClass,
 };
 use x11rb::protocol::xtest::ConnectionExt as _;
-use x11rb::protocol::{record, shape, xfixes, xtest, Event};
+use x11rb::protocol::{record, xfixes, xtest, Event};
 use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
 
@@ -647,96 +644,9 @@ impl HotkeyTap for X11HotkeyTap {
     fn request_permission(&self) {}
 }
 
-/// The overlay pill: an override-redirect bar with an empty input shape, so
-/// it never takes focus or a click. Colour says which state; the prototype
-/// draws nothing else.
-pub struct X11Pill {
-    conn: Mutex<RustConnection>,
-    window: u32,
-}
-
-const PILL_SIZE: (u16, u16) = (96, 8);
-const PILL_RECORDING: u32 = 0x00E5_4B4B;
-const PILL_WORKING: u32 = 0x0088_8888;
-
-impl X11Pill {
-    fn new() -> Result<Self, String> {
-        let (conn, screen) = connect()?;
-        let root = &conn.setup().roots[screen];
-        let window = conn.generate_id().map_err(err)?;
-        let x = (root.width_in_pixels.saturating_sub(PILL_SIZE.0) / 2) as i16;
-        let y = root.height_in_pixels.saturating_sub(PILL_SIZE.1 + 48) as i16;
-        conn.create_window(
-            0,
-            window,
-            root.root,
-            x,
-            y,
-            PILL_SIZE.0,
-            PILL_SIZE.1,
-            0,
-            WindowClass::INPUT_OUTPUT,
-            0,
-            &CreateWindowAux::new()
-                .override_redirect(1)
-                .background_pixel(PILL_RECORDING)
-                .border_pixel(0),
-        )
-        .map_err(err)?;
-        if conn
-            .extension_information(shape::X11_EXTENSION_NAME)
-            .map_err(err)?
-            .is_some()
-        {
-            conn.shape_rectangles(
-                shape::SO::SET,
-                shape::SK::INPUT,
-                xproto::ClipOrdering::UNSORTED,
-                window,
-                0,
-                0,
-                &[],
-            )
-            .map_err(err)?;
-        }
-        conn.flush().map_err(err)?;
-        Ok(X11Pill {
-            conn: Mutex::new(conn),
-            window,
-        })
-    }
-}
-
-impl Pill for X11Pill {
-    fn show(&self, state: PillState) {
-        let conn = self.conn.lock().unwrap();
-        let colour = match state {
-            PillState::Hidden => {
-                let _ = conn.unmap_window(self.window);
-                let _ = conn.flush();
-                return;
-            }
-            PillState::Recording => PILL_RECORDING,
-            PillState::Working => PILL_WORKING,
-        };
-        let _ = conn.change_window_attributes(
-            self.window,
-            &xproto::ChangeWindowAttributesAux::new().background_pixel(colour),
-        );
-        let _ = conn.map_window(self.window);
-        let _ = conn.configure_window(
-            self.window,
-            &xproto::ConfigureWindowAux::new().stack_mode(xproto::StackMode::ABOVE),
-        );
-        let _ = conn.clear_area(false, self.window, 0, 0, 0, 0);
-        let _ = conn.flush();
-        while let Ok(Some(_)) = conn.poll_for_event() {}
-    }
-}
-
 pub fn create() -> Result<Platform, String> {
     let gate = Arc::new(InjectionGate::default());
-    let pill: Option<Arc<dyn Pill>> = match X11Pill::new() {
+    let pill: Option<Arc<dyn Pill>> = match super::x11_pill::X11Pill::new() {
         Ok(pill) => Some(Arc::new(pill)),
         Err(e) => {
             crate::warn!("no overlay pill: {e}");

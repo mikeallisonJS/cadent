@@ -16,6 +16,8 @@ pub mod darwin;
 #[cfg(target_os = "linux")]
 pub mod datacontrol;
 #[cfg(target_os = "linux")]
+pub mod linux;
+#[cfg(target_os = "linux")]
 pub mod portal;
 #[cfg(target_os = "linux")]
 pub mod portal_input;
@@ -23,6 +25,8 @@ pub mod portal_input;
 pub mod win32;
 #[cfg(target_os = "linux")]
 pub mod x11;
+#[cfg(target_os = "linux")]
+pub mod x11_pill;
 
 #[cfg(target_os = "linux")]
 use std::collections::HashMap;
@@ -70,6 +74,10 @@ pub trait HotkeyTap: Send + Sync {
     /// What the desktop says is bound, where the desktop owns the binding.
     fn binding(&self) -> Option<String>;
     fn request_permission(&self);
+    /// A second chord this run listens for, under the name the desktop's own
+    /// shortcut list gives it. Called before `start`. A tap that hears every
+    /// key has nothing to do here, since its caller matches the chord.
+    fn watch_also(&self, _id: &'static str, _description: &'static str, _combo: &str) {}
     /// Stop delivering keys, after which `start` may be called again.
     fn stop(&self) {}
     /// Listen for another chord without a restart. A tap that hears every
@@ -123,7 +131,9 @@ pub fn autostart() -> Option<Box<dyn Autostart>> {
     return Some(Box::new(win32::autostart::RunKey::for_this_app()));
     #[cfg(target_os = "macos")]
     return Some(Box::new(darwin::login::LaunchAgent::for_this_app()));
-    #[cfg(not(any(windows, target_os = "macos")))]
+    #[cfg(target_os = "linux")]
+    return Some(Box::new(linux::XdgAutostart::for_this_app()));
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
     None
 }
 
@@ -134,7 +144,9 @@ pub fn single_instance() -> bool {
     return win32::autostart::claim_single_instance();
     #[cfg(target_os = "macos")]
     return darwin::login::claim_single_instance();
-    #[cfg(not(any(windows, target_os = "macos")))]
+    #[cfg(target_os = "linux")]
+    return linux::claim_single_instance();
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
     true
 }
 
@@ -202,6 +214,7 @@ pub fn detect_session(env: &HashMap<String, String>) -> Session {
 }
 
 pub const WAYLAND_DEFAULT_COMBO: &str = "<ctrl>+<cmd>+space";
+pub const WAYLAND_DEFAULT_CLEANUP_COMBO: &str = "<ctrl>+<cmd>+c";
 pub const PASTE_CHORD: &str = if cfg!(target_os = "macos") {
     "cmd+v"
 } else {
@@ -272,6 +285,17 @@ pub fn runnable_combo(combo: &str, caps: &Capabilities) -> String {
     }
 }
 
+/// The cleanup chord this run binds, by the same rule as `runnable_combo`:
+/// the shipped `<ctrl>+<shift>+<alt>` names no key, so where the desktop
+/// owns the shortcut the tier's default stands in for the run.
+pub fn runnable_cleanup_combo(combo: &str, caps: &Capabilities) -> String {
+    if caps.chords_need_key && crate::keys::is_modifier_only(combo) {
+        WAYLAND_DEFAULT_CLEANUP_COMBO.to_string()
+    } else {
+        combo.to_string()
+    }
+}
+
 pub struct Platform {
     pub capabilities: Capabilities,
     pub keyboard: Arc<dyn Keyboard>,
@@ -325,7 +349,9 @@ pub fn adopt_child(child: &std::process::Child) -> Option<Box<dyn std::any::Any 
     return win32::adopt_child(child);
     #[cfg(target_os = "macos")]
     return darwin::leash::adopt(child);
-    #[cfg(not(any(windows, target_os = "macos")))]
+    #[cfg(target_os = "linux")]
+    return linux::adopt_child(child);
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
     {
         let _ = child;
         None
@@ -336,7 +362,9 @@ pub fn adopt_child(child: &std::process::Child) -> Option<Box<dyn std::any::Any 
 pub fn physical_cores() -> Option<usize> {
     #[cfg(windows)]
     return win32::physical_cores();
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    return linux::physical_cores();
+    #[cfg(not(any(windows, target_os = "linux")))]
     None
 }
 
@@ -438,5 +466,17 @@ mod tests {
         assert_eq!(runnable_combo("<ctrl>+<cmd>", &portal), WAYLAND_DEFAULT_COMBO);
         assert_eq!(runnable_combo("<ctrl>+<alt>+f9", &portal), "<ctrl>+<alt>+f9");
         assert_eq!(runnable_combo("<ctrl>+<cmd>", &whole), "<ctrl>+<cmd>");
+        assert_eq!(
+            runnable_cleanup_combo("<ctrl>+<shift>+<alt>", &portal),
+            WAYLAND_DEFAULT_CLEANUP_COMBO
+        );
+        assert_eq!(
+            runnable_cleanup_combo("<ctrl>+<shift>+<alt>", &whole),
+            "<ctrl>+<shift>+<alt>"
+        );
+        assert_eq!(
+            runnable_cleanup_combo("<ctrl>+<alt>+f10", &portal),
+            "<ctrl>+<alt>+f10"
+        );
     }
 }

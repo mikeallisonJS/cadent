@@ -5,7 +5,13 @@
 #[cfg(target_os = "linux")]
 fn driver(args: &[String]) -> Option<i32> {
     use cadent::platform;
+    let pid = || args.get(1).and_then(|v| v.parse::<i32>().ok()).unwrap_or(0);
     match args.first().map(String::as_str) {
+        Some("leash") => Some(platform::linux::leash(pid())),
+        Some("signal") => Some(platform::linux::raise(
+            pid(),
+            args.get(2).map(String::as_str).unwrap_or(""),
+        )),
         Some("press-keys") => Some(platform::portal_input::press_keys(
             args.get(1)
                 .map(String::as_str)

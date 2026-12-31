@@ -12,6 +12,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
+const GONE: &str = "the speech worker is gone";
+
 pub const IDLE: Duration = Duration::from_secs(300);
 const LOAD_TIMEOUT: Duration = Duration::from_secs(60);
 const SHADER_TIMEOUT: Duration = Duration::from_secs(180);
@@ -67,6 +69,28 @@ struct Worker {
     child: Child,
     input: BufWriter<ChildStdin>,
     output: BufReader<ChildStdout>,
+    hung: Arc<AtomicBool>,
+}
+
+/// Whether a worker that is gone went by a fault of its own: it hung and was
+/// killed for it, it crashed, or it left with an error. One that was ended
+/// from outside (`SIGTERM`, `SIGKILL`, a session closing) proved nothing
+/// about the GPU, so the next load starts at the top of the ladder again.
+/// Where the OS does not say how a process ended, every death is a fault.
+fn died_of_a_fault(status: Option<std::process::ExitStatus>, hung: bool) -> bool {
+    #[cfg(unix)]
+    if let (Some(status), false) = (status, hung) {
+        use std::os::unix::process::ExitStatusExt;
+        return match status.signal() {
+            Some(signal) => !matches!(
+                signal,
+                libc::SIGTERM | libc::SIGKILL | libc::SIGINT | libc::SIGHUP
+            ),
+            None => !status.success(),
+        };
+    }
+    let _ = (status, hung);
+    true
 }
 
 impl Worker {
@@ -83,7 +107,12 @@ impl Worker {
             .map_err(|e| format!("could not start the speech worker: {e}"))?;
         let input = BufWriter::new(child.stdin.take().expect("piped"));
         let output = BufReader::new(child.stdout.take().expect("piped"));
-        Ok(Worker { child, input, output })
+        Ok(Worker {
+            child,
+            input,
+            output,
+            hung: Arc::default(),
+        })
     }
 
     /// One request and its reply. A worker that has not answered by `timeout`
@@ -93,10 +122,12 @@ impl Worker {
         let pid = self.child.id();
         let watchdog = {
             let done = done.clone();
+            let hung = self.hung.clone();
             std::thread::spawn(move || {
                 let deadline = Instant::now() + timeout;
                 while !done.load(Ordering::Relaxed) {
                     if Instant::now() >= deadline {
+                        hung.store(true, Ordering::Relaxed);
                         kill(pid);
                         return;
                     }
@@ -117,7 +148,7 @@ impl Worker {
         match outcome {
             Ok(Reply::Failed { error }) => Err(error),
             Ok(reply) => Ok(reply),
-            Err(err) => Err(format!("the speech worker is gone: {err}")),
+            Err(err) => Err(format!("{GONE}: {err}")),
         }
     }
 
@@ -346,14 +377,36 @@ impl Inner {
         let mut state = self.state.lock().unwrap();
         state.busy = false;
         state.last_used = Some(Instant::now());
-        let alive = matches!(worker.child.try_wait(), Ok(None));
-        if alive {
+        let mut status = worker.child.try_wait().ok().flatten();
+        let lost = matches!(&reply, Err(e) if e.starts_with(GONE));
+        let deadline = Instant::now() + Duration::from_millis(500);
+        while lost && status.is_none() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+            status = worker.child.try_wait().ok().flatten();
+        }
+        let mut leftover = None;
+        if status.is_none() && !lost {
             state.worker = Some(worker);
         } else {
             state.landed = None;
-            state.gpu_failed = true;
+            let fault = died_of_a_fault(status, worker.hung.load(Ordering::Relaxed));
+            crate::warn!(
+                "speech: the worker is gone ({}); {}",
+                status.map_or("no exit status".to_string(), |s| s.to_string()),
+                if fault {
+                    "the GPU is not tried again this session"
+                } else {
+                    "it was ended from outside"
+                }
+            );
+            state.gpu_failed |= fault;
+            leftover = status.is_none().then_some(worker);
         }
         self.changed.notify_all();
+        drop(state);
+        if let Some(worker) = leftover {
+            worker.end();
+        }
         match reply {
             Ok(Reply::Text { text, .. }) => Ok(text),
             Ok(other) => Err(format!("unexpected reply to run: {other:?}")),
@@ -377,7 +430,7 @@ impl SpeechEngine for WorkerEngine {
             Ok(text) => Ok(text),
             Err(err) if self.loaded() => Err(err),
             Err(err) => {
-                crate::warn!("speech: the worker failed mid-run ({err}); retrying on the CPU");
+                crate::warn!("speech: the worker failed mid-run ({err}); loading again and retrying");
                 self.inner.bring_up();
                 self.inner.run_once(pcm, vocabulary)
             }

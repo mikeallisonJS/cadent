@@ -21,6 +21,16 @@ use zbus::{ObjectPath, OwnedVariant as OwnedValue, Variant as Value};
 
 pub const DICTATE: &str = "dictate";
 const DESCRIPTION: &str = "Dictate with Cadent";
+const NO_REBIND: &str = "your desktop owns this shortcut; change it in your desktop's shortcut settings";
+
+/// One shortcut the desktop is asked to bind: its id, what the desktop's
+/// own list calls it, and the chord Cadent would like.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Shortcut {
+    pub id: String,
+    pub description: String,
+    pub combo: String,
+}
 const TOKENS_FILENAME: &str = "portal-tokens.json";
 const TOKEN_KEY: &str = "remote_desktop";
 const HEALTH_TTL: Duration = Duration::from_secs(2);
@@ -76,6 +86,23 @@ fn object_path(path: &str) -> Result<ObjectPath<'_>, String> {
     ObjectPath::try_from(path).map_err(|e| e.to_string())
 }
 
+/// Whether the desktop lists `id` with no key on it. KDE leaves a shortcut
+/// that way when its bind dialog was closed unanswered: the action is
+/// registered, nothing fires it, and asking to bind again raises no dialog.
+fn listed_without_a_key(results: &Results, id: &str) -> bool {
+    let Some(value) = results.get("shortcuts").and_then(|v| v.try_clone().ok()) else {
+        return false;
+    };
+    let Ok(entries) = <Vec<(String, HashMap<String, OwnedValue>)>>::try_from(value) else {
+        return false;
+    };
+    entries
+        .iter()
+        .any(|(listed, properties)| listed == id && P::text(properties, "trigger_description").is_none())
+}
+
+const KEYLESS_NOTICE: &str = "Cadent's shortcut has no key on this desktop, so nothing starts a dictation. Choose \"Ask my desktop\" in Cadent's tray menu, or set a key for Cadent in your desktop's shortcut settings.";
+
 fn trigger_descriptions(results: &Results) -> HashMap<String, String> {
     let mut bound = HashMap::new();
     let Some(value) = results.get("shortcuts").and_then(|v| v.try_clone().ok()) else {
@@ -92,10 +119,14 @@ fn trigger_descriptions(results: &Results) -> HashMap<String, String> {
     bound
 }
 
+type ShortcutEvent = Arc<dyn Fn(&str, bool) + Send + Sync>;
+
 #[derive(Default)]
 struct InputState {
-    combo: Option<String>,
-    on_shortcut: Option<Arc<dyn Fn(bool) + Send + Sync>>,
+    shortcuts: Vec<Shortcut>,
+    on_shortcut: Option<ShortcutEvent>,
+    keyless: bool,
+    told_keyless: bool,
     shortcuts_session: Option<String>,
     input_session: Option<String>,
     bindings: HashMap<String, String>,
@@ -152,8 +183,8 @@ impl PortalInput {
                 return;
             };
             let callback = self.state.lock().unwrap().on_shortcut.clone();
-            if let (Some(callback), DICTATE) = (callback, id.as_str()) {
-                callback(member == "Activated");
+            if let Some(callback) = callback {
+                callback(&id, member == "Activated");
             }
         } else if interface == P::SESSION_IFACE && member == "Closed" {
             let kind = {
@@ -172,10 +203,10 @@ impl PortalInput {
 
     /// Start listening for `combo`. Returns at once; the sessions are made on
     /// a worker thread.
-    pub fn attach(self: &Arc<Self>, combo: &str, on_shortcut: Arc<dyn Fn(bool) + Send + Sync>) {
+    pub fn attach(self: &Arc<Self>, shortcuts: Vec<Shortcut>, on_shortcut: ShortcutEvent) {
         {
             let mut state = self.state.lock().unwrap();
-            state.combo = Some(combo.to_string());
+            state.shortcuts = shortcuts;
             state.on_shortcut = Some(on_shortcut);
         }
         let input = self.clone();
@@ -218,29 +249,34 @@ impl PortalInput {
     /// Ask for the binding. On a desktop that already holds it, this answers
     /// without a dialog; otherwise the compositor shows its own.
     fn bind(self: &Arc<Self>) -> Result<(), String> {
-        let (session, combo) = {
+        let (session, shortcuts) = {
             let state = self.state.lock().unwrap();
-            (state.shortcuts_session.clone(), state.combo.clone())
+            (state.shortcuts_session.clone(), state.shortcuts.clone())
         };
-        let (Some(session), Some(combo)) = (session, combo) else {
+        let Some(session) = session.filter(|_| !shortcuts.is_empty()) else {
             return Ok(());
         };
-        let trigger = trigger_for(&combo);
         let input = self.clone();
         self.portal.consent_request(
             P::GLOBAL_SHORTCUTS,
             "BindShortcuts",
             |token| {
-                let mut properties: Options = HashMap::new();
-                properties.insert("description", Value::from(DESCRIPTION));
-                properties.insert("preferred_trigger", Value::from(trigger.clone()));
+                let wanted: Vec<(String, Options)> = shortcuts
+                    .iter()
+                    .map(|shortcut| {
+                        let mut properties: Options = HashMap::new();
+                        properties.insert("description", Value::from(shortcut.description.clone()));
+                        properties.insert("preferred_trigger", Value::from(trigger_for(&shortcut.combo)));
+                        (shortcut.id.clone(), properties)
+                    })
+                    .collect();
                 let mut options: Options = HashMap::new();
                 options.insert("handle_token", Value::from(token.to_string()));
                 (
                     object_path(&session)
                         .expect("a session handle is a path")
                         .into_owned(),
-                    vec![(DICTATE, properties)],
+                    wanted,
                     "",
                     options,
                 )
@@ -252,6 +288,7 @@ impl PortalInput {
                 }
                 let bound = trigger_descriptions(&results);
                 crate::info!("portal: shortcuts bound: {bound:?}");
+                input.note_keyless(listed_without_a_key(&results, DICTATE));
                 {
                     let mut state = input.state.lock().unwrap();
                     state.bindings = bound;
@@ -368,7 +405,11 @@ impl PortalInput {
                 if !have_shortcuts {
                     input.open_shortcuts()?;
                 }
-                input.bind()?;
+                if input.state.lock().unwrap().keyless {
+                    input.configure()?;
+                } else {
+                    input.bind()?;
+                }
                 if input.needs_input && !have_input {
                     input.open_input()?;
                 }
@@ -378,6 +419,43 @@ impl PortalInput {
                 crate::warn!("the portal permission request failed: {e}");
             }
         });
+    }
+
+    /// Say once that the shortcut is registered with no key, and remember it
+    /// so the next "Ask my desktop" opens the desktop's own shortcut editor.
+    fn note_keyless(&self, keyless: bool) {
+        let tell = {
+            let mut state = self.state.lock().unwrap();
+            state.keyless = keyless;
+            let tell = keyless && !state.told_keyless;
+            state.told_keyless |= keyless;
+            tell
+        };
+        if tell {
+            crate::warn!("portal: the desktop lists Cadent's shortcut with no key");
+            super::linux::notify("Cadent", KEYLESS_NOTICE, true);
+        }
+    }
+
+    /// Open the desktop's own editor for Cadent's shortcuts (GlobalShortcuts
+    /// version 2). It is the one request that gets a keyless shortcut a key:
+    /// a second `BindShortcuts` is answered at once, with no dialog.
+    fn configure(&self) -> Result<(), String> {
+        let session = self
+            .state
+            .lock()
+            .unwrap()
+            .shortcuts_session
+            .clone()
+            .ok_or("no shortcuts session")?;
+        let options: Options = HashMap::new();
+        self.portal
+            .call(
+                P::GLOBAL_SHORTCUTS,
+                "ConfigureShortcuts",
+                &(object_path(&session)?, "", options),
+            )
+            .map(|_| crate::info!("portal: asked the desktop to open its shortcut editor"))
     }
 
     /// The last health reading; a stale one starts a refresh. Never blocks.
@@ -424,6 +502,7 @@ impl PortalInput {
             match outcome {
                 Ok((_, results)) => {
                     let bound = trigger_descriptions(&results);
+                    self.note_keyless(listed_without_a_key(&results, DICTATE));
                     granted = bound.contains_key(DICTATE);
                     listed = Some(bound);
                 }
@@ -747,6 +826,7 @@ impl FocusedApp for PortalFocusedApp {
 /// state machine runs unchanged.
 struct PortalHotkeyTap {
     grants: Option<Arc<PortalInput>>,
+    also: Mutex<Vec<Shortcut>>,
 }
 
 impl HotkeyTap for PortalHotkeyTap {
@@ -754,10 +834,20 @@ impl HotkeyTap for PortalHotkeyTap {
         let Some(grants) = &self.grants else {
             return Err("this desktop has no GlobalShortcuts portal; the hotkey is off".into());
         };
-        let keys = keys_for(combo)?;
+        let mut shortcuts = vec![Shortcut {
+            id: DICTATE.into(),
+            description: DESCRIPTION.into(),
+            combo: combo.to_string(),
+        }];
+        shortcuts.extend(self.also.lock().unwrap().iter().cloned());
+        let mut keys = HashMap::new();
+        for shortcut in &shortcuts {
+            keys.insert(shortcut.id.clone(), keys_for(&shortcut.combo)?);
+        }
         grants.attach(
-            combo,
-            Arc::new(move |down: bool| {
+            shortcuts,
+            Arc::new(move |id: &str, down: bool| {
+                let Some(keys) = keys.get(id) else { return };
                 if down {
                     keys.iter().for_each(|k| on_event(*k, true, false));
                 } else {
@@ -766,6 +856,22 @@ impl HotkeyTap for PortalHotkeyTap {
             }),
         );
         Ok(())
+    }
+
+    fn watch_also(&self, id: &'static str, description: &'static str, combo: &str) {
+        let mut also = self.also.lock().unwrap();
+        also.retain(|shortcut| shortcut.id != id);
+        also.push(Shortcut {
+            id: id.into(),
+            description: description.into(),
+            combo: combo.to_string(),
+        });
+    }
+
+    /// The compositor owns the binding (ADR 0008): the chord in `config.json`
+    /// is only what Cadent asked for the first time.
+    fn rebind(&self, _combo: &str) -> Result<(), String> {
+        Err(NO_REBIND.into())
     }
 
     fn binding(&self) -> Option<String> {
@@ -848,7 +954,10 @@ pub fn create(
         focused_app: Arc::new(PortalFocusedApp {
             grants: grants.clone(),
         }),
-        hotkey_tap: Arc::new(PortalHotkeyTap { grants }),
+        hotkey_tap: Arc::new(PortalHotkeyTap {
+            grants,
+            also: Mutex::default(),
+        }),
         pill: None,
         tray_ink_is_dark,
     })
