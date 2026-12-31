@@ -10,12 +10,14 @@
 //! the two neither shut each other out, answer each other's knock, nor
 //! overwrite each other's entry.
 
-use super::Autostart;
+use super::{Asked, Autostart};
+use futures_util::StreamExt;
 use std::io::{Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::OnceLock;
 use std::time::Duration;
 
 pub const LOCK_NAME: &str = "cadent-rs.lock";
@@ -146,10 +148,25 @@ fn knock(socket: &Path) -> bool {
         .is_ok()
 }
 
-/// Listen for that knock. Only the holder of the lock calls this, so a
-/// socket file already there is a dead Cadent's and is replaced.
-pub fn serve_second_launch(asked: impl Fn() + Send + 'static) {
-    listen(&socket_path(), asked);
+type Hearer = Box<dyn Fn(Asked) + Send + Sync>;
+
+/// Whoever hears what this process is asked for from outside its loop.
+static HEARER: OnceLock<Hearer> = OnceLock::new();
+
+/// Hear a second launch's knock, the tray's "About Cadent…" and a click on
+/// a notification. Only the holder of the lock calls this, so a socket file
+/// already there is a dead Cadent's and is replaced.
+pub fn on_asked(heard: impl Fn(Asked) + Send + Sync + 'static) {
+    if HEARER.set(Box::new(heard)).is_ok() {
+        listen(&socket_path(), || ask(Asked::Settings));
+    }
+}
+
+/// Pass an ask on to the loop. Nothing hears it before `on_asked`.
+pub fn ask(what: Asked) {
+    if let Some(heard) = HEARER.get() {
+        heard(what);
+    }
 }
 
 fn listen(socket: &Path, asked: impl Fn() + Send + 'static) -> bool {
@@ -417,11 +434,36 @@ pub fn physical_cores() -> Option<usize> {
     (!cores.is_empty()).then_some(cores.len())
 }
 
+const NOTIFICATIONS: &str = "org.freedesktop.Notifications";
+const NOTIFICATIONS_PATH: &str = "/org/freedesktop/Notifications";
+/// The action a click on a notification's body invokes, by the
+/// notification specification. A service may show its label or not.
+const DEFAULT_ACTION: &str = "default";
+/// How long a notification is waited on for a click. A service that keeps
+/// notifications in a list may never say one was closed.
+const NOTICE_WAIT: Duration = Duration::from_secs(600);
+
+/// What a signal of the notification service says about notification `id`:
+/// `Some(true)` for a click on it, `Some(false)` when it has gone, `None`
+/// for anything else.
+fn notice_outcome(member: &str, id: u32, of: u32, action: Option<&str>) -> Option<bool> {
+    if of != id {
+        return None;
+    }
+    match (member, action) {
+        ("ActionInvoked", Some(DEFAULT_ACTION)) => Some(true),
+        ("NotificationClosed", _) => Some(false),
+        _ => None,
+    }
+}
+
 /// A desktop notification, which is where today's tray messages go on Linux
 /// (ADR 0014): the tray's host shows none of its own. Sent from a thread of
 /// its own on a connection of its own, so a desktop with no notification
-/// service costs the caller nothing. With `CADENT_NO_TOASTS` set the words
-/// go to the log only.
+/// service costs the caller nothing. The thread then waits for a click on
+/// it, which the loop hears as `Asked::Notice`, until the notification goes
+/// or ten minutes pass. With `CADENT_NO_TOASTS` set the words go to the log
+/// only.
 pub fn notify(title: &str, body: &str, urgent: bool) {
     crate::info!(
         "notice ({}): {title}: {body}",
@@ -434,33 +476,70 @@ pub fn notify(title: &str, body: &str, urgent: bool) {
     let _ = std::thread::Builder::new()
         .name("cadent-notify".into())
         .spawn(move || {
-            let sent = zbus::block_on(async {
+            let clicked = zbus::block_on(async {
                 let bus = zbus::Connection::session().await?;
+                let rule = zbus::MatchRule::builder()
+                    .msg_type(zbus::message::Type::Signal)
+                    .interface(NOTIFICATIONS)
+                    .path(NOTIFICATIONS_PATH)
+                    .build()?;
+                let mut signals = zbus::MessageStream::for_match_rule(rule, &bus, None).await?;
                 let mut hints: std::collections::HashMap<&str, zbus::Variant> =
                     std::collections::HashMap::new();
                 let app_id = super::portal::app_id();
                 hints.insert("desktop-entry", zbus::Variant::from(app_id.as_str()));
                 hints.insert("urgency", zbus::Variant::from(if urgent { 2u8 } else { 1u8 }));
-                bus.call_method(
-                    Some("org.freedesktop.Notifications"),
-                    "/org/freedesktop/Notifications",
-                    Some("org.freedesktop.Notifications"),
-                    "Notify",
-                    &(
-                        "Cadent",
-                        0u32,
-                        app_id.as_str(),
-                        title.as_str(),
-                        body.as_str(),
-                        Vec::<&str>::new(),
-                        hints,
-                        -1i32,
-                    ),
-                )
-                .await
+                let reply = bus
+                    .call_method(
+                        Some(NOTIFICATIONS),
+                        NOTIFICATIONS_PATH,
+                        Some(NOTIFICATIONS),
+                        "Notify",
+                        &(
+                            "Cadent",
+                            0u32,
+                            app_id.as_str(),
+                            title.as_str(),
+                            body.as_str(),
+                            vec![DEFAULT_ACTION, "Open"],
+                            hints,
+                            -1i32,
+                        ),
+                    )
+                    .await?;
+                let id: u32 = reply.body().deserialize()?;
+                let closer = bus.clone();
+                let _ = std::thread::Builder::new()
+                    .name("cadent-notify-wait".into())
+                    .spawn(move || {
+                        std::thread::sleep(NOTICE_WAIT);
+                        let _ = zbus::block_on(closer.close());
+                    });
+                while let Some(Ok(signal)) = signals.next().await {
+                    let header = signal.header();
+                    let member = header
+                        .member()
+                        .map(|member| member.to_string())
+                        .unwrap_or_default();
+                    drop(header);
+                    let body = signal.body();
+                    let (of, action) = match body.deserialize::<(u32, String)>() {
+                        Ok((of, action)) => (of, Some(action)),
+                        Err(_) => (
+                            body.deserialize::<(u32, u32)>().map(|(of, _)| of).unwrap_or(0),
+                            None,
+                        ),
+                    };
+                    if let Some(clicked) = notice_outcome(&member, id, of, action.as_deref()) {
+                        return Ok::<bool, zbus::Error>(clicked);
+                    }
+                }
+                Ok(false)
             });
-            if let Err(e) = sent {
-                crate::info!("no desktop notification: {e}");
+            match clicked {
+                Ok(true) => ask(Asked::Notice),
+                Ok(false) => {}
+                Err(e) => crate::info!("no desktop notification: {e}"),
             }
         });
 }
@@ -592,6 +671,16 @@ mod tests {
         assert_ne!(ENTRY_NAME, "com.mikeallisonjs.cadent.desktop");
         assert_ne!(LOCK_NAME, "cadent.lock");
         assert_ne!(SOCKET_NAME, "cadent.sock");
+    }
+
+    #[test]
+    fn a_click_on_this_notification_is_heard_and_nothing_else_is() {
+        assert_eq!(notice_outcome("ActionInvoked", 7, 7, Some("default")), Some(true));
+        assert_eq!(notice_outcome("ActionInvoked", 7, 8, Some("default")), None);
+        assert_eq!(notice_outcome("ActionInvoked", 7, 7, Some("dismiss")), None);
+        assert_eq!(notice_outcome("NotificationClosed", 7, 7, None), Some(false));
+        assert_eq!(notice_outcome("NotificationClosed", 7, 9, None), None);
+        assert_eq!(notice_outcome("ActivationToken", 7, 7, Some("token")), None);
     }
 
     #[test]

@@ -16,11 +16,13 @@ arch=('x86_64')
 url='https://github.com/mikeallisonJS/cadent'
 license=('MIT')
 # alsa-lib is the host's on purpose: it loads plugins against the host's configuration. The windows find
-# fonts through fontconfig and draw them with freetype, and read the keyboard through libxkbcommon. The speech
-# worker is linked against the Vulkan loader and will not start without it, on the CPU either; llama-server
-# is linked against OpenSSL 3 and OpenMP (gcc-libs).
-depends=('glibc' 'gcc-libs' 'alsa-lib' 'fontconfig' 'freetype2' 'libxkbcommon' 'openssl' 'vulkan-icd-loader')
-optdepends=('pipewire-alsa: route the microphone through PipeWire'
+# fonts through fontconfig and draw them with freetype, and read the keyboard through libxkbcommon.
+# llama-server is linked against OpenSSL 3 and OpenMP (gcc-libs). The Vulkan loader is optional: the speech
+# worker asks for it only when it is used and runs on the CPU without it, and llama-server's Vulkan backend
+# is a library of its own that names it.
+depends=('glibc' 'gcc-libs' 'alsa-lib' 'fontconfig' 'freetype2' 'libxkbcommon' 'openssl')
+optdepends=('vulkan-icd-loader: run speech and cleanup on the GPU'
+            'pipewire-alsa: route the microphone through PipeWire'
             'xdg-desktop-portal: the hotkey, pasting and the file dialog on Wayland'
             'at-spi2-core: screen readers'
             'libxkbcommon-x11: the windows on X11'

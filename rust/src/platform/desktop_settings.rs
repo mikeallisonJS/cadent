@@ -221,10 +221,12 @@ impl DesktopSettings {
     }
 
     /// Ask for one file whose name matches `pattern`, in the desktop's own
-    /// dialog. Returns at once: `on_chosen` runs on a thread of its own if,
+    /// dialog, over the window `parent` names (`x11:<id in hex>`, or empty
+    /// for none). Returns at once: `on_chosen` runs on a thread of its own if,
     /// and when, a file is chosen, and never if the user backs out.
     pub fn choose_file(
         &self,
+        parent: &str,
         title: &str,
         filter_name: &str,
         pattern: &str,
@@ -255,7 +257,7 @@ impl DesktopSettings {
                 if let Some(folder) = folder {
                     options.insert("current_folder", Variant::from(folder));
                 }
-                ("", title, options)
+                (parent, title, options)
             },
             move |code, results: Results| {
                 let chosen = results

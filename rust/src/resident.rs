@@ -56,7 +56,8 @@ enum Event {
     /// and only the Windows menu has this entry so far.
     #[cfg_attr(not(windows), allow(dead_code))]
     About,
-    /// A notification was clicked. Only Windows says so yet.
+    /// A notification was clicked. Windows says so, and Linux where the
+    /// desktop's notification service has actions.
     #[cfg_attr(not(windows), allow(dead_code))]
     NoticeClicked,
     Quit,
@@ -1253,10 +1254,12 @@ impl App {
 
     /// Typing failed in an app and the paste that followed worked: remember
     /// to paste there, in memory for the next dictation and in `config.json`
-    /// for the next run. Only Windows learns: elsewhere a typing failure
-    /// cannot be told from a success (ADR 0001).
+    /// for the next run. Windows learns, and Linux on X11, where a typing
+    /// failure can be detected (ADR 0007): elsewhere it cannot be told from
+    /// a success (ADR 0001).
     fn learn_from(&mut self, report: &Report) {
-        if report.outcome != Outcome::Fallback || !report.typing_failed || !cfg!(windows) {
+        let learns = cfg!(windows) || (cfg!(target_os = "linux") && self.caps.tier == Tier::Whole);
+        if report.outcome != Outcome::Fallback || !report.typing_failed || !learns {
             return;
         }
         let learned = {
@@ -1550,10 +1553,15 @@ fn run_loop() -> i32 {
     platform::keep_full_speed();
     let (events, inbox) = channel::<Event>();
     watch_signals(events.clone());
-    platform::on_second_launch({
-        let events = events.clone();
-        move || {
-            let _ = events.send(Event::Show);
+    platform::on_asked({
+        let events = Mutex::new(events.clone());
+        move |asked| {
+            let event = match asked {
+                platform::Asked::Settings => Event::Show,
+                platform::Asked::About => Event::About,
+                platform::Asked::Notice => Event::NoticeClicked,
+            };
+            let _ = events.lock().unwrap().send(event);
         }
     });
 

@@ -25,6 +25,64 @@ mod without_vulkan {
     pub static __pfnDliNotifyHook2: Hook = Some(on_notice);
 }
 
+/// The four Vulkan functions the engine names, defined here so that the
+/// worker is not linked against `libvulkan.so.1` and starts on a machine
+/// that has none. Each is the loader's own where there is a loader, found
+/// on first use (`platform/late_vulkan.rs`). They are in this file because
+/// only an executable that holds the engine may define them.
+#[cfg(all(target_os = "linux", feature = "vulkan"))]
+#[allow(non_snake_case)]
+mod without_vulkan {
+    use cadent::platform::late_vulkan::{loader, AnyFunction};
+    use std::ffi::{c_char, c_void};
+
+    /// # Safety
+    /// Called by the engine as Vulkan's `vkGetInstanceProcAddr`.
+    #[no_mangle]
+    pub unsafe extern "C" fn vkGetInstanceProcAddr(
+        instance: *mut c_void,
+        name: *const c_char,
+    ) -> AnyFunction {
+        loader().and_then(|vulkan| (vulkan.get_instance_proc_addr)(instance, name))
+    }
+
+    /// # Safety
+    /// Called by the engine as Vulkan's `vkGetDeviceProcAddr`.
+    #[no_mangle]
+    pub unsafe extern "C" fn vkGetDeviceProcAddr(device: *mut c_void, name: *const c_char) -> AnyFunction {
+        loader().and_then(|vulkan| (vulkan.get_device_proc_addr)(device, name))
+    }
+
+    /// # Safety
+    /// Called by the engine as Vulkan's `vkGetPhysicalDeviceFeatures2`,
+    /// which it can only do with a device the loader gave it.
+    #[no_mangle]
+    pub unsafe extern "C" fn vkGetPhysicalDeviceFeatures2(
+        physical_device: *mut c_void,
+        features: *mut c_void,
+    ) {
+        if let Some(vulkan) = loader() {
+            (vulkan.get_physical_device_features2)(physical_device, features);
+        }
+    }
+
+    /// # Safety
+    /// Called by the engine as Vulkan's `vkCmdCopyBuffer`, which it can
+    /// only do with a command buffer the loader gave it.
+    #[no_mangle]
+    pub unsafe extern "C" fn vkCmdCopyBuffer(
+        command_buffer: *mut c_void,
+        source: u64,
+        destination: u64,
+        region_count: u32,
+        regions: *const c_void,
+    ) {
+        if let Some(vulkan) = loader() {
+            (vulkan.cmd_copy_buffer)(command_buffer, source, destination, region_count, regions);
+        }
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if let Some(code) = cadent::platform::helper(&args) {

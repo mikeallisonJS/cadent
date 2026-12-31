@@ -20,6 +20,8 @@ pub mod desktop_files;
 #[cfg(target_os = "linux")]
 pub mod desktop_settings;
 #[cfg(target_os = "linux")]
+pub mod late_vulkan;
+#[cfg(target_os = "linux")]
 pub mod linux;
 #[cfg(target_os = "linux")]
 pub mod plasma_windows;
@@ -170,14 +172,27 @@ pub fn raise_running() -> bool {
     false
 }
 
-/// Hear a second launch asking for the settings window, where that does not
-/// arrive as a signal: Linux listens on a socket beside its lock. Called
-/// once, by the Cadent that won `single_instance`.
-pub fn on_second_launch(asked: impl Fn() + Send + 'static) {
+/// What a running Cadent is asked for from outside its loop, where the ask
+/// does not arrive as a signal or an event of the OS's own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Asked {
+    /// Cadent was started a second time: the settings window.
+    Settings,
+    /// "About Cadent…" in the tray.
+    About,
+    /// The last notification was clicked.
+    Notice,
+}
+
+/// Hear those asks. On Linux a second launch knocks on a socket beside the
+/// lock, and the tray's menu and the notification service answer on threads
+/// of their own; elsewhere the OS delivers all three another way and this
+/// hears nothing. Called once, by the Cadent that won `single_instance`.
+pub fn on_asked(heard: impl Fn(Asked) + Send + Sync + 'static) {
     #[cfg(target_os = "linux")]
-    linux::serve_second_launch(asked);
+    linux::on_asked(heard);
     #[cfg(not(target_os = "linux"))]
-    let _ = asked;
+    let _ = heard;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

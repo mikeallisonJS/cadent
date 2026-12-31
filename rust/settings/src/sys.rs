@@ -345,6 +345,9 @@ mod linux {
 
     const FIRST_ANSWER_WAIT: Duration = Duration::from_millis(300);
     const PORTAL_START_WAIT: Duration = Duration::from_secs(15);
+    /// How long a dialog asked for before its window exists waits to learn
+    /// which window that is.
+    const WINDOW_WAIT: Duration = Duration::from_secs(2);
 
     /// What a contrast setting draws with on a desktop that publishes no
     /// colours of its own, as GNOME does not: black on white, or the
@@ -454,6 +457,10 @@ mod linux {
         ram_gb_in(&std::fs::read_to_string("/proc/meminfo").ok()?)
     }
 
+    /// The window a dialog is over, as the portal wants it named. Empty
+    /// until the window says, and where it has no such name.
+    pub static PARENT: OnceLock<String> = OnceLock::new();
+
     /// The asking is done on a thread of its own, since a portal that is
     /// only now being started can take seconds to answer its first caller.
     pub fn choose_gguf_later(start: &Path, on_chosen: impl FnOnce(PathBuf) + Send + 'static) {
@@ -465,7 +472,12 @@ mod linux {
                     cadent::info!("no file dialog: the desktop's portal was not reached");
                     return;
                 };
+                let asked = std::time::Instant::now();
+                while PARENT.get().is_none() && asked.elapsed() < WINDOW_WAIT {
+                    std::thread::sleep(Duration::from_millis(50));
+                }
                 let asked = desktop.choose_file(
+                    PARENT.get().map(String::as_str).unwrap_or(""),
                     "Choose a cleanup model",
                     "GGUF models",
                     "*.gguf",
@@ -578,6 +590,12 @@ pub fn choose_gguf(start: &Path) -> Option<PathBuf> {
         let _ = start;
         None
     }
+}
+
+/// Name the window that dialogs are over, once it exists.
+#[cfg(target_os = "linux")]
+pub fn dialogs_belong_to(parent: String) {
+    let _ = linux::PARENT.set(parent);
 }
 
 /// Ask for a GGUF file in the desktop's own dialog, which on Linux belongs

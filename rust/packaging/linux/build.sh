@@ -37,6 +37,8 @@ if [ -n "${APPIMAGETOOL:-}" ] && [ -n "${APPIMAGE_RUNTIME:-}" ]; then
   ARCH=x86_64 "$APPIMAGETOOL" --appimage-extract-and-run --no-appstream --runtime-file "$APPIMAGE_RUNTIME" --comp zstd \
     "$D" "$OUT/Cadent_Rust-$VERSION-x86_64.AppImage"
 fi
+echo '-- what each executable needs to start'
+"$H/needs.sh" "$APP"
 echo '-- the directory of files'
 part() { printf '%-38s %4s files %7.1f MiB\n' "$1" "$(find $2 -type f | wc -l)" "$(find $2 -type f -printf '%s\n' | awk '{s+=$1} END{print s/1048576}')"; }
 part 'resident process (cadent-rs)' "$APP/cadent-rs"

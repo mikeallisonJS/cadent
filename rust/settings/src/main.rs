@@ -477,8 +477,9 @@ where
             Duration::from_millis(100),
             move || {
                 let server = weak.upgrade().and_then(|ui| display_server(ui.window()));
-                if let Some(server) = server {
+                if let Some((server, parent)) = server {
                     cadent::info!("window: on {server}, drawn in software");
+                    sys::dialogs_belong_to(parent);
                     stop.stop();
                 }
             },
@@ -595,17 +596,21 @@ fn save_snapshot(window: &slint::Window, file: &std::path::Path) {
     }
 }
 
-/// Which display server the toolkit put the window on, for the log: the
-/// same build is a Wayland client or an X one by what the session offers.
-/// `None` until the window exists.
+/// Which display server the toolkit put the window on, for the log, and the
+/// window as the portal names a dialog's parent: the same build is a Wayland
+/// client or an X one by what the session offers. `None` until the window
+/// exists. An X window is named by its id. A Wayland one has no name a
+/// portal can use until its surface is exported through `xdg-foreign`,
+/// which is not done, so a dialog over it has no parent.
 #[cfg(target_os = "linux")]
-fn display_server(window: &slint::Window) -> Option<&'static str> {
+fn display_server(window: &slint::Window) -> Option<(&'static str, String)> {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     let handle = window.window_handle();
     match handle.window_handle().ok()?.as_raw() {
-        RawWindowHandle::Wayland(_) => Some("Wayland"),
-        RawWindowHandle::Xlib(_) | RawWindowHandle::Xcb(_) => Some("X11"),
-        _ => Some("a display server the toolkit did not name"),
+        RawWindowHandle::Wayland(_) => Some(("Wayland", String::new())),
+        RawWindowHandle::Xlib(x) => Some(("X11", format!("x11:{:x}", x.window))),
+        RawWindowHandle::Xcb(x) => Some(("X11", format!("x11:{:x}", x.window.get()))),
+        _ => Some(("a display server the toolkit did not name", String::new())),
     }
 }
 
@@ -616,8 +621,10 @@ fn shared(text: &str) -> SharedString {
 /// For a test that must not take the keyboard from whoever is at the
 /// machine: with `CADENT_UI_NO_ACTIVATE` set, a window opens without
 /// becoming the active one. On Linux every window is also given Cadent's
-/// desktop id as its X11 class, which is what a launcher entry's
-/// `StartupWMClass` is matched against; the Wayland app id is set beside it.
+/// desktop id, as its Wayland app id and as its X11 class, which is what a
+/// launcher entry's `StartupWMClass` is matched against; the X11 instance is
+/// the program's name. The toolkit's own way of naming a window leaves the
+/// instance empty, so it is not used.
 fn choose_backend() {
     let quiet = std::env::var_os("CADENT_UI_NO_ACTIVATE").is_some();
     if !quiet && !cfg!(any(target_os = "macos", target_os = "linux")) {
@@ -634,8 +641,7 @@ fn choose_backend() {
             #[cfg(target_os = "linux")]
             let attributes = {
                 use slint::winit_030::winit::platform::x11::WindowAttributesExtX11;
-                let id = cadent::platform::portal::app_id();
-                attributes.with_name(id.clone(), id)
+                attributes.with_name(cadent::platform::portal::app_id(), "cadent-settings")
             };
             attributes
         })
@@ -667,8 +673,6 @@ fn mac_event_loop(quiet: bool) -> slint::winit_030::EventLoopBuilder {
 fn main() -> Result<(), slint::PlatformError> {
     let arguments = arguments();
     choose_backend();
-    #[cfg(target_os = "linux")]
-    let _ = slint::set_xdg_app_id(cadent::platform::portal::app_id());
     let data_dir = cadent::config::data_dir();
     let _ = std::fs::create_dir_all(&data_dir);
     cadent::log::init(&data_dir.join("cadent-settings.log"));

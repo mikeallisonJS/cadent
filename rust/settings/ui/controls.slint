@@ -586,7 +586,8 @@ export component Combo inherits FocusScope {
     accessible-role: combobox;
     accessible-label: root.label;
     accessible-description: root.describe;
-    accessible-value: root.current >= 0 && root.current < root.choices.length ? (root.choices[root.current].spoken != "" ? root.choices[root.current].spoken : root.choices[root.current].title) : "";
+    property <string> spoken: root.current >= 0 && root.current < root.choices.length ? (root.choices[root.current].spoken != "" ? root.choices[root.current].spoken : root.choices[root.current].title) : "";
+    accessible-value: root.spoken;
     accessible-enabled: root.active;
     accessible-expandable: true;
     accessible-action-default => {
@@ -594,6 +595,10 @@ export component Combo inherits FocusScope {
     }
     accessible-action-expand => {
         root.open();
+    }
+    if Theme.chosen-row-is-an-element && root.spoken != "": Rectangle {
+        accessible-role: text;
+        accessible-label: root.spoken;
     }
     key-pressed(event) => {
         if (event.text == " " || event.text == Key.Return || event.text == Key.F4) {

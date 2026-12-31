@@ -161,4 +161,5 @@ where
     theme.set_dark(crate::theme::is_dark(palette));
     theme.set_scale(look.scale);
     theme.set_animate(look.animate);
+    theme.set_chosen_row_is_an_element(cfg!(target_os = "linux"));
 }

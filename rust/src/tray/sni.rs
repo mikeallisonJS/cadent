@@ -69,6 +69,14 @@ impl ksni::Tray for Item {
                 }
                 .into(),
                 Entry::Separator => MenuItem::Separator,
+                Entry::About => StandardItem {
+                    label: "About Cadent…".into(),
+                    activate: Box::new(|_: &mut Item, _token: Option<String>| {
+                        crate::platform::linux::ask(crate::platform::Asked::About);
+                    }),
+                    ..Default::default()
+                }
+                .into(),
                 Entry::Action(label, command) => StandardItem {
                     label: label.into(),
                     activate: Box::new(move |item: &mut Item, _token: Option<String>| {
@@ -97,6 +105,10 @@ enum Entry {
     Separator,
     Action(&'static str, Command),
     Tick(&'static str, bool, Command),
+    /// "About Cadent…": the settings window on its About page, which
+    /// carries the toolkit's attribution. Not one of the tray's commands,
+    /// as on the other two systems, so it is asked for another way.
+    About,
 }
 
 /// Today's menu, in today's order: the status line, the two ticks, the
@@ -124,6 +136,7 @@ fn entries(view: &View, windows: bool) -> Vec<Entry> {
         items.push(Entry::Separator);
         items.push(Entry::Action("Settings…", Command::OpenSettings));
         items.push(Entry::Action("History…", Command::OpenHistory));
+        items.push(Entry::About);
     }
     if let Some((label, enabled)) = view.autostart {
         items.push(Entry::Separator);
@@ -203,6 +216,16 @@ mod tests {
             );
         }
         assert!(!entries(&view, false).contains(&Entry::Action("Settings…", Command::OpenSettings)));
+        let history = full
+            .iter()
+            .position(|e| *e == Entry::Action("History…", Command::OpenHistory))
+            .unwrap();
+        assert_eq!(
+            full[history + 1],
+            Entry::About,
+            "About is under History, as on the other two"
+        );
+        assert!(!entries(&view, false).contains(&Entry::About));
     }
 
     #[test]

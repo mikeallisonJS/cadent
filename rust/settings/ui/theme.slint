@@ -28,6 +28,10 @@ export global Theme {
     in-out property <float> scale: 1.0;
     // False where the system asks for no animation.
     in-out property <bool> animate: true;
+    // True where a screen reader's bridge has no place for a drop-down's
+    // chosen row, which is AT-SPI: the row's words are then an element of
+    // their own inside the drop-down.
+    in-out property <bool> chosen-row-is-an-element: false;
     out property <duration> quick: animate ? 120ms : 0ms;
     out property <length> fs-body: 14px * scale;
     out property <length> fs-desc: 12px * scale;
