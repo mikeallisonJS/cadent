@@ -1,0 +1,10 @@
+application name='cadent-settings'
+  frame name='Cadent — Setup' [focusable focused enabled showing]
+    label name='Welcome to Cadent' [enabled showing]
+    label name='Step 1 of 5' [enabled showing]
+    label name='Hold a key, speak, release — Cadent types what you said. Everything runs on this PC; nothing you dictate is uploaded.' [enabled showing]
+    label [enabled showing]
+    button name='Back' [focusable showing] actions=click
+    button name='Next' [focusable enabled showing] actions=click
+
+# 8 elements: 1 (unnamed) label, 1 application, 2 button, 1 frame, 4 label

@@ -1,0 +1,28 @@
+application name='cadent-settings'
+  frame name='Cadent — Settings' [focusable focused enabled showing]
+    page tab list name='Settings sections' [enabled showing]
+      page tab name='General' [focusable enabled showing selectable] actions=click
+      page tab name='Hotkeys' [focusable enabled showing selectable] actions=click
+      page tab name='Speech & cleanup' [focusable selected enabled showing selectable] actions=click
+      page tab name='Vocabulary & snippets' [focusable enabled showing selectable] actions=click
+      page tab name='App overrides' [focusable enabled showing selectable] actions=click
+      page tab name='History' [focusable enabled showing selectable] actions=click
+      page tab name='About' [focusable enabled showing selectable] actions=click
+    label name='Speech & cleanup' [enabled showing]
+    label name='SPEECH RECOGNITION' [enabled showing]
+    label name='Speech model' [enabled showing]
+    label name='Everything runs on this PC. Nothing is uploaded.' [enabled showing]
+    label name='Speech engine restarts when you pick a model (~2 s)' [enabled showing]
+    combo box name='Speech model' description='Everything runs on this PC. Nothing is uploaded.' [focusable enabled showing] actions=click
+    button name='Download model' [focusable enabled showing] actions=click
+    label name='AI CLEANUP' [enabled showing]
+    label name='Clean up transcripts before inserting them' [enabled showing]
+    label name='A local LLM removes filler words and fixes punctuation' [enabled showing]
+    check box name='Clean up transcripts before inserting them' description='A local LLM removes filler words and fixes punctuation' [focusable enabled showing] actions=click
+    label name='Cleanup model' [enabled showing]
+    label name='Bigger models clean up better and take longer' [enabled showing]
+    label name='The cleanup model reloads when you change this (~3 s)' [enabled showing]
+    combo box name='Cleanup model' description='Bigger models clean up better and take longer' [focusable enabled showing] actions=click
+    button name='Show advanced' [focusable enabled showing] actions=click
+
+# 26 elements: 1 application, 2 button, 1 check box, 2 combo box, 1 frame, 11 label, 7 page tab, 1 page tab list

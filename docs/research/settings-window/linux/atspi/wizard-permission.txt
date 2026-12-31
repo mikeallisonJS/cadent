@@ -1,0 +1,12 @@
+application name='cadent-settings'
+  frame name='Cadent — Setup' [focusable focused enabled showing]
+    label name='Accessibility permission' [enabled showing]
+    label name='Step 3 of 6' [enabled showing]
+    label name='On this desktop Cadent asks permission to listen for its shortcut and to type what you dictate. Choose Allow in the prompts, then come back here.' [enabled showing]
+    button name='Ask my desktop' [focusable enabled showing] actions=click
+    label name='Permission granted — Cadent can listen and type for you.' [enabled showing]
+    label [enabled showing]
+    button name='Back' [focusable enabled showing] actions=click
+    button name='Next' [focusable enabled showing] actions=click
+
+# 10 elements: 1 (unnamed) label, 1 application, 3 button, 1 frame, 5 label

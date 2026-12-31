@@ -158,6 +158,14 @@ in the stack, so the script takes no focus and sends no input.
 
 - macOS and Linux. The research note has `slint` in software at 22 MiB and `egui` at
   162 MiB on Linux; a webview there is 325 to 345 MiB and ruled out on packaging.
+  Both have since been measured with the real windows, not this one page
+  (`rust/README.md`). On Linux, on the machine the 22 MiB was taken on, the settings window
+  is 26 to 28 MiB resident and 21 to 23 MiB proportional, of which the window itself
+  allocates 4 to 5 MiB and the rest is its 22.8 MiB executable, mapped. It is a Wayland
+  client or an X11 client by what the session offers, drawn in software on both, and its
+  controls reach AT-SPI with names, states and actions. One gap is Linux's own: a combo box
+  does not tell AT-SPI which row is chosen. Captures and trees are in
+  `settings-window/linux/`.
 - More than one page. The overrides table, the model picker with its download progress, and
   the chord recorder are the pages that will strain a toolkit, and none was built.
 - Whether a `slint` window reads well enough as Cadent's. That is for Mike's eye, and the

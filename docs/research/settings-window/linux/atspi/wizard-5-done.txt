@@ -1,0 +1,12 @@
+application name='cadent-settings'
+  frame name='Cadent — Setup' [focusable focused enabled showing]
+    label name='Almost set up' [enabled showing]
+    label name='Step 5 of 5' [enabled showing]
+    label name='Microphone: System default\nSpeech model: none yet\nHotkey: hold Ctrl+Super+Space and speak.' [enabled showing]
+    label name='Dictation stays off until a speech model is downloaded. Open Settings › Speech & cleanup when you\'re online, or pick "Finish setup…" from the tray menu to come back here.' [enabled showing]
+    label name="Wayland session on KDE Plasma — Portal support: your desktop owns the hotkey, Cadent won't learn on its own which apps need pasting, and there's no overlay." [enabled showing]
+    label [enabled showing]
+    button name='Back' [focusable enabled showing] actions=click
+    button name='Finish' [focusable enabled showing] actions=click
+
+# 10 elements: 1 (unnamed) label, 1 application, 2 button, 1 frame, 6 label

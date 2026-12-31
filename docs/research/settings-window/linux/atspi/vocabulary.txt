@@ -1,0 +1,33 @@
+application name='cadent-settings'
+  frame name='Cadent — Settings' [focusable focused enabled showing]
+    page tab list name='Settings sections' [enabled showing]
+      page tab name='General' [focusable enabled showing selectable] actions=click
+      page tab name='Hotkeys' [focusable enabled showing selectable] actions=click
+      page tab name='Speech & cleanup' [focusable enabled showing selectable] actions=click
+      page tab name='Vocabulary & snippets' [focusable selected enabled showing selectable] actions=click
+      page tab name='App overrides' [focusable enabled showing selectable] actions=click
+      page tab name='History' [focusable enabled showing selectable] actions=click
+      page tab name='About' [focusable enabled showing selectable] actions=click
+    label name='Vocabulary & snippets' [enabled showing]
+    label name='VOCABULARY' [enabled showing]
+    entry name='Filter terms' [focusable editable enabled showing single_line] text=''
+    list box name='Vocabulary terms' [enabled showing]
+      list item name='Cadent, cadence, kay dent' [focusable enabled showing selectable] actions=click
+      list item name='KWin, k win' [focusable enabled showing selectable] actions=click
+      list item name='Wayland' [focusable enabled showing selectable] actions=click
+    label name='Order is priority: terms higher in the list are hinted to the speech model first.' [enabled showing]
+    button name='Add term' [focusable enabled showing] actions=click
+    button name='Move up' [focusable showing] actions=click
+    button name='Move down' [focusable showing] actions=click
+    button name='Remove' [focusable showing] actions=click
+    label name='3 terms' [enabled showing]
+    button name='Open vocabulary.json' [focusable enabled showing] actions=click
+    label name='SNIPPETS' [enabled showing]
+    list box name='Snippet triggers' [enabled showing]
+      list item name='my address, 221B Baker Street, London' [focusable selected enabled showing selectable] actions=click
+      list item name='sign off, Best, Mike' [focusable enabled showing selectable] actions=click
+    label name='Say this' [enabled showing]
+    label name='The phrase, said by itself, that Cadent replaces' [enabled showing]
+    entry name='Say this' description='The phrase, said by itself, that Cadent replaces' [focusable editable enabled showing single_line] text='my address'
+
+# 31 elements: 1 application, 5 button, 2 entry, 1 frame, 7 label, 2 list box, 5 list item, 7 page tab, 1 page tab list

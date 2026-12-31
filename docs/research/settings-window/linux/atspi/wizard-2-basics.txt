@@ -1,0 +1,18 @@
+application name='cadent-settings'
+  frame name='Cadent — Setup' [focusable focused enabled showing]
+    label name='Microphone & basics' [enabled showing]
+    label name='Step 2 of 5' [enabled showing]
+    label name='Microphone' [enabled showing]
+    label name='Which input device dictation records from' [enabled showing]
+    combo box name='Microphone' description='Which input device dictation records from' [focusable enabled showing] actions=click
+    label name='Say something to check it' [enabled showing]
+    label name='The bars follow your voice' [enabled showing]
+    progress bar name='Microphone level' [enabled showing] value=0 in 0..100
+    label name='Start at login' [enabled showing]
+    label name='Run Cadent when you sign in' [enabled showing]
+    check box name='Start at login' description='Run Cadent when you sign in' [focusable enabled showing] actions=click
+    label [enabled showing]
+    button name='Back' [focusable enabled showing] actions=click
+    button name='Next' [focusable enabled showing] actions=click
+
+# 16 elements: 1 (unnamed) label, 1 application, 2 button, 1 check box, 1 combo box, 1 frame, 9 label, 1 progress bar
