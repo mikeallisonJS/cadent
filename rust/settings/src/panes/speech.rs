@@ -206,7 +206,7 @@ mod tests {
         let items = Speech::default().build(&ctx);
         let speech = find(&items, "stt_model");
         assert_eq!(speech.control, "model");
-        assert_eq!(speech.choices.len(), 2);
+        assert_eq!(speech.choices.len(), 3);
         assert_eq!(speech.choices[1].title, "Fast and accurate — Parakeet v2");
         assert_eq!(speech.choices[1].chip, RECOMMENDED);
         assert!(speech.choices[1].subtitle.ends_with("475 MB"));

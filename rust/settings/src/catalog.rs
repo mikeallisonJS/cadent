@@ -1,5 +1,5 @@
 //! The models a person chooses between, in words: `cadent/models.py`'s
-//! table, for the two speech rows this engine has and today's four cleanup
+//! table, for the three speech rows this engine has and today's four cleanup
 //! rows. A row says where it sits, what it is called, what you get and what
 //! it costs. "Recommended" is decided when the list is drawn and never
 //! stored, and a row wears one chip at most: a warning beats a badge.
@@ -39,8 +39,10 @@ impl Row {
 /// What `stt_model` is set to for each speech row.
 pub const SPEECH_DEFAULT_ID: &str = "parakeet-tdt-0.6b-v2";
 pub const SPEECH_FAST_ID: &str = "parakeet-tdt_ctc-110m";
+/// Today's id for the same row, so a config either app wrote means it.
+pub const SPEECH_MULTILINGUAL_ID: &str = "parakeet-tdt-0.6b-v3";
 
-pub const SPEECH: [Row; 2] = [
+pub const SPEECH: [Row; 3] = [
     Row {
         id: SPEECH_FAST_ID,
         tier: "Fastest",
@@ -58,6 +60,15 @@ pub const SPEECH: [Row; 2] = [
         size: "475 MB",
         params_b: 0.6,
         size_gb: 0.48,
+    },
+    Row {
+        id: SPEECH_MULTILINGUAL_ID,
+        tier: "Multilingual",
+        name: "Parakeet v3",
+        blurb: "25 languages. Less accurate than v2 at English.",
+        size: "485 MB",
+        params_b: 0.6,
+        size_gb: 0.49,
     },
 ];
 
@@ -105,13 +116,16 @@ const HEAVY_MODEL_B: f64 = 3.0;
 const FREE_RAM_AFTER_LOAD_GB: f64 = 6.0;
 
 /// The speech row a config asks for, as `models::speech_plan` reads it: a
-/// name with `110m` in it is the fast row, a `.gguf` is the user's own file,
-/// and anything else, a name from today's list included, is the default.
+/// name with `110m` in it is the fast row, today's Parakeet v3 is the
+/// multilingual row, a `.gguf` is the user's own file, and anything else, a
+/// Whisper name from today's list included, is the default.
 pub fn speech_row_for(stt_model: &str) -> Option<&'static str> {
     if stt_model.ends_with(".gguf") {
         None
     } else if stt_model.contains("110m") {
         Some(SPEECH_FAST_ID)
+    } else if cadent::models::is_multilingual(stt_model) {
+        Some(SPEECH_MULTILINGUAL_ID)
     } else {
         Some(SPEECH_DEFAULT_ID)
     }
@@ -297,11 +311,12 @@ mod tests {
     }
 
     #[test]
-    fn the_speech_rows_are_the_two_files_the_engine_loads() {
+    fn the_speech_rows_are_the_three_files_the_engine_loads() {
         let mut config = Config::default();
         for (id, file) in [
             (SPEECH_DEFAULT_ID, models::SPEECH_DEFAULT.file),
             (SPEECH_FAST_ID, models::SPEECH_FAST.file),
+            (SPEECH_MULTILINGUAL_ID, models::SPEECH_MULTILINGUAL.file),
         ] {
             config.stt_model = id.into();
             let plan = models::speech_plan(&config, Path::new("/data"), 16);
@@ -315,22 +330,43 @@ mod tests {
         let mut config = Config::default();
         assert_eq!(config.stt_model, "distil-small.en");
         let (choices, current) = speech_choices(&config, &machine(32.0, 8));
-        assert_eq!(choices.len(), 2);
+        assert_eq!(choices.len(), 3);
         assert_eq!(current, SPEECH_DEFAULT_ID);
+        config.stt_model = "distil-large-v3".into();
+        assert_eq!(speech_choices(&config, &machine(32.0, 8)).1, SPEECH_DEFAULT_ID);
         config.stt_model = "C:/models/mine.gguf".into();
         let (choices, current) = speech_choices(&config, &machine(32.0, 8));
-        assert_eq!(choices.len(), 3);
+        assert_eq!(choices.len(), 4);
         assert_eq!(current, "C:/models/mine.gguf");
-        assert_eq!(choices[2].title, "mine.gguf");
-        assert_eq!(choices[2].subtitle, SET_IN_CONFIG);
+        assert_eq!(choices[3].title, "mine.gguf");
+        assert_eq!(choices[3].subtitle, SET_IN_CONFIG);
+    }
+
+    #[test]
+    fn todays_multilingual_row_is_the_multilingual_row_and_is_never_the_recommended_one() {
+        let config = Config {
+            stt_model: "parakeet-tdt-0.6b-v3".into(),
+            ..Config::default()
+        };
+        for cores in [2, 8, 32] {
+            let (choices, current) = speech_choices(&config, &machine(32.0, cores));
+            assert_eq!(current, SPEECH_MULTILINGUAL_ID);
+            let row = choices
+                .iter()
+                .find(|c| c.value == SPEECH_MULTILINGUAL_ID)
+                .unwrap();
+            assert_eq!(row.title, "Multilingual — Parakeet v3");
+            assert!(row.subtitle.starts_with("25 languages."));
+            assert_eq!(row.chip, "");
+        }
     }
 
     #[test]
     fn the_recommended_speech_row_follows_the_cpu() {
         let (choices, _) = speech_choices(&Config::default(), &machine(32.0, 8));
-        assert_eq!(chips(&choices), vec!["", RECOMMENDED]);
+        assert_eq!(chips(&choices), vec!["", RECOMMENDED, ""]);
         let (choices, _) = speech_choices(&Config::default(), &machine(32.0, 2));
-        assert_eq!(chips(&choices), vec![RECOMMENDED, ""]);
+        assert_eq!(chips(&choices), vec![RECOMMENDED, "", ""]);
     }
 
     #[test]

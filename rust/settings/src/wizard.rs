@@ -75,12 +75,9 @@ pub struct Wizard {
 
 fn any_speech_model(ctx: &Ctx) -> bool {
     let models = ctx.data_dir.join(cadent::models::SPEECH_SUBDIR);
-    [
-        cadent::models::SPEECH_DEFAULT.file,
-        cadent::models::SPEECH_FAST.file,
-    ]
-    .iter()
-    .any(|file| models.join(file).is_file())
+    cadent::models::SPEECH
+        .iter()
+        .any(|model| models.join(model.file).is_file())
         || (ctx.config.stt_model.ends_with(".gguf") && ctx.speech_model_downloaded())
 }
 

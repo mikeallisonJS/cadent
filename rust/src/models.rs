@@ -1,8 +1,10 @@
 //! The models Cadent can download, and which one a machine gets.
 //!
-//! Speech has two rows (`docs/research/transcribe-cpp-engine.md` §7):
-//! Parakeet v2 at Q4_K_M is the default, and the 110M Parakeet is the fast
-//! row and the default where the CPU is slow and no GPU works. Cleanup keeps
+//! Speech has three rows. Two are from `docs/research/transcribe-cpp-engine.md`
+//! §7: Parakeet v2 at Q4_K_M is the default, and the 110M Parakeet is the fast
+//! row and the default where the CPU is slow and no GPU works. The third is
+//! today's multilingual row, Parakeet v3, which hears 25 languages and is
+//! loaded only when somebody picks it. Cleanup keeps
 //! today's four rows. Every file names the commit it comes from, its size and
 //! its SHA-256, so a download can be resumed and then checked.
 
@@ -46,6 +48,17 @@ pub const SPEECH_FAST: ModelFile = ModelFile {
     size: 135_373_280,
     no_think: false,
 };
+
+pub const SPEECH_MULTILINGUAL: ModelFile = ModelFile {
+    file: "parakeet-tdt-0.6b-v3-Q4_K_M.gguf",
+    repo: "handy-computer/parakeet-tdt-0.6b-v3-gguf",
+    revision: "d8d8c32cb2017c57e5307767343e97870f8a7f53",
+    sha256: "b68557be1e3c40207fd7c4bd9d63f1d3316b963f15325bfb0cc16a8bb0ffd181",
+    size: 485_425_504,
+    no_think: false,
+};
+
+pub const SPEECH: [&ModelFile; 3] = [&SPEECH_DEFAULT, &SPEECH_FAST, &SPEECH_MULTILINGUAL];
 
 pub const CLEANUP: [ModelFile; 4] = [
     ModelFile {
@@ -92,10 +105,7 @@ pub const SLOW_CPU_CORES: usize = 4;
 /// The row a file name belongs to, or `None` for a file the user brought.
 pub fn known(path: &Path) -> Option<&'static ModelFile> {
     let name = path.file_name()?.to_str()?;
-    [&SPEECH_DEFAULT, &SPEECH_FAST]
-        .into_iter()
-        .chain(CLEANUP.iter())
-        .find(|m| m.file == name)
+    SPEECH.into_iter().chain(CLEANUP.iter()).find(|m| m.file == name)
 }
 
 /// Which speech files a config asks for on this machine.
@@ -107,9 +117,10 @@ pub struct SpeechPlan {
     pub on_slow_cpu: Option<PathBuf>,
 }
 
-/// Today's rows name runtimes this engine replaces, so they map onto the two
-/// that remain: a name ending in `.gguf` is used as written, one containing
-/// `110m` is the fast row, and anything else is the default. Only the default
+/// Today's rows name runtimes this engine replaces, so they map onto the
+/// three that remain: a name ending in `.gguf` is used as written, one
+/// containing `110m` is the fast row, today's `parakeet-tdt-0.6b-v3` is the
+/// multilingual row, and anything else is the default. Only the default
 /// gives way to the fast row on a slow CPU; a model somebody named stays.
 pub fn speech_plan(cfg: &Config, data_dir: &Path, physical_cores: usize) -> SpeechPlan {
     let in_models = |file: &str| data_dir.join(SPEECH_SUBDIR).join(file);
@@ -131,10 +142,22 @@ pub fn speech_plan(cfg: &Config, data_dir: &Path, physical_cores: usize) -> Spee
             on_slow_cpu: None,
         };
     }
+    if is_multilingual(&cfg.stt_model) {
+        return SpeechPlan {
+            model: in_models(SPEECH_MULTILINGUAL.file),
+            on_slow_cpu: None,
+        };
+    }
     SpeechPlan {
         model: in_models(SPEECH_DEFAULT.file),
         on_slow_cpu: (physical_cores < SLOW_CPU_CORES).then(|| in_models(SPEECH_FAST.file)),
     }
+}
+
+/// Whether `stt_model` names the multilingual row. Today's id for it is
+/// `parakeet-tdt-0.6b-v3`; `distil-large-v3` is a Whisper name and is not it.
+pub fn is_multilingual(stt_model: &str) -> bool {
+    stt_model.contains("parakeet") && stt_model.contains("v3")
 }
 
 impl SpeechPlan {
@@ -174,6 +197,9 @@ mod tests {
             ("parakeet-tdt_ctc-110m", 2, SPEECH_FAST.file, None),
             ("parakeet-tdt-0.6b-v2-Q4_K_M.gguf", 2, SPEECH_DEFAULT.file, None),
             ("my-own.gguf", 16, "my-own.gguf", None),
+            ("parakeet-tdt-0.6b-v3", 16, SPEECH_MULTILINGUAL.file, None),
+            ("parakeet-tdt-0.6b-v3", 2, SPEECH_MULTILINGUAL.file, None),
+            ("distil-large-v3", 8, SPEECH_DEFAULT.file, None),
         ];
         for (model, cores, expected, slow) in cases {
             let plan = speech_plan(&cfg(model), data, cores);
@@ -197,7 +223,7 @@ mod tests {
 
     #[test]
     fn every_row_can_be_downloaded_and_checked() {
-        for model in [&SPEECH_DEFAULT, &SPEECH_FAST].into_iter().chain(CLEANUP.iter()) {
+        for model in SPEECH.into_iter().chain(CLEANUP.iter()) {
             assert_eq!(model.sha256.len(), 64, "{}", model.file);
             assert_eq!(model.revision.len(), 40, "{}", model.file);
             assert!(model.size > 100_000_000);

@@ -59,6 +59,16 @@ fn backend_for(rung: Rung) -> Backend {
 #[derive(Default)]
 pub struct Runtime {
     loaded: Option<(Session, Model)>,
+    /// The language every run asks for, or none to let the model tell.
+    language: Option<String>,
+}
+
+/// What to ask a model for, from the languages it says it hears. A model
+/// with one language, or one that names none, is asked for English, which is
+/// what every run asked for before there was a multilingual row. A model with
+/// several is left to tell which is being spoken, as today's Parakeet v3 is.
+pub fn language_for(languages: &[String]) -> Option<String> {
+    (languages.len() < 2).then(|| "en".to_string())
 }
 
 impl Runtime {
@@ -77,6 +87,7 @@ impl Runtime {
             })
             .map_err(|e| e.to_string())?;
         let device = model.device().map_err(|e| e.to_string())?;
+        self.language = language_for(&model.capabilities().map(|c| c.languages).unwrap_or_default());
         let landed = Landed {
             backend: model.backend(),
             device: device.description,
@@ -97,7 +108,7 @@ impl Runtime {
     pub fn run(&mut self, pcm: &[f32], vocabulary: &[String]) -> Result<String, String> {
         let (session, _) = self.loaded.as_mut().ok_or("no model is loaded")?;
         let options = RunOptions {
-            language: Some("en".into()),
+            language: self.language.clone(),
             vocabulary: vocabulary.to_vec(),
             ..Default::default()
         };
@@ -107,6 +118,19 @@ impl Runtime {
 
     pub fn close(&mut self) {
         self.loaded = None;
+    }
+}
+
+#[cfg(test)]
+mod language_tests {
+    use super::language_for;
+
+    #[test]
+    fn a_model_of_one_language_is_asked_for_english_and_one_of_many_is_left_to_tell() {
+        let of = |codes: &[&str]| language_for(&codes.iter().map(|c| c.to_string()).collect::<Vec<_>>());
+        assert_eq!(of(&[]), Some("en".into()));
+        assert_eq!(of(&["en"]), Some("en".into()));
+        assert_eq!(of(&["en", "de", "fr"]), None);
     }
 }
 
