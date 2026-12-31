@@ -23,10 +23,10 @@
 # no release, no tag, no signing, no secret, no upload anywhere but this run's
 # own artifacts, which GitHub deletes after two weeks. It is here so a change
 # that breaks packaging is seen on the pull request and not on release day.
-# It is a matrix with one row per system. Windows has the only row so far; the
-# macOS and Linux rows go in `package`'s `include` list, each with the steps
-# that build its package under an `if: matrix.system == '...'`, and each
-# naming in `files` what the last step uploads.
+# It is a matrix with one row per system. Windows and macOS have rows so far;
+# the Linux row goes in `package`'s `include` list, with the steps that build
+# its package under an `if: matrix.system == '...'`, naming in `files` what
+# the last step uploads.
 #
 # Not watched by rerun-unacquired.yml, which names the workflows it re-runs
 # and is read from the default branch. A macOS job that GitHub never gives a
@@ -111,7 +111,11 @@ jobs:
             os: windows-latest
             artifact: cadent-rust-preview-windows-unsigned
             files: rust-package/installer/*.exe
-          # A macOS row and a Linux row go here.
+          - system: macos
+            os: macos-26
+            artifact: cadent-rust-preview-macos-unsigned
+            files: rust-package/*.dmg
+          # A Linux row goes here.
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     env:
@@ -209,6 +213,36 @@ jobs:
         if: matrix.system == 'windows'
         shell: pwsh
         run: python rust\bench\win\imports.py rust-package\app\cadent-speech.exe
+
+      # llama.cpp's own published build for Apple silicon, Metal included: the
+      # one the cleanup step was measured with on a Mac.
+      - name: Fetch llama-server (macOS)
+        if: matrix.system == 'macos'
+        run: |
+          build=b13842
+          sha256=521315441466304bd7af15533003b6f95eb5e0ef6e204c7c5f1b9327a756b3bd
+          archive="$RUNNER_TEMP/llama.tar.gz"
+          curl --fail --silent --show-error --location --output "$archive" \
+            "https://github.com/ggml-org/llama.cpp/releases/download/$build/llama-$build-bin-macos-arm64.tar.gz"
+          actual=$(shasum -a 256 "$archive" | cut -d' ' -f1)
+          if [ "$actual" != "$sha256" ]; then
+            echo "::error::llama.cpp $build hashes to $actual, expected $sha256"
+            exit 1
+          fi
+          mkdir "$RUNNER_TEMP/llama"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/llama"
+
+      # The bundle is signed ad hoc, which is the least an Apple silicon Mac
+      # will load and needs no identity. The disk image is today's script's.
+      - name: Build the disk image (macOS)
+        if: matrix.system == 'macos'
+        run: |
+          (cd rust && cargo build --release --locked --workspace --no-default-features --features metal)
+          rust/packaging/macos/build_app.sh rust/target/release "$RUNNER_TEMP/llama/llama-b13842" \
+            "$GITHUB_WORKSPACE/rust-package/app" 0.0.0
+          python3 scripts/build_dmg.py --version 0.0.0 --app "rust-package/app/Cadent Rust.app" \
+            --stage "$RUNNER_TEMP/dmg" --out-dir "$GITHUB_WORKSPACE/rust-package"
+          codesign --verify --deep --strict --verbose=2 "rust-package/app/Cadent Rust.app"
 
       - uses: actions/upload-artifact@v7
         with:

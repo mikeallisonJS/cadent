@@ -1,7 +1,8 @@
 #!/bin/sh
 # usage: build_app.sh <release-dir> <llama-dir> <out-dir> [version]
 # Lays out "Cadent Rust.app" from binaries that are already built, and signs it ad hoc. It builds nothing, downloads nothing,
-# installs nothing and looks for no signing identity.
+# installs nothing and looks for no signing identity. The licence texts are the shared packaging/notices.py's, which
+# needs cargo on the PATH and fails the build when a linked crate has no text.
 #   <release-dir>  cargo's release directory, holding cadent, cadent-speech and cadent-settings
 #   <llama-dir>    llama.cpp's published macOS build, unpacked: llama-server, its libraries and its LICENSE
 # The bundle has an identifier, a name and a data folder of its own, so it can sit beside an installed Cadent:
@@ -21,9 +22,8 @@ for lib in $(otool -L "$LLAMA/llama-server" | awk '/@rpath/{print $1}' | sed 's|
   cp -L "$LLAMA/$lib" "$C/MacOS/llama-server/$lib"
 done
 cp "$REPO/packaging/icons/cadent.icns" "$C/Resources/cadent.icns"
-cp "$REPO/LICENSE" "$C/Resources/licenses/Cadent-LICENSE.txt"
-cp "$REPO/rust/LICENSES/"* "$C/Resources/licenses/"
-cp "$LLAMA/LICENSE" "$C/Resources/licenses/llama.cpp-LICENSE.txt"
+python3 "$REPO/rust/packaging/notices.py" "$C/Resources/licenses" --target aarch64-apple-darwin \
+  --cargo-arg=--no-default-features --cargo-arg=--features=cadent/metal --llama-server "$LLAMA" | tail -2
 MINOS=$(for code in "$C"/MacOS/cadent* "$C"/MacOS/llama-server/*; do otool -l "$code" | awk '/minos/{print $2}'; done | sort -t. -k1,1n -k2,2n | tail -1)
 sed "s/@VERSION@/$VERSION/g; s/@MINOS@/$MINOS/g" "$HERE/Info.plist" > "$C/Info.plist"
 echo "the highest minimum macOS among its binaries: $MINOS"

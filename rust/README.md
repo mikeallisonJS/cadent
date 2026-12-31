@@ -1996,17 +1996,25 @@ Not built, because there is no notification on macOS to click.
 
 #### Third-party notices
 
-The shared script is not on the branch. What is there, `packaging/windows/
-crate_licenses.py`, walks the Windows target only and sits in the Windows package. No
-second one was written. The bundle carries Cadent's licence, llama.cpp's and the one in
-`rust/LICENSES`, in `Contents/Resources/licenses`, and not yet the crates' or Slint's.
+The shared script landed while this slice was being written, and the bundle build calls
+it: `packaging/notices.py` for `aarch64-apple-darwin` with the Metal feature and the
+`llama-server` release. It found 20 crates that only a Mac links and that publish no licence
+file in their source: the `objc2` family, `block2`, `dispatch`, `dispatch2` and
+`accesskit_macos`. Their texts are in `packaging/licenses/supplied/` with where each came
+from. One was written here: `dispatch` states MIT and its project publishes no file, so it
+has the MIT text under the author its `Cargo.toml` names.
+
+The bundle's `Contents/Resources/licenses` now holds a text for every one of the 234 crates
+linked, Cadent's own, and llama.cpp's three, 3.3 MiB in all, and the About page's link opens
+it. The bundle is 68.1 MiB and the disk image 31.6 MB.
 
 #### The package job in CI
 
-`.github/workflows/rust.yml` has no package job yet, so no macOS row was added. When it
-is there the row is three commands: the workspace build with Metal, `packaging/macos/
-build_app.sh` against llama.cpp's release asset fetched by a pinned tag, and
-`scripts/build_dmg.py --app`, with the disk image uploaded as an artifact.
+The `package` job landed too, and has a macOS row: it fetches llama.cpp's release asset by
+its pinned tag and checks its SHA-256, builds the workspace with Metal, runs
+`packaging/macos/build_app.sh` and `scripts/build_dmg.py --app`, verifies the ad-hoc
+signature, and uploads the disk image as an artifact of the run. No release, no tag, no
+identity, no secret. No release, signing, notarisation, Store or tag workflow was touched.
 
 #### macOS against today's app
 
