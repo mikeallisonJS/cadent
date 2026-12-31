@@ -34,6 +34,7 @@ fn main() {
         Some("--worker") => cadent::speech::worker::serve(),
         Some("bench") => cadent::bench::run(&args[1..]),
         Some("fetch") => cadent::fetch::run(&args[1..]),
+        Some("bring-over") => cadent::bring_over::run(&args[1..]),
         Some("resident") => {
             std::env::set_var(
                 "CADENT_SPEECH_WORKER",
@@ -42,7 +43,7 @@ fn main() {
             cadent::resident::run()
         }
         _ => {
-            eprintln!("usage: cadent-speech --worker | cadent-speech bench --model FILE --clips A.wav,B.wav | cadent-speech resident");
+            eprintln!("usage: cadent-speech --worker | cadent-speech bench --model FILE --clips A.wav,B.wav | cadent-speech resident | cadent-speech bring-over --from FOLDER");
             2
         }
     };

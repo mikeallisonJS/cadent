@@ -6,6 +6,7 @@
 
 pub mod audio;
 pub mod bench;
+pub mod bring_over;
 pub mod chord;
 pub mod cleanup;
 pub mod cleanup_server;
