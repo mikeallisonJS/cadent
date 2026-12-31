@@ -20,7 +20,8 @@ $app = "$Out\app"; if (Test-Path $app) { Remove-Item -Recurse -Force $app }; New
 Copy-Item "$target\release\cadent.exe" "$app\CadentRust.exe"
 Copy-Item "$target\release\cadent-speech.exe", "$target\release\cadent-settings.exe" $app
 # The C++ runtime the executables were built against, beside them, as Microsoft's redistribution terms allow.
-$crt = Get-ChildItem "${env:ProgramFiles(x86)}\Microsoft Visual Studio\*\*\VC\Redist\MSVC\*\x64\Microsoft.VC14*.CRT" -ErrorAction SilentlyContinue | Sort-Object FullName | Select-Object -Last 1
+$crt = Get-ChildItem "${env:ProgramFiles(x86)}\Microsoft Visual Studio\*\*\VC\Redist\MSVC\*\x64\Microsoft.VC14*.CRT", "$env:ProgramFiles\Microsoft Visual Studio\*\*\VC\Redist\MSVC\*\x64\Microsoft.VC14*.CRT" -ErrorAction SilentlyContinue |
+  Sort-Object { [version]($_.Parent.Parent.Name) } | Select-Object -Last 1
 if (-not $crt) { throw 'no Visual C++ redistributable folder was found' }
 $runtime = 'vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll' | ForEach-Object { "$($crt.FullName)\$_" }
 Copy-Item $runtime $app

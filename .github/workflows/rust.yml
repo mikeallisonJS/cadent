@@ -19,6 +19,15 @@
 #   - Build output is cached per system, so a push that leaves Cargo.lock
 #     alone recompiles only this crate.
 #
+# The `package` job builds what a person would install, and publishes nothing:
+# no release, no tag, no signing, no secret, no upload anywhere but this run's
+# own artifacts, which GitHub deletes after two weeks. It is here so a change
+# that breaks packaging is seen on the pull request and not on release day.
+# It is a matrix with one row per system. Windows has the only row so far; the
+# macOS and Linux rows go in `package`'s `include` list, each with the steps
+# that build its package under an `if: matrix.system == '...'`, and each
+# naming in `files` what the last step uploads.
+#
 # Not watched by rerun-unacquired.yml, which names the workflows it re-runs
 # and is read from the default branch. A macOS job that GitHub never gives a
 # runner ends cancelled with no step run; re-run it by hand.
@@ -90,3 +99,120 @@ jobs:
         run: |
           cargo test --locked ${{ matrix.features }}
           cargo test --locked -p cadent-settings
+
+
+  package:
+    name: package (${{ matrix.system }}, unsigned, not published)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: windows
+            os: windows-latest
+            artifact: cadent-rust-preview-windows-unsigned
+            files: rust-package/installer/*.exe
+          # A macOS row and a Linux row go here.
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+          key: package-${{ matrix.system }}
+
+      # The speech engine's Vulkan backend is compiled from source and needs
+      # the SDK's headers, its shader compiler and vulkan-1.lib. Copied into
+      # the runner's temporary folder; nothing is installed system-wide.
+      - name: Fetch the Vulkan SDK (Windows)
+        if: matrix.system == 'windows'
+        shell: pwsh
+        run: |
+          $version = '1.4.370.0'
+          $sha256 = '05b984f7279c82b5e4cee9db326ade1f759230fa07a37f5f1f486f158f3a4102'
+          $setup = "$env:RUNNER_TEMP\vulkan_sdk.exe"
+          $root = "$env:RUNNER_TEMP\VulkanSDK"
+          Invoke-WebRequest -UseBasicParsing -OutFile $setup `
+            "https://sdk.lunarg.com/sdk/download/$version/windows/vulkan_sdk.exe"
+          $actual = (Get-FileHash $setup -Algorithm SHA256).Hash
+          if ($actual -ne $sha256) {
+            Write-Host "::error::Vulkan SDK $version hashes to $actual, expected $sha256"
+            exit 1
+          }
+          $process = Start-Process -FilePath $setup -Wait -PassThru -ArgumentList `
+            '--root', $root, '--accept-licenses', '--default-answer', '--confirm-command', 'install', 'copy_only=1'
+          if ($process.ExitCode -ne 0) {
+            Write-Host "::error::the Vulkan SDK installer exited $($process.ExitCode)"
+            exit 1
+          }
+          "VULKAN_SDK=$root" >> $env:GITHUB_ENV
+          "LIB=$root\Lib" >> $env:GITHUB_ENV
+          "$root\Bin" >> $env:GITHUB_PATH
+
+      # llama.cpp's own published build, the one the cleanup step was measured
+      # with. The package takes llama-server and the libraries it loads.
+      - name: Fetch llama-server (Windows)
+        if: matrix.system == 'windows'
+        shell: pwsh
+        run: |
+          $build = 'b13842'
+          $sha256 = 'b1c734dc22d56592f142b4632a7d6d7e8ad6f9c597006472ff2661998d2c9d17'
+          $zip = "$env:RUNNER_TEMP\llama.zip"
+          Invoke-WebRequest -UseBasicParsing -OutFile $zip `
+            "https://github.com/ggml-org/llama.cpp/releases/download/$build/llama-$build-bin-win-vulkan-x64.zip"
+          $actual = (Get-FileHash $zip -Algorithm SHA256).Hash
+          if ($actual -ne $sha256) {
+            Write-Host "::error::llama.cpp $build hashes to $actual, expected $sha256"
+            exit 1
+          }
+          Expand-Archive $zip "$env:RUNNER_TEMP\llama-server"
+
+      # The same pinned Inno Setup as build-installer.yml, unpacked into the
+      # runner's temporary folder.
+      - name: Fetch Inno Setup (Windows)
+        if: matrix.system == 'windows'
+        id: inno
+        shell: pwsh
+        run: |
+          $version = '7.1.1'
+          $sha256 = '8a5a6711c3766a6e5fb74f280ba0e3551e719ce94538d901fdbd1f8f9920b3f0'
+          $setup = "$env:RUNNER_TEMP\innosetup-$version-x64.exe"
+          $root = "$env:RUNNER_TEMP\innosetup"
+          $tag = "is-$($version -replace '\.', '_')"
+          Invoke-WebRequest -UseBasicParsing -OutFile $setup `
+            "https://github.com/jrsoftware/issrc/releases/download/$tag/innosetup-$version-x64.exe"
+          $actual = (Get-FileHash $setup -Algorithm SHA256).Hash
+          if ($actual -ne $sha256) {
+            Write-Host "::error::Inno Setup $version hashes to $actual, expected $sha256"
+            exit 1
+          }
+          $process = Start-Process -FilePath $setup -Wait -PassThru `
+            -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=`"$root`""
+          if ($process.ExitCode -ne 0) {
+            Write-Host "::error::Inno Setup install exited $($process.ExitCode)"
+            exit 1
+          }
+          "iscc=$root\ISCC.exe" >> $env:GITHUB_OUTPUT
+
+      - name: Build the installer (Windows)
+        if: matrix.system == 'windows'
+        shell: pwsh
+        run: |
+          $llama = (Get-ChildItem "$env:RUNNER_TEMP\llama-server" -Recurse -Filter llama-server.exe | Select-Object -First 1).DirectoryName
+          rust\packaging\windows\build.ps1 -Out "$env:GITHUB_WORKSPACE\rust-package" `
+            -LlamaServer $llama -Iscc "${{ steps.inno.outputs.iscc }}" -Version 0.0.0
+
+      - name: Show what the speech worker needs to start (Windows)
+        if: matrix.system == 'windows'
+        shell: pwsh
+        run: python rust\bench\win\imports.py rust-package\app\cadent-speech.exe
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.artifact }}-${{ github.sha }}
+          path: ${{ matrix.files }}
+          if-no-files-found: error
+          retention-days: 14
