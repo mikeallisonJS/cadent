@@ -363,6 +363,86 @@ pub fn clipboard_restore(file: &Path) -> i32 {
     0
 }
 
+/// `cadent pill-fade`: put the pill up and take it away with no dictation,
+/// and print how opaque and how wide its panel is every hundredth of a
+/// second: a state that fades in, a wider one, away, and recording, which is
+/// there at once. One line for each change: when the opacity first reached
+/// its end and when the width did.
+pub fn pill_fade() -> i32 {
+    let Some(mtm) = MainThreadMarker::new() else {
+        return 1;
+    };
+    let app = NSApplication::sharedApplication(mtm);
+    app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
+    std::thread::spawn(move || {
+        let steps = [
+            (
+                "transcribing comes up",
+                pill::frame(State::Transcribing, false, ""),
+                1.0,
+            ),
+            (
+                "a wider failure takes its place",
+                pill::frame(State::Failure, false, "The speech model is still loading"),
+                1.0,
+            ),
+            ("hidden", pill::frame(State::Hidden, false, ""), 0.0),
+            (
+                "recording comes up",
+                pill::frame(State::Recording, false, ""),
+                1.0,
+            ),
+            ("hidden again", pill::frame(State::Hidden, false, ""), 0.0),
+        ];
+        for (name, frame, end) in steps {
+            let (readings, read) = std::sync::mpsc::channel();
+            let began = std::time::Instant::now();
+            DispatchQueue::main().exec_async(move || {
+                if let Some(mtm) = MainThreadMarker::new() {
+                    overlay::show(mtm, frame);
+                }
+            });
+            for _ in 0..45 {
+                let readings = readings.clone();
+                DispatchQueue::main().exec_async(move || {
+                    if let Some(mtm) = MainThreadMarker::new() {
+                        let _ = readings.send((began.elapsed(), overlay::opacity_and_width(mtm)));
+                    }
+                });
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            drop(readings);
+            let seen: Vec<(Duration, (f64, f64))> = read.iter().collect();
+            let (first_opacity, first_width) = seen.first().map(|r| r.1).unwrap_or_default();
+            let last_width = seen.last().map(|r| r.1 .1).unwrap_or_default();
+            let settled = |done: &dyn Fn(&(f64, f64)) -> bool| {
+                seen.iter()
+                    .find(|(_, reading)| done(reading))
+                    .map(|(at, _)| format!("{} ms", at.as_millis()))
+                    .unwrap_or_else(|| "never".into())
+            };
+            let distinct = seen
+                .iter()
+                .map(|(_, (opacity, _))| (opacity * 1000.0).round() as i64)
+                .collect::<std::collections::BTreeSet<_>>()
+                .len();
+            println!(
+                "{name}: opacity {first_opacity:.2} at the first reading, {end:.2} by {}, {distinct} different opacities seen; width {first_width:.0} at the first reading, {last_width:.0} by {}",
+                settled(&|reading| (reading.0 - end).abs() < 0.001),
+                settled(&|reading| end == 0.0 || (reading.1 - last_width).abs() < 0.5),
+            );
+            std::thread::sleep(Duration::from_millis(250));
+        }
+        DispatchQueue::main().exec_async(|| {
+            if let Some(mtm) = MainThreadMarker::new() {
+                super::stop_app(mtm);
+            }
+        });
+    });
+    app.run();
+    0
+}
+
 /// `cadent shown-check [<dir>]`: put up the status item and the pill with no
 /// dictation, and print what AppKit and the window server say of each: where
 /// it is, whether any of it is unobscured on screen, and who is in front.

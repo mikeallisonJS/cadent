@@ -83,6 +83,7 @@ fn driver(args: &[String]) -> Option<i32> {
             Some(0)
         }
         (Some("permissions"), _) => Some(testing::permissions()),
+        (Some("pill-fade"), _) => Some(testing::pill_fade()),
         (Some("data-dir"), _) => {
             println!("{}", cadent::config::data_dir().display());
             Some(0)

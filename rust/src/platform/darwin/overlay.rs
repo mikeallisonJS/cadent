@@ -1,44 +1,53 @@
 //! The pill on screen: a panel that never takes the focus and lets every
-//! click through, painting whatever frame the shared pill logic hands it.
-//! `pill.rs` beside this says where everything goes; this file draws it.
+//! click through. What a frame looks like is `pilldraw`'s, the same pixels
+//! Windows and X11 show; this file owns the panel, draws a label's letters
+//! for it, and moves the pill through `pill::Motion`: it fades in and out
+//! and changes width as today's does, unless Reduce Motion is on.
 
-use super::pill::{
-    label_room, layout, origin, Bars, Colour, Theme, WorkArea, BARS, BAR_FLOOR, BAR_GAP, BAR_RADIUS,
-    BAR_SPAN, BAR_WIDTH, DARK, FONT_POINTS, FRAME_MS, GLYPH, HEIGHT, LIGHT,
-};
 use super::shell::{describe_window, on_main, save_drawing};
 use crate::audio::Level;
-use crate::pill::{self, Frame, Glyph, LabelStyle, Meter, State};
+use crate::pill::{self, Frame, LabelStyle, Meter, Motion, State};
+use crate::pilldraw::{self, label_room, layout, painted, Bars, Label, DARK, LIGHT};
 use crate::platform::{Pill, PillState};
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
-use objc2::{define_class, msg_send, DefinedClass, MainThreadMarker, MainThreadOnly};
+use objc2::{define_class, msg_send, AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
-    NSApplication, NSBackingStoreType, NSBezierPath, NSColor, NSFont, NSFontAttributeName,
-    NSForegroundColorAttributeName, NSLineCapStyle, NSPanel, NSScreen, NSStatusWindowLevel, NSStringDrawing,
-    NSView, NSWindowCollectionBehavior, NSWindowStyleMask,
+    NSApplication, NSBackingStoreType, NSBitmapImageRep, NSColor, NSColorSpace, NSDeviceRGBColorSpace,
+    NSDeviceWhiteColorSpace, NSFont, NSFontAttributeName, NSForegroundColorAttributeName, NSGraphicsContext,
+    NSPanel, NSRectFill, NSScreen, NSStatusWindowLevel, NSStringDrawing, NSView, NSWindowCollectionBehavior,
+    NSWindowStyleMask, NSWorkspace,
 };
 use objc2_foundation::{NSAttributedStringKey, NSDictionary, NSPoint, NSRect, NSSize, NSString};
 use std::cell::RefCell;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-/// What the view paints: a frame, its meter at this moment, and its label
-/// already cut to fit.
-struct Painted {
-    frame: Frame,
-    bars: Bars,
-    label: String,
-    label_size: (f64, f64),
-    light: bool,
+const FONT_POINTS: f64 = 13.0;
+const FRAME_MS: u64 = 16;
+
+/// The display the pill came up on: its work area in points, and how many
+/// pixels it gives a point.
+#[derive(Clone, Copy)]
+struct Placed {
+    area: NSRect,
+    scale: f32,
 }
 
 struct Overlay {
     panel: Retained<NSPanel>,
     view: Retained<PillView>,
-    placed: Option<WorkArea>,
+    placed: Option<Placed>,
     last_tick: Instant,
+    frame: Frame,
+    bars: Bars,
+    label_text: String,
+    label: Option<Label>,
+    light: bool,
+    motion: Motion,
+    /// Hidden, and still fading away.
+    leaving: bool,
 }
 
 struct Settings {
@@ -54,182 +63,135 @@ thread_local! {
     };
 }
 
-/// Whether the meter's clock is running. It runs only while a frame with a
-/// meter is up, so a hidden pill costs nothing.
+/// Whether the pill's clock is running, and which clock it is. It runs only
+/// while something moves, so a still or hidden pill costs nothing.
 static TICKING: AtomicBool = AtomicBool::new(false);
-
-fn fill(colour: Colour) {
-    let [red, green, blue, alpha] = colour.channels();
-    NSColor::colorWithSRGBRed_green_blue_alpha(red, green, blue, alpha).setFill();
-}
+static CLOCK: AtomicU64 = AtomicU64::new(0);
 
 fn rect(x: f64, y: f64, w: f64, h: f64) -> NSRect {
     NSRect::new(NSPoint::new(x, y), NSSize::new(w, h))
 }
 
-fn rounded(area: NSRect, radius: f64, colour: Colour) {
-    fill(colour);
-    NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(area, radius, radius).fill();
-}
-
-fn label_attributes(bold: bool, colour: Colour) -> Retained<NSDictionary<NSAttributedStringKey, AnyObject>> {
+fn label_attributes(bold: bool, scale: f32) -> Retained<NSDictionary<NSAttributedStringKey, AnyObject>> {
+    let points = FONT_POINTS * scale as f64;
     let font = if bold {
-        NSFont::boldSystemFontOfSize(FONT_POINTS)
+        NSFont::boldSystemFontOfSize(points)
     } else {
-        NSFont::systemFontOfSize(FONT_POINTS)
+        NSFont::systemFontOfSize(points)
     };
-    let [red, green, blue, alpha] = colour.channels();
-    let ink = NSColor::colorWithSRGBRed_green_blue_alpha(red, green, blue, alpha);
+    let ink = NSColor::whiteColor();
     let keys: [&NSAttributedStringKey; 2] = unsafe { [NSFontAttributeName, NSForegroundColorAttributeName] };
     let values: [&AnyObject; 2] = [&font, &ink];
     NSDictionary::from_slices(&keys, &values)
 }
 
-fn label_colour(style: LabelStyle, theme: &Theme) -> Colour {
-    match style {
-        LabelStyle::Plain => theme.text,
-        LabelStyle::Muted => theme.dim,
-        LabelStyle::Danger => theme.danger,
+/// A bitmap AppKit allocates, of one grey or four colour bytes to a pixel.
+fn bitmap(width: usize, height: usize, grey: bool) -> Option<Retained<NSBitmapImageRep>> {
+    let samples = if grey { 1 } else { 4 };
+    unsafe {
+        NSBitmapImageRep::initWithBitmapDataPlanes_pixelsWide_pixelsHigh_bitsPerSample_samplesPerPixel_hasAlpha_isPlanar_colorSpaceName_bytesPerRow_bitsPerPixel(
+            NSBitmapImageRep::alloc(),
+            std::ptr::null_mut(),
+            width as isize,
+            height as isize,
+            8,
+            samples,
+            !grey,
+            false,
+            if grey { NSDeviceWhiteColorSpace } else { NSDeviceRGBColorSpace },
+            (width * samples as usize) as isize,
+            8 * samples,
+        )
     }
 }
 
-fn measured(text: &str, bold: bool) -> (f64, f64) {
-    let size =
-        unsafe { NSString::from_str(text).sizeWithAttributes(Some(&label_attributes(bold, DARK.text))) };
-    (size.width.ceil(), size.height.ceil())
+/// The label's letters as coverage, drawn by AppKit in the system font.
+fn drawn(text: &str, bold: bool, scale: f32, size: (usize, usize)) -> Option<Label> {
+    let (width, height) = size;
+    let rep = bitmap(width, height, true)?;
+    let context = NSGraphicsContext::graphicsContextWithBitmapImageRep(&rep)?;
+    NSGraphicsContext::saveGraphicsState_class();
+    NSGraphicsContext::setCurrentContext(Some(&context));
+    NSColor::blackColor().setFill();
+    NSRectFill(rect(0.0, 0.0, width as f64, height as f64));
+    unsafe {
+        NSString::from_str(text)
+            .drawAtPoint_withAttributes(NSPoint::new(0.0, 0.0), Some(&label_attributes(bold, scale)))
+    };
+    context.flushGraphics();
+    NSGraphicsContext::restoreGraphicsState_class();
+    let stride = rep.bytesPerRow() as usize;
+    let data = unsafe { std::slice::from_raw_parts(rep.bitmapData(), stride * height) };
+    let coverage = data
+        .chunks(stride)
+        .flat_map(|row| &row[..width])
+        .copied()
+        .collect();
+    Some(Label {
+        width,
+        height,
+        coverage,
+    })
+}
+
+fn measured(text: &str, bold: bool, scale: f32) -> (usize, usize) {
+    let size = unsafe { NSString::from_str(text).sizeWithAttributes(Some(&label_attributes(bold, scale))) };
+    (size.width.ceil() as usize, size.height.ceil() as usize)
 }
 
 /// A label cut short with an ellipsis until it fits its room.
-fn fitted(frame: &Frame) -> (String, (f64, f64)) {
+fn fitted(frame: &Frame, scale: f32) -> (String, Option<Label>) {
     if frame.label.is_empty() {
-        return (String::new(), (0.0, 0.0));
+        return (String::new(), None);
     }
     let bold = frame.label_style != LabelStyle::Muted;
-    let room = label_room(frame);
+    let room = label_room(frame, scale);
     let mut text = frame.label.clone();
     let mut kept: Vec<char> = frame.label.chars().collect();
     loop {
-        let size = measured(&text, bold);
-        if size.0 <= room || kept.len() <= 1 {
-            return (text, (size.0.min(room), size.1));
+        let size = measured(&text, bold, scale);
+        if size.0 as f32 <= room || kept.len() <= 1 {
+            let label = drawn(&text, bold, scale, (size.0.min(room as usize), size.1));
+            return (text, label);
         }
         kept.pop();
         text = format!("{}…", kept.iter().collect::<String>().trim_end());
     }
 }
 
-/// The mode's glyph on a 24-unit grid: a microphone in its cradle, with
-/// three lines beside it for cleanup; or a warning triangle.
-fn glyph(kind: Glyph, x: f64, y: f64, unit: f64, theme: &Theme) {
-    let at = |left: f64, top: f64, w: f64, h: f64| rect(x + left * unit, y + top * unit, w * unit, h * unit);
-    if kind == Glyph::Warning {
-        fill(theme.danger);
-        let triangle = NSBezierPath::bezierPath();
-        triangle.moveToPoint(NSPoint::new(x + 12.0 * unit, y + 2.4 * unit));
-        triangle.lineToPoint(NSPoint::new(x + 23.0 * unit, y + 21.4 * unit));
-        triangle.lineToPoint(NSPoint::new(x + 1.0 * unit, y + 21.4 * unit));
-        triangle.closePath();
-        triangle.fill();
-        let hole = Colour(theme.surface.0, 1.0);
-        rounded(at(10.9, 8.5, 2.2, 7.0), unit, hole);
-        rounded(at(10.7, 17.0, 2.6, 2.6), 1.3 * unit, hole);
-        return;
-    }
-    let ink = theme.text;
-    rounded(at(9.48, 4.02, 5.04, 8.82), 2.52 * unit, ink);
-    let [red, green, blue, alpha] = ink.channels();
-    NSColor::colorWithSRGBRed_green_blue_alpha(red, green, blue, alpha).setStroke();
-    let cradle = NSBezierPath::bezierPath();
-    cradle.appendBezierPathWithArcWithCenter_radius_startAngle_endAngle(
-        NSPoint::new(x + 12.0 * unit, y + 10.74 * unit),
-        5.46 * unit,
-        0.0,
-        180.0,
-    );
-    cradle.setLineWidth(1.68 * unit);
-    cradle.setLineCapStyle(NSLineCapStyle::Round);
-    cradle.stroke();
-    rounded(at(11.16, 15.78, 1.68, 2.94), 0.0, ink);
-    rounded(at(8.22, 18.38, 7.56, 1.85), 0.92 * unit, ink);
-    if kind == Glyph::Cleanup {
-        for (width, line_y) in [(4.8, 7.5), (3.6, 12.0), (2.4, 16.5)] {
-            rounded(at(18.6, line_y, width, 2.0), unit, ink);
+/// `pilldraw`'s premultiplied BGRA as an image AppKit draws, in sRGB.
+fn image(bgra: &[u8], width: usize, height: usize) -> Option<Retained<NSBitmapImageRep>> {
+    let rep = bitmap(width, height, false)?;
+    let stride = rep.bytesPerRow() as usize;
+    let data = unsafe { std::slice::from_raw_parts_mut(rep.bitmapData(), stride * height) };
+    for (row, pixels) in data.chunks_mut(stride).zip(bgra.chunks(width * 4)) {
+        for (to, from) in row.chunks_mut(4).zip(pixels.chunks(4)) {
+            to.copy_from_slice(&[from[2], from[1], from[0], from[3]]);
         }
     }
-}
-
-fn paint(painted: &Painted, bounds: NSRect) {
-    let (w, h) = (bounds.size.width, bounds.size.height);
-    let theme = if painted.light { &LIGHT } else { &DARK };
-    let frame = &painted.frame;
-    let plan = layout(frame, painted.label_size.0);
-    rounded(bounds, h / 2.0, theme.surface);
-    rounded(bounds, h / 2.0, theme.border);
-    rounded(
-        rect(1.0, 1.0, w - 2.0, h - 2.0),
-        h / 2.0 - 1.0,
-        Colour(theme.surface.0, 1.0),
-    );
-    if let (Some(kind), Some(x)) = (frame.glyph, plan.glyph_x) {
-        glyph(kind, x, (h - GLYPH) / 2.0, GLYPH / 24.0, theme);
-    }
-    if let Some(x) = plan.meter_x {
-        for (index, value) in painted.bars.heights.iter().enumerate() {
-            let height = (*value as f64 * BAR_SPAN).max(BAR_FLOOR);
-            let colour = if painted.bars.silent() {
-                theme.silent
-            } else {
-                theme.meter.0.mix(theme.meter.1, index as f64 / (BARS - 1) as f64)
-            };
-            rounded(
-                rect(
-                    x + index as f64 * (BAR_WIDTH + BAR_GAP),
-                    (h - height) / 2.0,
-                    BAR_WIDTH,
-                    height,
-                ),
-                BAR_RADIUS,
-                colour,
-            );
-        }
-    }
-    if let (false, Some(x)) = (painted.label.is_empty(), plan.label_x) {
-        let attributes = label_attributes(
-            frame.label_style != LabelStyle::Muted,
-            label_colour(frame.label_style, theme),
-        );
-        let top = ((h - painted.label_size.1) / 2.0).round();
-        unsafe {
-            NSString::from_str(&painted.label)
-                .drawAtPoint_withAttributes(NSPoint::new(x, top), Some(&attributes))
-        };
-    }
+    rep.bitmapImageRepByRetaggingWithColorSpace(&NSColorSpace::sRGBColorSpace())
+        .or(Some(rep))
 }
 
 define_class!(
     #[unsafe(super(NSView))]
     #[thread_kind = MainThreadOnly]
     #[name = "CadentPillView"]
-    #[ivars = RefCell<Painted>]
+    #[ivars = RefCell<Option<Retained<NSBitmapImageRep>>>]
     struct PillView;
 
     impl PillView {
-        /// The pill is laid out from its top-left corner, as its
-        /// measurements are written.
-        #[unsafe(method(isFlipped))]
-        fn is_flipped(&self) -> bool {
-            true
-        }
-
         #[unsafe(method(drawRect:))]
         fn draw_rect(&self, _dirty: NSRect) {
-            paint(&self.ivars().borrow(), self.bounds());
+            if let Some(picture) = self.ivars().borrow().as_ref() {
+                picture.drawInRect(self.bounds());
+            }
         }
     }
 );
 
 fn make(mtm: MainThreadMarker) -> Overlay {
-    let frame = rect(0.0, 0.0, super::pill::MIN_WIDTH, HEIGHT);
+    let frame = rect(0.0, 0.0, pilldraw::MIN_WIDTH as f64, pilldraw::HEIGHT as f64);
     let panel = NSPanel::initWithContentRect_styleMask_backing_defer(
         NSPanel::alloc(mtm),
         frame,
@@ -250,13 +212,7 @@ fn make(mtm: MainThreadMarker) -> Overlay {
             | NSWindowCollectionBehavior::IgnoresCycle
             | NSWindowCollectionBehavior::FullScreenAuxiliary,
     );
-    let view = PillView::alloc(mtm).set_ivars(RefCell::new(Painted {
-        frame: Frame::hidden(),
-        bars: Bars::default(),
-        label: String::new(),
-        label_size: (0.0, 0.0),
-        light: false,
-    }));
+    let view = PillView::alloc(mtm).set_ivars(RefCell::new(None));
     let view: Retained<PillView> = unsafe { msg_send![super(view), initWithFrame: frame] };
     panel.setContentView(Some(&view));
     Overlay {
@@ -264,6 +220,13 @@ fn make(mtm: MainThreadMarker) -> Overlay {
         view,
         placed: None,
         last_tick: Instant::now(),
+        frame: Frame::hidden(),
+        bars: Bars::default(),
+        label_text: String::new(),
+        label: None,
+        light: false,
+        motion: Motion::default(),
+        leaving: false,
     }
 }
 
@@ -276,33 +239,84 @@ fn system_is_dark(mtm: MainThreadMarker) -> bool {
         .contains("Dark")
 }
 
+/// Whether the pill may fade: not with Reduce Motion on. A test says it is
+/// on with `CADENT_TEST_REDUCE_MOTION`, as the setting itself is the user's.
+fn animations_on() -> bool {
+    std::env::var_os("CADENT_TEST_REDUCE_MOTION").is_none()
+        && !NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion()
+}
+
 /// The display the pill comes up on: the one with the keyboard focus.
-fn work_area(mtm: MainThreadMarker) -> Option<WorkArea> {
-    let area = NSScreen::mainScreen(mtm)?.visibleFrame();
-    Some(WorkArea {
-        x: area.origin.x,
-        y: area.origin.y,
-        width: area.size.width,
-        height: area.size.height,
+fn display(mtm: MainThreadMarker) -> Option<Placed> {
+    let screen = NSScreen::mainScreen(mtm)?;
+    Some(Placed {
+        area: screen.visibleFrame(),
+        scale: screen.backingScaleFactor() as f32,
     })
 }
 
-/// One frame of the meter, thirty times a second while one is showing.
+impl Overlay {
+    /// Paint the frame as it is at this moment and put the panel where a
+    /// pill of this width belongs. `pilldraw` counts pixels down from the
+    /// work area's top-left corner; AppKit counts points up from its bottom.
+    fn draw(&self) {
+        let Some(Placed { area, scale }) = self.placed else {
+            return;
+        };
+        let label_width = self.label.as_ref().map(|label| label.width as f32).unwrap_or(0.0);
+        let plan = layout(&self.frame, label_width, scale).at_width(self.motion.width());
+        let theme = if self.light { &LIGHT } else { &DARK };
+        let pixels = painted(&self.frame, &self.bars, self.label.as_ref(), &plan, scale, theme);
+        *self.view.ivars().borrow_mut() = image(&pixels, plan.width as usize, plan.height as usize);
+        let anchor = SETTINGS.with_borrow(|s| s.anchor);
+        let points = |pixels: i32| pixels as f64 / scale as f64;
+        let work = (
+            0,
+            0,
+            (area.size.width * scale as f64).round() as i32,
+            (area.size.height * scale as f64).round() as i32,
+        );
+        let (left, top) = pilldraw::origin(work, anchor, plan.width, plan.height, scale);
+        let (width, height) = (points(plan.width), points(plan.height));
+        let bottom = area.origin.y + area.size.height - points(top) - height;
+        self.panel
+            .setFrame_display(rect(area.origin.x + points(left), bottom, width, height), true);
+        self.panel.setAlphaValue(self.motion.opacity() as f64);
+        self.view.setNeedsDisplay(true);
+    }
+
+    fn put_away(&mut self) {
+        self.frame = Frame::hidden();
+        (self.label_text, self.label) = (String::new(), None);
+        self.leaving = false;
+        self.placed = None;
+        self.panel.orderOut(None);
+    }
+
+    fn moving(&self) -> bool {
+        self.leaving || self.motion.moving() || (self.frame.visible() && self.frame.meter.is_some())
+    }
+}
+
+/// One frame of whatever is moving: the meter, the fade, the width.
 fn tick(_mtm: MainThreadMarker) {
     OVERLAY.with_borrow_mut(|overlay| {
         let Some(overlay) = overlay else { return };
-        let mut painted = overlay.view.ivars().borrow_mut();
-        let Some(mode) = painted.frame.meter else {
-            TICKING.store(false, Ordering::SeqCst);
-            return;
-        };
         let now = Instant::now();
-        let elapsed = now.duration_since(overlay.last_tick).as_secs_f32() * 1000.0;
+        let elapsed = (now.duration_since(overlay.last_tick).as_secs_f32() * 1000.0).max(1.0);
         overlay.last_tick = now;
-        let heard = SETTINGS.with_borrow(|s| s.level.as_ref().map(Level::get).unwrap_or(0.0));
-        painted.bars.advance(mode, heard, elapsed.max(1.0));
-        drop(painted);
-        overlay.view.setNeedsDisplay(true);
+        overlay.motion.advance(elapsed);
+        if overlay.leaving && overlay.motion.gone() {
+            overlay.put_away();
+        }
+        if let Some(mode) = overlay.frame.meter {
+            let heard = SETTINGS.with_borrow(|s| s.level.as_ref().map(Level::get).unwrap_or(0.0));
+            overlay.bars.advance(mode, heard, elapsed);
+        }
+        overlay.draw();
+        if !overlay.moving() {
+            TICKING.store(false, Ordering::SeqCst);
+        }
     });
 }
 
@@ -310,10 +324,11 @@ fn start_ticking() {
     if TICKING.swap(true, Ordering::SeqCst) {
         return;
     }
+    let mine = CLOCK.fetch_add(1, Ordering::SeqCst) + 1;
     let _ = std::thread::Builder::new()
         .name("cadent-pill-clock".into())
-        .spawn(|| {
-            while TICKING.load(Ordering::SeqCst) {
+        .spawn(move || {
+            while TICKING.load(Ordering::SeqCst) && CLOCK.load(Ordering::SeqCst) == mine {
                 std::thread::sleep(Duration::from_millis(FRAME_MS));
                 on_main(tick);
             }
@@ -324,48 +339,48 @@ fn start_ticking() {
 /// comes up and kept until it goes, so it does not jump mid-dictation.
 pub(crate) fn show(mtm: MainThreadMarker, frame: Frame) {
     OVERLAY.with_borrow_mut(|slot| {
+        let animate = animations_on();
         if frame.state == State::Hidden {
-            TICKING.store(false, Ordering::SeqCst);
             if let Some(overlay) = slot {
-                overlay.view.ivars().borrow_mut().frame = frame;
-                overlay.placed = None;
-                overlay.panel.orderOut(None);
+                overlay.motion.hide(animate);
+                if overlay.motion.gone() {
+                    overlay.put_away();
+                } else {
+                    overlay.leaving = true;
+                    overlay.last_tick = Instant::now();
+                    start_ticking();
+                }
             }
             return;
         }
         let overlay = slot.get_or_insert_with(|| make(mtm));
-        let (anchor, light) = SETTINGS.with_borrow(|s| {
-            (
-                s.anchor,
-                s.theme == "light" || (s.theme != "dark" && !system_is_dark(mtm)),
-            )
-        });
         let coming_up = overlay.placed.is_none();
-        let work = overlay.placed.or_else(|| work_area(mtm));
-        overlay.placed = work;
-        let (label, label_size) = fitted(&frame);
-        let width = layout(&frame, label_size.0).width;
-        {
-            let mut painted = overlay.view.ivars().borrow_mut();
-            if coming_up || (frame.meter == Some(Meter::Voice) && painted.frame.state != State::Recording) {
-                painted.bars = Bars::default();
-            }
-            painted.label = label;
-            painted.label_size = label_size;
-            painted.light = light;
-            painted.frame = frame.clone();
+        overlay.placed = overlay.placed.or_else(|| display(mtm));
+        let Some(Placed { scale, .. }) = overlay.placed else {
+            return;
+        };
+        overlay.light =
+            SETTINGS.with_borrow(|s| s.theme == "light" || (s.theme != "dark" && !system_is_dark(mtm)));
+        if coming_up || (frame.meter == Some(Meter::Voice) && overlay.frame.state != State::Recording) {
+            overlay.bars = Bars::default();
         }
-        if let Some(work) = work {
-            let (x, y) = origin(work, anchor, width);
-            overlay.panel.setFrame_display(rect(x, y, width, HEIGHT), true);
-        }
+        (overlay.label_text, overlay.label) = fitted(&frame, scale);
+        let label_width = overlay
+            .label
+            .as_ref()
+            .map(|label| label.width as f32)
+            .unwrap_or(0.0);
+        let width = layout(&frame, label_width, scale).width as f32;
+        overlay
+            .motion
+            .show(width, frame.state != State::Recording, animate);
+        overlay.frame = frame;
+        overlay.leaving = false;
         overlay.last_tick = Instant::now();
-        overlay.view.setNeedsDisplay(true);
+        overlay.draw();
         overlay.panel.orderFrontRegardless();
-        if frame.meter.is_some() {
+        if overlay.moving() {
             start_ticking();
-        } else {
-            TICKING.store(false, Ordering::SeqCst);
         }
     });
 }
@@ -401,22 +416,23 @@ impl Pill for DarwinPill {
     }
 }
 
-/// The pill, for the test driver: what it shows, where it is, whether it is
-/// on screen, and that it can neither take the focus nor a click.
+/// The pill, for the test driver: what it shows, where it is, how opaque,
+/// whether it is on screen, and that it can neither take the focus nor a
+/// click.
 pub(crate) fn describe(_mtm: MainThreadMarker, pictures: Option<&Path>, name: &str) -> String {
     OVERLAY.with_borrow(|overlay| match overlay {
         None => "pill: never shown".to_string(),
         Some(overlay) => {
-            let painted = overlay.view.ivars().borrow();
-            if let (Some(dir), true) = (pictures, painted.frame.visible()) {
+            if let (Some(dir), true) = (pictures, overlay.frame.visible()) {
                 save_drawing(&overlay.view, &dir.join(format!("pill-{name}.png")));
             }
             let panel = &overlay.panel;
             format!(
-                "pill: {name} state={:?} label={:?} light={} {} can_become_key={} is_key={} ignores_mouse={} opaque={} nonactivating={}",
-                painted.frame.state,
-                painted.label,
-                painted.light,
+                "pill: {name} state={:?} label={:?} light={} opacity={:.2} {} can_become_key={} is_key={} ignores_mouse={} opaque={} nonactivating={}",
+                overlay.frame.state,
+                overlay.label_text,
+                overlay.light,
+                panel.alphaValue(),
                 describe_window(panel),
                 panel.canBecomeKeyWindow(),
                 panel.isKeyWindow(),
@@ -425,5 +441,15 @@ pub(crate) fn describe(_mtm: MainThreadMarker, pictures: Option<&Path>, name: &s
                 panel.styleMask().contains(NSWindowStyleMask::NonactivatingPanel),
             )
         }
+    })
+}
+
+/// How opaque and how wide the pill is at this moment, for the test driver.
+pub(crate) fn opacity_and_width(_mtm: MainThreadMarker) -> (f64, f64) {
+    OVERLAY.with_borrow(|overlay| match overlay {
+        Some(overlay) if overlay.panel.isVisible() => {
+            (overlay.panel.alphaValue(), overlay.panel.frame().size.width)
+        }
+        _ => (0.0, 0.0),
     })
 }

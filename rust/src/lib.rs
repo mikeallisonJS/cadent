@@ -22,10 +22,10 @@ pub mod link;
 pub mod log;
 pub mod metaphone;
 pub mod models;
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 mod paint;
 pub mod pill;
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 mod pilldraw;
 pub mod pipeline;
 pub mod platform;

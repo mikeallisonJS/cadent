@@ -14,7 +14,6 @@ pub mod login;
 pub mod notices;
 mod overlay;
 mod pasteboard;
-mod pill;
 pub mod shell;
 pub mod testing;
 
