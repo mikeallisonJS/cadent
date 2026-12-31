@@ -10,9 +10,11 @@ draft and a beta beside the Python app".
   `CHANGELOG.md` on `main`, the fragments in `changelog.d/`, the ADRs, and a read of
   `cadent/` and `packaging/`. Since v0.8.0 `main` has gained two CI commits and nothing a
   person can see. The full-speed and OpenBLAS fix is in v0.8.0.
-- Each cell is one of four words. **present**: it does what today's app does. **partial**:
+- Each cell is one of five words. **present**: it does what today's app does. **partial**:
   some of it, and the row says which. **missing**: not there. **not planned**: left out on
-  purpose, and the row says why.
+  purpose, and the row says why. **by hand**: built, and tested as far as a program can
+  test it; what is left needs a person at a machine, and the cell says what they do. The
+  Windows column has no partial and no missing cell.
 - **The Windows column is from evidence**: a test in `rust/` named in the last column, or a
   run on beast described in `rust/README.md` under the slice named. "live" means real keys
   into a window the test opened (`bench/win/live2.ps1`).
@@ -41,16 +43,16 @@ draft and a beta beside the Python app".
 | The order: transcribe, write the raw row, snippet, vocabulary, cleanup, insert, record the outcome | present | present | present (shared tests) | `pipeline::tests` (10) |
 | Nothing heard ends silently | present | present | present (shared tests) | `nothing_heard_inserts_nothing_and_records_nothing` |
 | 16 kHz mono capture from the chosen microphone, the default when it will not open | present | partial: only the default was opened | present: the real microphone, the default (seven) | `audio::tests`; Windows run on the fake and the real device, slice 2 |
-| Recording stops at `max_utterance_seconds` and says so | present | present: shared code only; never waited out on a Mac | shared code only: not run on Linux | code in `resident.rs`; no test, and never waited out in a run |
+| Recording stops at `max_utterance_seconds` and says so | present | present: shared code only; never waited out on a Mac | shared code only: not run on Linux | `bench/win/edges.ps1`: with the limit set to 2 s and the chord held, the notice was logged 2,031 ms after the chord went down and what had been captured was transcribed |
 | A microphone that will not open fails the dictation and says so | present | present | shared code only: not run on Linux | `a_microphone_that_will_not_open_does_not_hold_the_loop` |
-| Dictating while the model loads says "not ready yet" | present | present | present (q: seen once, when a script signalled too early) | code in `resident.rs`; seen in slice 2's first-run logs |
+| Dictating while the model loads says "not ready yet" | present | present | present (q: seen once, when a script signalled too early) | `bench/win/edges.ps1`: the chord raised as the process started got the notice, before the model was ready |
 | The chord while paused shows "Paused" and records nothing | present | present | shared code only: not run on Linux | `pill::tests::the_seven_states`; run by signal, slice 2 |
-| The chord before setup is finished only says so | present | present: shared code only | shared code only: not run on Linux | code in `resident.rs`; wizard tests cover the hotkey page exception |
+| The chord before setup is finished only says so | present | present: shared code only | shared code only: not run on Linux | `bench/win/edges.ps1`, on an empty data folder: the notice in today's words, and no dictation. The resident process said nothing here until the sixth slice |
 | A speech engine that crashes is restarted on the processor, and says so | present | present | present (seven) | slice 2: the worker was killed mid-run |
-| English only | present | present | present (shared code) | `speech/runtime.rs` asks for `en` |
+| English only, unless the multilingual model is chosen | present | present | present (shared code) | `a_model_of_one_language_is_asked_for_english_and_one_of_many_is_left_to_tell` |
 | The settings meter gives the microphone up when a dictation starts | present | present: shared code only | shared code only: every window on q ran with no microphone | `only_the_general_pane_listens_to_the_microphone`; slice 3 run |
 | Stays resident with no window open | present | present | present (seven, sampled; q, read once per run) | every run |
-| Runs at full speed where Windows would throttle a background process | present | not planned: Windows only | not planned: Windows only | `platform::keep_full_speed` is called by the resident process, the worker and the downloader. The effect was not measured against a throttled run |
+| Runs at full speed where Windows would throttle a background process | present | not planned: Windows only | not planned: Windows only | `windows_is_told_to_run_this_process_at_full_speed_and_says_it_was` reads the setting back from Windows. Called by the resident process, the worker and the downloader. Not timed against a throttled run |
 | numpy's thread pool is kept from reserving memory per core | not planned | not planned | not planned | there is no numpy; resident idle is 1.6 MiB private, slice 4 |
 
 ## Hotkeys
@@ -76,7 +78,7 @@ draft and a beta beside the Python app".
 | Parakeet v2, on the GPU when it works and the processor beneath | present | present | present (seven) | `models::tests::the_ladder`; measured, slices 1 and 2 |
 | A small model for slow machines | present | present: not run there | present: the 110M model (seven in the bench; q fetched and ran it) | the 110M row; `the_recommended_speech_row_follows_the_cpu` |
 | The four Whisper rows and the unlisted Whisper names | not planned | not planned | not planned | one engine replaces two. A config that names one gets the default row: `a_model_from_todays_list_shows_as_the_default_row` |
-| Parakeet v3, the 25-language row | missing | missing | missing | the engine is asked for English, and no v3 file is in the catalogue. See the gaps |
+| Parakeet v3, the 25-language row | present | shared code only: not run on a Mac | shared code only: not run on Linux | `todays_multilingual_row_is_the_multilingual_row_and_is_never_the_recommended_one`, `models::tests::the_ladder`. Run on beast: fetched by the app's downloader against its pinned SHA-256; three Spanish and two French clips transcribed correctly on Vulkan and on the processor, where v2 garbles all five; two English clips word for word as v2 |
 | A model file of your own | present | present | present per the first prototype: a `stt_model` ending in `.gguf` is used as named (seven) | a `.gguf` path in `stt_model`; catalogue tests. Today's takes a Whisper name here, not a file |
 | One "Recommended" row, chosen for the machine | present | present | shared code only; the pane and the wizard page were captured on q | `catalog::tests` |
 | "Needs a graphics card" on a PC with none | not planned | not planned | not planned | both rows run on a processor |
@@ -87,7 +89,7 @@ draft and a beta beside the Python app".
 | Picking another model mid-download drops the first | present | present: shared code only | shared code only: not run on Linux | `a_new_speech_engine_takes_over_and_the_old_one_is_released` |
 | A model that will not load says so in the tray and a notice | present | partial: the tray says so; the notice goes to the log | shared code only: not run on Linux | `ledger::tests`; slice 2 run with a bad file |
 | The GPU support pack: the offer, the download, the tray entry, the wizard page, the driver note | not planned | not planned | not planned | nothing to fetch: the GPU backend ships in the worker |
-| Starts on a PC with no graphics driver | partial | not planned: Metal is the system's | present by its own switch: the worker asks for the Vulkan loader late; with the loader counted as missing, and with the loader there and no driver named, the GPU rung failed and the CPU ran (q). A machine that really has no loader is for seven | the worker no longer needs `vulkan-1.dll` to start (import table), and falls to the processor when every Vulkan call fails (test switch). Not shown on a PC that lacks the file. Today's app does start there |
+| Starts on a PC with no graphics driver | by hand: a PC with no graphics driver | not planned: Metal is the system's | present by its own switch: the worker asks for the Vulkan loader late; with the loader counted as missing, and with the loader there and no driver named, the GPU rung failed and the CPU ran (q). A machine that really has no loader is for seven | the worker does not need `vulkan-1.dll` to start (import table, also printed by CI for the build it packages) and falls to the processor when every Vulkan call fails (`CADENT_TEST_NO_VULKAN`). `llama-server.exe` and the libraries it needs to start do not import Vulkan either; `ggml-vulkan.dll` does, and is loaded by llama.cpp at run time. What Windows' own loader and llama.cpp do where the file is absent needs such a PC. Today's app does start there |
 
 ## Cleanup
 
@@ -103,14 +105,14 @@ draft and a beta beside the Python app".
 | Today's time limit, token cap and diff guard | present | present | present (shared tests) | `cleanup::tests::it_agrees_with_todays_app` |
 | The transcript is data, not instructions; thinking is stripped | present | present | present (shared tests) | `the_model_is_sent_the_hardened_prompt_and_a_bounded_budget` |
 | Snippets are never cleaned | present | present | present (shared tests) | `a_snippet_is_inserted_verbatim_and_skips_correction_and_cleanup` |
-| Same words as today's cleanup | partial | present | partial: 15 of 15 on the GPU, 8 of 15 on the processor (seven) | a different runtime build; Windows figures in slice 2 |
+| Same words as today's cleanup | not planned: a different build of llama.cpp runs the same model file, so the words are not promised to match | present | partial: 15 of 15 on the GPU, 8 of 15 on the processor (seven) | what is promised is today's prompt, limits and guard: `cleanup::tests::it_agrees_with_todays_app`. Windows figures in slice 2 |
 
 ## Vocabulary and snippets
 
 | Behaviour | Windows | macOS | Linux | Shown by |
 |---|---|---|---|---|
 | `vocabulary.json`, read for every dictation, seeded with an example | present | present | present (shared tests) | `vocabulary::tests`, `the_files_are_reread_for_every_dictation_and_a_broken_one_never_blocks` |
-| Terms hint the engine, in file order | partial | partial | partial (shared code) | handed to the engine with the audio: `the_engine_is_hinted_with_the_terms_and_never_their_aliases`. Whether Parakeet uses it is the engine's; today's Parakeet takes none either |
+| Terms hint the engine, in file order | present | present (shared code) | present (shared code) | `the_engine_is_hinted_with_the_terms_and_never_their_aliases`. The engine biases its Parakeet decoder towards the terms (`transcribe-phrase-boost` in the pinned crate), which today's Parakeet cannot do at all. The effect on a clip was not measured |
 | Correction: exact, sounds-like, case, then fuzzy with Metaphone | present | present | present (shared tests) | `vocabulary::tests::it_agrees_with_todays_app`, on a corpus today's code answered |
 | A broken file switches the feature off for that dictation and says so | present | present | present (shared tests) | `loading_is_tolerant` |
 | `snippets.json`: a whole utterance that equals a trigger | present | present | present (shared tests) | `snippets::tests` |
@@ -152,7 +154,7 @@ draft and a beta beside the Python app".
 | Bottom centre of the focused window's screen | present | present | not stated: one display only | `the_pill_goes_above_the_taskbar_of_its_own_display_or_where_it_was_put`. Beast has one display, so a second was never seen |
 | Hidden by the setting, except failures | present | present | present (shared tests) | `the_toggle_hides_activity_and_never_a_failure` |
 | Move it, with snap, Reset and Done | present | present: never dragged | shared code only: X11 has the only pill, and the card was not opened on Linux | `moving_the_overlay_shows_the_real_pill_and_writes_only_on_done`. Dragged through UI Automation, not by a mouse |
-| Fades, and none when the system has animations off | partial | partial: the windows read Reduce Motion; the pill comes and goes at once | not looked at on Linux | the setting is read; the pill appears and goes without a fade at all |
+| Fades, and none when the system has animations off | present | partial: the windows read Reduce Motion; the pill comes and goes at once | not looked at on Linux | `pill::motion_tests` (5): 100 ms in, 180 ms out, 150 ms to a new width, recording at once, everything at once with animations off. `bench/win/fade.ps1`, three runs reading one pixel of the pill: it came in through an intermediate brightness over 47 to 62 ms after the first visible step, and went through three over 140 to 157 ms. Frames are 33 ms apart. "Show animations in Windows" was not switched off |
 | No pill on Wayland; failures become notifications | not planned | not planned | present (seven) | README, Linux |
 
 ## Tray and notices
@@ -165,8 +167,8 @@ draft and a beta beside the Python app".
 | Download progress in the tray | present | present: shared code only | shared code only: not looked at on Linux | `ledger::tests`; seen in slice 2 |
 | A click on the icon toggles pause | present | not planned, as today | not planned, as today | `shell.rs`; never clicked by a mouse |
 | The ink follows the taskbar and a contrast theme | present | present: a template | present: the ink follows the desktop's colour scheme at start; a contrast setting was never switched on | `the_ink_follows_the_taskbar_and_a_contrast_theme_overrides_it`; a contrast theme was never switched on |
-| Notices as tray notifications | partial | missing: they go to the log; a failure is on the pill | present (seven: seen as calls on a bus with no service; q: received by a stand-in service) | sent, and Windows accepts them. None has been seen on screen on beast, where a plain script's balloon does not show either. See the gaps |
-| A click on a notice opens Settings where it points | partial | not planned: no notice | present (q: against a stand-in notification service, the click opened App overrides on the learned rule). A real desktop's service is for seven | the vocabulary and learned-rule notices lead to their panes: `toast_leading_to`; the click was raised as an event, never made |
+| Notices as tray notifications | by hand: an installed copy, and a look at the screen | missing: they go to the log; a failure is on the pill | present (seven: seen as calls on a bus with no service; q: received by a stand-in service) | sent, and Windows accepts the call. On beast no tray balloon shows for any program. The installer gives the app an identity of its own for notifications; that needs an install to see |
+| A click on a notice opens Settings where it points | by hand: a click on a real notification | not planned: no notice | present (q: against a stand-in notification service, the click opened App overrides on the learned rule). A real desktop's service is for seven | the vocabulary and learned-rule notices lead to their panes: `toast_leading_to`, and live with the click raised as the event the tray raises |
 | Pause survives a restart | present | present | present (shared tests) | `store::tests` |
 
 ## The settings window
@@ -185,8 +187,8 @@ draft and a beta beside the Python app".
 | Speech and cleanup: both pickers, download and cancel, advanced runtimes | present | present | present: opened on Wayland and X11 in a nested session on q, captured, its tree read; nothing clicked; the download ran from the resident process, not from the window | `speech` tests (12) |
 | Vocabulary: table, filter, add, move, remove with undo, sort for reading, the two warnings | present | present | present: opened on Wayland and X11 in a nested session on q, captured, its tree read; nothing clicked | `vocab` tests (14) |
 | Snippets: list, editor, add, remove with undo | present | present | present: opened on Wayland and X11 in a nested session on q, captured, its tree read; nothing clicked | `a_snippet_is_added_named_edited_and_removed_with_an_undo`. A trigger can be renamed here; today's cannot |
-| A file edited elsewhere reloads the pane as it changes | missing | missing | missing | the pane reads the file when it is shown. See the gaps |
-| "N terms past the hint budget", after a dictation dropped some | missing | missing | missing | nothing counts the engine's budget. See the gaps |
+| A file edited elsewhere reloads the pane as it changes | present | present (shared code) | present (shared code) | `a_file_edited_elsewhere_is_shown_at_the_next_look_and_the_selection_follows_it`; the window looks once a second. On beast an edit by another program was in the window's UI Automation tree 1,039 ms later |
+| "N terms past the hint budget", after a dictation dropped some | not planned: this engine has no budget; every term is used | not planned: as Windows | not planned: as Windows | today's note is about Whisper's 223-token prompt. This engine takes the terms as a list of phrases to favour, with no limit in its source |
 | App overrides: table, detail, add with suggestions, remove with undo, restore the built-in rules | present | present | present: opened on Wayland and X11 in a nested session on q, captured, its tree read; nothing clicked; the suggestions are installed apps by desktop id | `overrides` tests (16) |
 | History pane: retention and the 25 newest with Copy | present | present | present: opened on Wayland and X11 in a nested session on q, captured, its tree read; nothing clicked | `recent` tests (5) |
 
@@ -213,7 +215,7 @@ draft and a beta beside the Python app".
 | `config.json` as today's writes it: per-key, atomic, unknown keys and hand edits kept | present | present | present (shared tests) | `store::tests` (5); `bench/todays_folder.py` makes one with today's code and the Rust app reads it |
 | An unreadable file is never written | present | present | present (shared tests) | `a_file_that_cannot_be_read_is_never_written` |
 | A wrong value falls back for the run and is never rewritten | present | present | present (shared tests) | `a_wrong_typed_value_falls_back_to_its_default` |
-| The data folder | partial | partial | present: `$XDG_DATA_HOME/Cadent`, and `Cadent Rust` in the preview's packages (q) | the same place and files when built plain. The preview package is compiled to use a folder of its own, `Cadent Rust`. See "Bringing settings over" |
+| The data folder | not planned for the preview: a folder of its own, so it cannot touch today's | partial | present: `$XDG_DATA_HOME/Cadent`, and `Cadent Rust` in the preview's packages (q) | the same place and files when built plain. The preview package is compiled to use a folder of its own, `Cadent Rust`. See "Bringing settings over" |
 | Run at login | present | partial: written and removed in scratch, never run by macOS | present (seven: written to a scratch folder, read back, removed). In an AppImage it names the AppImage's own file (shared test) | `autostart::tests`, on a scratch key. Under the prototype's own name, so it is not today's entry. Never run by a real login on beast |
 | The setting shows the file's value, not the system's | present | present: shared code only | shared code only: not looked at on Linux | as today |
 
@@ -221,13 +223,13 @@ draft and a beta beside the Python app".
 
 | Behaviour | Windows | macOS | Linux | Shown by |
 |---|---|---|---|---|
-| A per-user installer with no UAC, a Start menu shortcut, a login task, a "Launch" box | partial | n/a | n/a | `packaging/windows/cadent-rust.iss` compiles to a 28.4 MiB installer. It has never been run, on any machine |
-| Upgrade and uninstall stop the running app; uninstall asks about the data | partial | n/a | n/a | written in the script after today's; never run |
-| A signed installer | missing | missing | n/a | no certificate was used. Mike's |
+| A per-user installer with no UAC, a Start menu shortcut, a login task, a "Launch" box | by hand: run the installer | n/a | n/a | `packaging/windows/cadent-rust.iss` compiles to an installer locally and in CI's `package` job. It has never been run, on any machine |
+| Upgrade and uninstall stop the running app; uninstall asks about the data | by hand: run the installer | n/a | n/a | written in the script after today's; never run |
+| A signed installer | by hand: Mike's certificate | missing | n/a | no certificate was used. Mike's |
 | The Store listing | not planned for a beta | n/a | n/a | the listing is the Python app's |
 | A disk image for Apple silicon | n/a | partial: ad hoc only, never opened from the image | n/a | README, macOS |
 | AppImage, tarball and the AUR recipe | n/a | n/a | partial: all three built on q and run in place under a preview's names; the tarball and the AppImage are also built by CI on `ubuntu-24.04`. Nothing installed or released | no Linux package is described |
-| A version number | missing | missing | missing | the crates say 0.0.0 |
+| A version number | by hand: a release sets the number | missing | missing | one number, in `rust/Cargo.toml`: the About page shows it and the Windows package takes it. It says 0.0.0 until a release sets it |
 | The licence of every part, in the package | present | present | present: `notices.py` for the Linux target, 317 crates, none without a text (q) | `packaging/notices.py`: 221 crates on Windows and 234 on macOS, none without a text |
 | Built by CI | present | present | present: `rust.yml`'s `package` job has a Linux row, unsigned, an artifact of the run | `rust.yml`'s `package` job, a Windows row and a macOS row. Unsigned (macOS: ad hoc), an artifact of the run |
 
@@ -236,32 +238,29 @@ draft and a beta beside the Python app".
 | Behaviour | Windows | macOS | Linux | Shown by |
 |---|---|---|---|---|
 | Follow the system, or light, or dark, as it changes | present | present | present: Plasma's colour scheme changed under an open window, in a nested session | `theme::tests`; captures in both |
-| A contrast theme takes over with the system's colours, and the Theme row says why | partial | partial: read, never switched on | partial: read from the portal and drawn in Plasma's colours or a fixed pair, tested as data; never switched on | `a_contrast_theme_overrides_the_setting_with_the_systems_own_colours`, with the colours forced. No contrast theme has been switched on |
-| The Windows text-size setting | partial | not planned: Windows only | partial: GNOME's text size is read from the portal; no GNOME to try it on | read and applied: `the_text_size_and_the_animation_setting_come_from_the_system`. Seen only with the scale forced |
+| A contrast theme takes over with the system's colours, and the Theme row says why | by hand: switch a contrast theme on | partial: read, never switched on | partial: read from the portal and drawn in Plasma's colours or a fixed pair, tested as data; never switched on | `a_contrast_theme_overrides_the_setting_with_the_systems_own_colours`, with the colours forced. No contrast theme has been switched on |
+| The Windows text-size setting | by hand: change the text-size setting | not planned: Windows only | partial: GNOME's text size is read from the portal; no GNOME to try it on | read and applied: `the_text_size_and_the_animation_setting_come_from_the_system`. Seen only with the scale forced |
 | Every control reachable and usable from the keyboard, with a focus ring | present | present | shared tests only (`keyboard.rs`, no screen): no key was pressed in a window on Linux | `keyboard.rs` (13 checks, no screen); Tab order live on the Hotkeys page |
-| Every control named for a screen reader | partial | partial: never heard | present: 16 AT-SPI trees, every control named and focusable; a drop-down's chosen row is an element inside it (q). No screen reader was run | every control has a name and a role in the UI Automation tree (`docs/research/settings-window/uia/`). No screen reader has read it |
-| Spoken alerts: a setting that restarts something, a download, an undo | missing | missing | missing | nothing raises an alert. See the gaps |
+| Every control named for a screen reader | by hand: listen with a screen reader | partial: never heard | present: 16 AT-SPI trees, every control named and focusable; a drop-down's chosen row is an element inside it (q). No screen reader was run | every control has a name and a role in the UI Automation tree (`docs/research/settings-window/uia/`). No screen reader has read it |
+| Spoken alerts: a wizard page, a setting that restarts something, a download, an undo, a chord that cannot be recorded | present | shared code only: not run on a Mac | shared code only: not run on Linux | `announce::tests` (5), `an_undo_on_offer_and_an_app_that_has_a_rule_are_said_aloud`, `a_page_is_announced_as_it_turns_and_the_test_dictation_as_it_goes`, `a_screen_reader_is_told_the_start_the_stop_and_the_end_and_never_the_running_total`. `bench/win/alerts.ps1` listened for UI Automation's LiveRegionChanged event on the window: "Step 2 of 5 — Microphone & basics" after Next, "Removed “Kubernetes”." after Remove. No screen reader was run |
 | The pill is not read out | present | present: its panel offers a screen reader nothing; not checked with one | not looked at: the X11 pill is a bare window | it is a bare window with no accessible tree |
 
-## Windows gaps
+## What is left on Windows
 
-Nothing in the audit was small enough to fix safely inside this slice without a desktop
-to check it on, apart from what the slice already did: the Vulkan loader, the licence
-texts, the installer's notification identity. The rest, largest first, with a guess at the
-size. None is started.
+Nothing that code can finish. Each of these is built and waits for a person; the list is
+also at the top of `rust/README.md`.
 
-| Gap | Why it matters for a beta | Size |
-|---|---|---|
-| The installer has never been run | install, upgrade over itself, uninstall with and without the data, the login task and the shortcut's notification identity are all unproved | an hour on a spare PC or VM, by a person |
-| A PC with no `vulkan-1.dll` | the worker should start there now, and that has only been shown by a test switch. `llama-server`'s own Vulkan library is loaded by `llama-server` and was not looked at | an hour on a VM with no GPU driver |
-| Notifications are not seen | on beast no tray balloon shows, Cadent's or a script's. Whether the installed app's notifications show, under its own name, needs an install and a look at Settings, Notifications | part of the install check |
-| Parakeet v3 (25 languages) | today's app offers it; a person who dictates in another language has nothing here | two to three days: a v3 file for the engine, the language no longer fixed to English, a catalogue row, a measured run |
-| Spoken alerts | a blind user is not told that a download finished or an undo is on offer | one to two days, and it needs a screen reader to judge |
-| A file edited elsewhere does not reload the vocabulary pane | the pane shows what the file held when it was opened; its writes are per row, so an edit made elsewhere to another row is kept | half a day |
-| "N terms past the hint budget" | a note only; correction still applies to every term | half a day, once it is known whether the engine uses the hint at all |
-| The pill does not fade | a look, not a function | half a day |
-| A version and a mark of its own | 0.0.0 and today's icon | an hour once the numbering is decided |
-| A real typing failure, an elevated window, a second display, a contrast theme, a screen reader | each is tested with the condition forced and never met for real | by hand: see the checklist at the top of `rust/README.md` |
+- **Run the installer** on a PC or a VM, upgrade over it, uninstall it with and without
+  the data. That covers both installer rows, the login task and the Start menu shortcut.
+- **Look for a notification** from the installed copy, and click one. On beast no tray
+  balloon shows for any program, so nothing can be seen there.
+- **Start it on a PC with no graphics driver.**
+- **Switch on a contrast theme**, change the **text-size setting**, and **listen with a
+  screen reader**.
+- **Sign the installer**, and **set a version** with a release.
+
+Never met for real, though each is tested with the condition forced: an app that swallows
+typed keys, an elevated window, a second display.
 
 ## Bringing settings over from today's Cadent
 

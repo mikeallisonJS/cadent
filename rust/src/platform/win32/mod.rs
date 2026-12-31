@@ -179,3 +179,30 @@ pub fn create() -> Result<Platform, String> {
         tray_ink_is_dark: shell::tray_ink() == shell::Ink::BLACK,
     })
 }
+
+#[cfg(test)]
+mod full_speed_tests {
+    use super::*;
+    use windows_sys::Win32::System::Threading::GetProcessInformation;
+
+    #[test]
+    fn windows_is_told_to_run_this_process_at_full_speed_and_says_it_was() {
+        keep_full_speed();
+        let mut state = PROCESS_POWER_THROTTLING_STATE {
+            Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+            ControlMask: 0,
+            StateMask: 0,
+        };
+        let read = unsafe {
+            GetProcessInformation(
+                GetCurrentProcess(),
+                ProcessPowerThrottling,
+                &mut state as *mut _ as *mut _,
+                std::mem::size_of::<PROCESS_POWER_THROTTLING_STATE>() as u32,
+            )
+        };
+        assert_ne!(read, 0, "{}", std::io::Error::last_os_error());
+        assert_ne!(state.ControlMask & PROCESS_POWER_THROTTLING_EXECUTION_SPEED, 0);
+        assert_eq!(state.StateMask & PROCESS_POWER_THROTTLING_EXECUTION_SPEED, 0);
+    }
+}

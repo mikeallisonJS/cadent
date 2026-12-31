@@ -7,44 +7,41 @@ not packaged and not built in CI. The Python app is untouched.
 ## Before a beta
 
 What is left before this can be offered beside the Python app. The behaviour-by-behaviour
-audit is `docs/research/rust-parity.md`; this is the short list. The macOS and Linux lines
-are taken from those sections of this file and were not checked by the thread that wrote
-the list.
+audit is `docs/research/rust-parity.md`. On Windows nothing is left that code can finish.
+The macOS and Linux lines are those threads' own; their columns of the parity document
+say where each stands.
 
-**Decisions that are Mike's**
+**Mike's word**
 
-- How a tester's settings come across: copy on request (recommended, and the one piece
-  built), share today's folder, or take it over at retirement. See the parity document.
-- A version line and a tag name that cannot be mistaken for the Python app's `v*`.
-- Whether a beta needs Parakeet v3, the 25-language model today's app offers.
+- How a tester's settings come across. Copy on request is built and recommended; the
+  other two routes and what each risks are in the parity document.
+- A version, and a tag that cannot be mistaken for the Python app's `v*`.
+- The merge, and any release.
 
-**Only Mike can do**
+**Mike's hand, on Windows**
 
-- Windows: run the installer on a PC or VM that is not beast's daily account, then
-  upgrade over it and uninstall it. Look for a notification, under "Cadent (Rust
-  preview)", in Settings, Notifications. Run it once on a PC with no graphics driver.
-  Dictate into an app that swallows typed keys, and into an elevated window. Switch on a
-  contrast theme, the text-size setting, and Narrator. Sign the installer.
-- macOS: the twelve steps under "By hand, on the Mac": the Accessibility and microphone
-  grants for the bundle, Increase Contrast, Reduce Motion, VoiceOver, and a Developer ID
-  for a signed, notarised disk image.
-- Linux: a person at the consent dialogs, GNOME, a KDE X11 session, a wlroots
-  compositor, a second display and a display scale other than 1.
+1. Run `Cadent-Rust-Preview-Setup-<version>.exe` on a PC or VM. Dictate. Install it again
+   over itself. Uninstall it once keeping the data and once deleting it.
+2. With it installed, switch cleanup on: a notification should appear, filed under
+   "Cadent (Rust preview)" in Settings, Notifications. Click one that says a rule was
+   learned; Settings should open on that rule.
+3. Start it on a PC or VM that has no graphics driver. It should dictate, on the
+   processor.
+4. Switch on a contrast theme, then open Settings: the system's colours, and the Theme
+   row says why.
+5. Change Settings, Accessibility, Text size, then open Settings: the text follows.
+6. Start Narrator and use the wizard and Settings: each control is named, and a page
+   turning, an undo and a download are spoken.
+7. Sign the installer.
 
-**Work an agent can do**
+**Mike's hand, on macOS and Linux**
 
-- Windows: spoken alerts for a screen reader; reload the vocabulary pane when its file
-  changes; the hint-budget note; the pill's fade; a button in Settings for "bring over
-  from Cadent", once the route is decided; signing steps in the package job, once there
-  is a certificate to give it. Sizes are in the parity document.
-- macOS: tray notifications (they need the bundle and a permission prompt); the crates'
-  and Slint's licences in the bundle, by `packaging/notices.py`; a row in `rust.yml`'s
-  `package` job; a chord recorded end to end; a microphone other than the default.
-- Linux: the settings window, the wizard and the history window on a desktop (they
-  compile and pass their tests on CI and have not been opened there); typing on wlroots
-  compositors; a package, its licences and a row in the `package` job; "About Cadent…"
-  in the tray if the royalty-free licence is chosen.
-- All three: Parakeet v3, if it is wanted.
+- macOS: the steps under "By hand, on the Mac".
+- Linux: the list for seven at the end of the Linux sections.
+
+**Left for the other two threads to wire from shared code**
+
+- The pill's fade and width change: `pill::Motion`, which the Windows pill draws through.
 
 ## What is here
 
@@ -1292,6 +1289,113 @@ uploads the unsigned installer as an artifact of the run, kept 14 days. No relea
 signing, secret or publishing step. The macOS and Linux rows go in that job's `include`
 list, with their steps under `if: matrix.system == '...'` and the files to upload named in
 the row's `files`.
+
+### Sixth slice: the rest of the port
+
+Mike, on the fifth slice's list of gaps: "just finish the port. I don't want garbage
+estimates". So the list is gone. Every Windows cell of `docs/research/rust-parity.md` is
+now present with its test, left out for a reason the row gives, or waiting for a person.
+
+`slint`'s licence is settled as the royalty-free one, met by the About page; the sentence
+it rests on and the reading of it are in `docs/research/settings-window-toolkit.md`.
+
+#### Built
+
+- **Parakeet v3, today's multilingual row.** `models::SPEECH_MULTILINGUAL`, 485 MB, with
+  its commit and SHA-256 pinned like the others; chosen by today's id,
+  `parakeet-tdt-0.6b-v3`, so a config either app wrote means it. The engine was asked for
+  English on every run; now it is asked for English only by a model that hears one
+  language, and a model of several is left to tell which is spoken, as today's v3 is. The
+  row is in the catalogue, so the settings pane and the wizard list it and download it. It
+  is never the recommended row.
+- **Spoken alerts.** `settings/src/announce.rs`. Today's windows raise an alert when a
+  wizard page turns, a setting is changed that restarts something, a download starts, is
+  stopped or ends, an undo is offered, a chord cannot be recorded, an app already has a
+  rule, and a permission arrives. Each window names those texts and the new ones are put on
+  one text in the window that is a live region, which the system's accessibility API
+  announces when it changes. A download's running total is never said.
+- **The pill fades and changes width.** `pill::Motion`, shared: 100 ms in, 180 ms out,
+  150 ms to a new width, recording there at once, and everything at once when the system's
+  animations are off. The Windows pill draws through it and follows "Show animations in
+  Windows". The macOS and Linux pills do not call it yet.
+- **The chord before setup is finished says so**, in today's words. The resident process
+  returned without a word; found while looking for the evidence for that row.
+- **One version.** The About page showed the crate's version already; the Windows package
+  now takes the same number from `rust/Cargo.toml` unless given one.
+
+#### Found to be there already, and given a test
+
+- **A vocabulary or snippets file edited elsewhere.** The window looks at its files once a
+  second and the pane is drawn from the file, so the edit shows. The fifth slice's audit
+  called this missing; it was not.
+- **Terms hint the engine.** The audit doubted that Parakeet used them. The pinned engine
+  biases its Parakeet decoder towards the terms it is given, and has no limit on how many,
+  so today's "N terms past the hint budget" note has nothing to count here.
+- **Full speed.** A test reads the setting back from Windows after the call.
+
+#### Measured and run on beast
+
+Everything on scratch data directories; nothing typed, clicked or pasted.
+
+| What | Result | How |
+|---|---|---|
+| v3 downloaded by the app's own downloader | 485,425,504 bytes in 5 min 21 s, checksum passed | `cadent-speech fetch`, timed by the shell, once |
+| v3 on Vulkan, six clips of 2.6 to 3.5 s | 0.025 to 0.039 s each; the 11 s clip 0.065 s | `cadent-speech bench`, median of 5 |
+| v3 on the processor, the same clips | 0.095 to 0.143 s; the 11 s clip 0.315 s | the same, `--rung cpu` |
+| v2 on Vulkan, the same clips | 0.022 to 0.032 s; the 11 s clip 0.046 s | the same |
+| v3, ready from a cold start | 0.79 s on Vulkan, 0.38 s on the processor | the worker's own log line, once each |
+| Spanish and French | v3 wrote all five clips correctly; v2 wrote none of them correctly | three Spanish and two French phrases from Wikimedia Commons, CC0 |
+| English | v3 and v2 wrote both clips with the same words | `03.wav` and `jfk.wav` |
+| An alert on the wizard | "Step 2 of 5 — Microphone & basics" after Next, "Step 1 of 5 — Welcome to Cadent" after Back | `bench/win/alerts.ps1`: UI Automation's LiveRegionChanged event on the window; the buttons used through their Invoke pattern |
+| An alert in Settings | "Removed “Kubernetes”." after Remove | the same |
+| A file edited by another program | in the window's UI Automation tree 1,039 ms later | written by a script, tree polled every 100 ms, once |
+| The pill coming in | 47 to 62 ms from its first visible step to full, through one step between | `bench/win/fade.ps1`: one screen pixel inside the pill, read about every 20 ms, three runs |
+| The pill going | 140 to 157 ms through three steps | the same |
+| The recording limit | the notice 2,031 ms after the chord went down, with the limit at 2 s | `bench/win/edges.ps1`, once |
+| The installer | 28.4 MiB, unsigned, 453 files inside | `packaging/windows/build.ps1`; compiled, never run |
+
+The pill's frames are 33 ms apart, so a 100 ms fade is three steps and the reading starts
+at the first one that can be seen.
+
+#### Not verified
+
+- **No screen reader has spoken an alert.** The event Narrator listens for is raised, with
+  the right words. Whether Narrator, VoiceOver and Orca say them, and say them well, is
+  for a person.
+- **v3 on a Mac or on Linux.** It is shared code and the same kind of file as v2.
+- **v3 in a language other than Spanish and French**, and its accuracy against today's
+  ONNX build of the same model: five short phrases are not a measure.
+- **The vocabulary's effect on a transcript.** The terms reach an engine that uses them;
+  no clip was run with and without.
+- **The pill with "Show animations in Windows" off**, which is a system setting: tested
+  as data only.
+- **The alert for a setting that restarts something** was not raised on a live window: it
+  needs a drop-down changed, which the script did not do. It is unit-tested.
+- **CI's package job with Inno Setup 7** against the installer script: it passed on the
+  fifth slice's head; this slice's head is in the report.
+
+#### Shared code this slice changed
+
+- `src/models.rs`: `SPEECH_MULTILINGUAL`, `SPEECH`, `is_multilingual`; `speech_plan` and
+  `known` take the third row.
+- `src/speech/runtime.rs`: `language_for`; the language asked for follows the model.
+- `src/pill.rs`: `Motion` and its three durations. `src/pilldraw.rs`: `Layout::at_width`.
+- `src/resident.rs`: the notice in `start` when setup is owed.
+- `settings/src/announce.rs`, new; `main.rs` (the event loop says what is new),
+  `settings.rs`, `wizard.rs`, `download.rs`, `panes/{hotkeys,vocab,overrides}.rs` (each
+  names its alerts), `catalog.rs` (the third row), `ui/app.slint` (the live region).
+- `packaging/notices.py`: the package's licence README names the licence `slint` is used
+  under.
+- `.github/workflows/rust.yml`: the Windows row no longer passes a version.
+- Windows only: `platform/win32/overlay.rs`, `shell.rs`, `mod.rs` (a test),
+  `packaging/windows/build.ps1`.
+
+Nothing under `platform/darwin`, `tray/darwin.rs` or the Linux adapters.
+
+What the other two have to wire: the pill's motion. `pill::Motion::show` and `hide` when
+the frame changes, `advance` on each tick, drawing at `opacity()` and `width()` through
+`Layout::at_width`, with the platform's reduce-motion setting passed as `animate`.
+Everything else arrives through shared code.
 
 ## macOS
 
