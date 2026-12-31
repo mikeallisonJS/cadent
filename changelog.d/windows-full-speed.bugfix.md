@@ -1,1 +1,0 @@
-Cadent no longer reserves hundreds of megabytes of memory it never uses on PCs with many cores, and Windows no longer slows it down for running in the background, so speech models load sooner and long dictations finish faster.
