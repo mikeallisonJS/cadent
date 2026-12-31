@@ -15,7 +15,7 @@ if (-not $NoBuild) {
   try { Push-Location $rust; cargo build --release --locked; if ($LASTEXITCODE) { throw 'the resident process did not build' }
     cargo build --release --locked -p cadent-settings; if ($LASTEXITCODE) { throw 'the windows did not build' } } finally { Pop-Location; Remove-Item env:CADENT_DATA_NAME, env:CADENT_APP_USER_MODEL_ID }
 }
-$app = "$Out\app"; if (Test-Path $app) { Remove-Item -Recurse -Force $app }; New-Item -ItemType Directory -Force $app, "$app\licenses" | Out-Null
+$app = "$Out\app"; if (Test-Path $app) { Remove-Item -Recurse -Force $app }; New-Item -ItemType Directory -Force $app | Out-Null
 # The resident process takes a name of its own: today's installer stops Cadent.exe by image name, and image names ignore case.
 Copy-Item "$target\release\cadent.exe" "$app\CadentRust.exe"
 Copy-Item "$target\release\cadent-speech.exe", "$target\release\cadent-settings.exe" $app
@@ -30,29 +30,11 @@ if ($LlamaServer) {
   $keep = 'llama-server.exe', 'llama-server-impl.dll', 'llama.dll', 'llama-common.dll', 'mtmd.dll', 'ggml.dll', 'ggml-base.dll', 'ggml-vulkan.dll', 'libomp.dll'
   Get-ChildItem $LlamaServer -File | Where-Object { $keep -contains $_.Name -or $_.Name -like 'ggml-cpu-*.dll' } | Copy-Item -Destination "$app\llama-server"
   Copy-Item $runtime "$app\llama-server"
-  New-Item -ItemType Directory -Force "$app\licenses\llama.cpp" | Out-Null
-  Get-ChildItem $LlamaServer -File -Filter 'LICENSE*' | Copy-Item -Destination "$app\licenses\llama.cpp"
-  if ($LlamaLicense) { Copy-Item $LlamaLicense "$app\licenses\llama.cpp\LICENSE.txt" }
 }
-Copy-Item "$repo\LICENSE" "$app\licenses\Cadent-LICENSE.txt"
-Copy-Item "$rust\LICENSES\jellyfish-MIT.txt" "$app\licenses"
-python "$PSScriptRoot\crate_licenses.py" $rust "$app\licenses\crates"; if ($LASTEXITCODE) { throw 'the crate licences could not be collected' }
-@"
-Cadent (Rust preview)
-
-This folder holds the licence of every part of this program.
-
-  Cadent-LICENSE.txt   Cadent itself (MIT).
-  crates\              Every Rust crate linked into it; CRATES.txt lists them.
-                       Slint, which draws the windows, is among them, with the
-                       three licences it is offered under.
-  llama.cpp\           llama-server, which runs the cleanup model, and the
-                       OpenMP runtime it ships with.
-  jellyfish-MIT.txt    The metaphone code, taken from jellyfish.
-
-The Microsoft Visual C++ runtime files beside the executables are
-redistributed under the Visual Studio licence terms.
-"@ | Set-Content "$app\licenses\README.txt" -Encoding UTF8
+# Every licence text, by the script the macOS and Linux packages call too.
+$notices = @("$rust\packaging\notices.py", "$app\licenses", '--target', 'x86_64-pc-windows-msvc', '--msvc-runtime'); if ($LlamaServer) { $notices += '--llama-server', $LlamaServer }
+python @notices; if ($LASTEXITCODE) { throw 'the licence texts could not be collected' }
+if ($LlamaServer -and $LlamaLicense) { Copy-Item $LlamaLicense "$app\licenses\llama.cpp\LICENSE" }
 '-- the directory of files'
 $parts = [ordered]@{ 'resident process (CadentRust.exe)' = @("$app\CadentRust.exe"); 'speech worker (cadent-speech.exe)' = @("$app\cadent-speech.exe"); 'windows (cadent-settings.exe)' = @("$app\cadent-settings.exe")
   'Visual C++ runtime' = @(Get-ChildItem $app -File -Filter '*140*.dll' | ForEach-Object FullName); 'llama-server' = @(Get-ChildItem "$app\llama-server" -File -Recurse -ErrorAction SilentlyContinue | ForEach-Object FullName)
