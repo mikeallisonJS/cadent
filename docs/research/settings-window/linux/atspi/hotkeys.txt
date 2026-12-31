@@ -1,5 +1,6 @@
 application name='cadent-settings'
   frame name='Cadent — Settings' [focusable focused enabled showing]
+    label [enabled showing]
     page tab list name='Settings sections' [enabled showing]
       page tab name='General' [focusable enabled showing selectable] actions=click
       page tab name='Hotkeys' [focusable selected enabled showing selectable] actions=click
@@ -30,4 +31,4 @@ application name='cadent-settings'
     label name='The hotkey listener restarts when you change this' [enabled showing]
     spin button name='Minimum hold' description='Shorter presses are discarded rather than dictated — in ms' [focusable editable enabled showing single_line] value=200 in 0..2000
 
-# 31 elements: 1 application, 1 check box, 1 combo box, 1 frame, 18 label, 7 page tab, 1 page tab list, 1 spin button
+# 32 elements: 1 (unnamed) label, 1 application, 1 check box, 1 combo box, 1 frame, 19 label, 7 page tab, 1 page tab list, 1 spin button

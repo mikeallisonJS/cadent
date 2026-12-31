@@ -165,7 +165,7 @@ in the stack, so the script takes no focus and sends no input.
   Both have since been measured with the real windows, not this one page
   (`rust/README.md`). On Linux, on the machine the 22 MiB was taken on, the settings window
   is 25 to 27 MiB resident and 20 to 22 MiB proportional, of which the window itself
-  allocates 4 to 5 MiB and the rest is its 21.9 MiB executable, mapped. It is a Wayland
+  allocates 4 to 5 MiB and the rest is its 22.0 MiB executable, mapped. It is a Wayland
   client or an X11 client by what the session offers, drawn in software on both, and its
   controls reach AT-SPI with names, states and actions. The executable is 8 to 9 MiB
   larger than on the other two systems; the README takes it apart ("Where

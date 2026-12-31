@@ -1,5 +1,6 @@
 application name='cadent-settings'
   frame name='Cadent — Settings' [focusable focused enabled showing]
+    label [enabled showing]
     page tab list name='Settings sections' [enabled showing]
       page tab name='General' [focusable selected enabled showing selectable] actions=click
       page tab name='Hotkeys' [focusable enabled showing selectable] actions=click
@@ -33,4 +34,4 @@ application name='cadent-settings'
     label name='Support' [enabled showing]
     label name="Wayland session on KDE Plasma — Portal support: your desktop owns the hotkey, Cadent won't learn on its own which apps need pasting, and there's no overlay." [enabled showing]
 
-# 34 elements: 1 application, 1 button, 1 check box, 2 combo box, 1 frame, 19 label, 7 page tab, 1 page tab list, 1 progress bar
+# 35 elements: 1 (unnamed) label, 1 application, 1 button, 1 check box, 2 combo box, 1 frame, 20 label, 7 page tab, 1 page tab list, 1 progress bar

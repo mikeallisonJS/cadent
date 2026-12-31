@@ -1,5 +1,6 @@
 application name='cadent-settings'
   frame name='Cadent — Setup' [focusable focused enabled showing]
+    label [enabled showing]
     label name='Almost set up' [enabled showing]
     label name='Step 5 of 5' [enabled showing]
     label name='Microphone: System default\nSpeech model: none yet\nHotkey: hold Ctrl+Super+Space and speak.' [enabled showing]
@@ -9,4 +10,4 @@ application name='cadent-settings'
     button name='Back' [focusable enabled showing] actions=click
     button name='Finish' [focusable enabled showing] actions=click
 
-# 10 elements: 1 (unnamed) label, 1 application, 2 button, 1 frame, 6 label
+# 11 elements: 2 (unnamed) label, 1 application, 2 button, 1 frame, 7 label

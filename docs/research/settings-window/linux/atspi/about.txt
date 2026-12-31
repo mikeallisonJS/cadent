@@ -1,5 +1,6 @@
 application name='cadent-settings'
   frame name='Cadent — Settings' [focusable focused enabled showing]
+    label [enabled showing]
     page tab list name='Settings sections' [enabled showing]
       page tab name='General' [focusable enabled showing selectable] actions=click
       page tab name='Hotkeys' [focusable enabled showing selectable] actions=click
@@ -17,4 +18,4 @@ application name='cadent-settings'
     label name="Cadent's windows are drawn with Slint. Everything else Cadent is built with is listed, with its licence, in the licences folder beside the program." [enabled showing]
     button name='Open the licences folder' [focusable enabled showing] actions=click
 
-# 18 elements: 1 application, 1 button, 1 frame, 1 image, 6 label, 7 page tab, 1 page tab list
+# 19 elements: 1 (unnamed) label, 1 application, 1 button, 1 frame, 1 image, 7 label, 7 page tab, 1 page tab list

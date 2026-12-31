@@ -1,5 +1,6 @@
 application name='cadent-settings'
   frame name='Cadent — Setup' [focusable focused enabled showing]
+    label [enabled showing]
     label name='Your dictation hotkey' [enabled showing]
     label name='Step 4 of 5' [enabled showing]
     label name='Hold Ctrl+Super+Space, say something, then let go. Cadent types it wherever your cursor is.' [enabled showing]
@@ -9,4 +10,4 @@ application name='cadent-settings'
     button name='Skip for now' [focusable enabled showing] actions=click
     button name='Next' [focusable enabled showing] actions=click
 
-# 10 elements: 1 (unnamed) label, 1 application, 4 button, 1 frame, 4 label
+# 11 elements: 2 (unnamed) label, 1 application, 4 button, 1 frame, 5 label

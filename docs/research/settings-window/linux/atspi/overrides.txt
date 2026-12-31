@@ -1,5 +1,6 @@
 application name='cadent-settings'
   frame name='Cadent — Settings' [focusable focused enabled showing]
+    label [enabled showing]
     page tab list name='Settings sections' [enabled showing]
       page tab name='General' [focusable enabled showing selectable] actions=click
       page tab name='Hotkeys' [focusable enabled showing selectable] actions=click
@@ -31,4 +32,4 @@ application name='cadent-settings'
     button name='Restore built-in overrides' [focusable enabled showing] actions=click
     button name='Open config.json' [focusable enabled showing] actions=click
 
-# 32 elements: 1 application, 4 button, 1 check box, 1 combo box, 2 entry, 1 frame, 10 label, 1 list box, 2 list item, 7 page tab, 1 page tab list, 1 spin button
+# 33 elements: 1 (unnamed) label, 1 application, 4 button, 1 check box, 1 combo box, 2 entry, 1 frame, 11 label, 1 list box, 2 list item, 7 page tab, 1 page tab list, 1 spin button

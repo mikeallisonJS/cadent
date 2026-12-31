@@ -1,5 +1,6 @@
 application name='cadent-settings'
   frame name='Cadent — Setup' [focusable focused enabled showing]
+    label [enabled showing]
     label name='Microphone & basics' [enabled showing]
     label name='Step 2 of 5' [enabled showing]
     label name='Microphone' [enabled showing]
@@ -16,4 +17,4 @@ application name='cadent-settings'
     button name='Back' [focusable enabled showing] actions=click
     button name='Next' [focusable enabled showing] actions=click
 
-# 17 elements: 1 (unnamed) label, 1 application, 2 button, 1 check box, 1 combo box, 1 frame, 10 label, 1 progress bar
+# 18 elements: 2 (unnamed) label, 1 application, 2 button, 1 check box, 1 combo box, 1 frame, 11 label, 1 progress bar

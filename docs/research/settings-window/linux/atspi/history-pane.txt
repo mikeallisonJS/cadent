@@ -1,5 +1,6 @@
 application name='cadent-settings'
   frame name='Cadent — Settings' [focusable focused enabled showing]
+    label [enabled showing]
     page tab list name='Settings sections' [enabled showing]
       page tab name='General' [focusable enabled showing selectable] actions=click
       page tab name='Hotkeys' [focusable enabled showing selectable] actions=click
@@ -21,4 +22,4 @@ application name='cadent-settings'
       list item name='2026-12-30 09:05, org.kde.kate, Can you pick up milk and eggs on the way home tonight?' [focusable enabled showing selectable] actions=click
     button name='Copy' [focusable showing] actions=click
 
-# 22 elements: 1 application, 1 button, 1 combo box, 1 frame, 5 label, 1 list box, 4 list item, 7 page tab, 1 page tab list
+# 23 elements: 1 (unnamed) label, 1 application, 1 button, 1 combo box, 1 frame, 6 label, 1 list box, 4 list item, 7 page tab, 1 page tab list

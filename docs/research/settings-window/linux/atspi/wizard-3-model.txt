@@ -1,5 +1,6 @@
 application name='cadent-settings'
   frame name='Cadent — Setup' [focusable focused enabled showing]
+    label [enabled showing]
     label name='Speech model' [enabled showing]
     label name='Step 3 of 5' [enabled showing]
     label name='Cadent downloads one speech model from Hugging Face. After that it never touches the network to transcribe.' [enabled showing]
@@ -14,4 +15,4 @@ application name='cadent-settings'
     button name='Skip for now' [focusable enabled showing] actions=click
     button name='Next' [focusable showing] actions=click
 
-# 15 elements: 1 (unnamed) label, 1 application, 4 button, 1 combo box, 1 frame, 8 label
+# 16 elements: 2 (unnamed) label, 1 application, 4 button, 1 combo box, 1 frame, 9 label

@@ -39,10 +39,6 @@ say where each stands.
 - macOS: the steps under "By hand, on the Mac".
 - Linux: the list for seven at the end of the Linux sections.
 
-**Left for the other two threads to wire from shared code**
-
-- The pill's fade and width change: `pill::Motion`, which the Windows pill draws through.
-
 ## What is here
 
 Two executables from one crate:
@@ -183,8 +179,8 @@ Eight threads were not faster than four on the CPU.
 
 ## Not done
 
-This list is the first prototype's. "Linux, second slice" at the end of this file says what
-has been done since.
+This list is the first prototype's. The Linux sections at the end of this file say what
+has been done since; the last line is all of it that still holds.
 
 - No settings window, wizard, history, cleanup, vocabulary, snippets, downloader or autostart.
 - Only the dictate chord is bound; the cleanup tap is not.
@@ -2378,10 +2374,10 @@ at the first look, 0.2 s later.
   clipboard alone. KWin offers the protocol only to a client whose desktop file carries
   `X-KDE-Wayland-Interfaces=org_kde_plasma_window_management`, so the installed entry needs
   that line. Other compositors still answer `unknown`.
-- **Typing on wlroots compositors.** Not done. `zwp_virtual_keyboard_v1` needs a keymap
-  built and uploaded, and nothing on seven offers the protocol to test it against. The Rust
-  app should do what ADR 0007 says: probe for it first and type through it there, with the
-  RemoteDesktop portal beneath. Until then Sway and Hyprland are not covered.
+- **Typing on wlroots compositors.** Not in this slice; nothing on seven offers
+  `zwp_virtual_keyboard_v1` to test it against. It was built in the fifth slice, below, as
+  ADR 0007 says: probed for first and typed through there, with the RemoteDesktop portal
+  beneath.
 
 ### What else was found
 
@@ -2599,10 +2595,8 @@ it was through AT-SPI's own actions on the nested session's accessibility bus
   names a chord a desktop shortcut cannot use; the X11 tier kept the chord, warned in its
   log, and the pane says Linux keeps it (`x11/hotkeys-console-chord-x11.png`).
 
-Not exercised: a key or a click by a person; the "Add app" list opened (the box and its
-"Running apps" drop-down are in the tree of a linked window; the list behind it is tested
-as data); a contrast setting switched on, since nothing found here makes Plasma's portal
-report one; GNOME's text size; the window raised by a compositor that manages windows.
+Keys sent to the windows, their buttons pressed, a contrast setting and GNOME's text size
+came in the fifth slice, below.
 
 ### The two fixes
 
@@ -2612,8 +2606,10 @@ report one; GNOME's text size; the window raised by a compositor that manages wi
   process with the line, with an entry lacking the line, and with no entry at all
   (`focused app from the compositor` in all three). So the gate seven met is not one this
   session has, and whether the line opens it is for seven to see.
-- **Ctrl+Alt with F1 to F12.** Refused when recorded, on Linux only, with the reason;
-  pointed out in the Hotkeys pane and warned about at start where the tier hears every key;
+- **Ctrl+Alt with F1 to F12.** Refused by the recorder's rule, on Linux only, with the
+  reason (the fifth slice has what an X server does with those keys before the recorder
+  sees them); pointed out in the Hotkeys pane and warned about at start where the tier
+  hears every key;
   and where the desktop owns the binding, replaced for the run by the tier's default, as a
   chord with no key already was. Shift with it is left alone, and so is F13 and above: the
   keymap switches consoles on Ctrl+Alt and a console key, at any state of Super, and not
@@ -2722,10 +2718,9 @@ time as seven's was: 7.0 MiB resident (4.5 proportional, 0.4 anonymous) as it st
 9.8 to 10.2 MiB (7.0 to 7.4, 1.7 to 1.8) once the worker is loaded beside it, over twelve
 runs.
 
-Not done: nothing was installed, so `/usr/bin/cadent-rs`, the system-wide entry and its
-icons were only read from the package's file list; the cleanup model was not downloaded, so
-`llama-server` was started only to say its version; an AppImage without FUSE was not tried
-(q has it).
+Nothing was installed, by the limits q is under: `/usr/bin/cadent-rs`, the system-wide
+entry and its icons were read from the package's file list. `llama-server` said its version
+here; it cleaned a dictation in the fifth slice, below.
 
 ### What a Linux Rust build would ask of the release workflow
 
@@ -2734,15 +2729,14 @@ Written down, not made. No release, signing, Store or tag workflow was touched.
 1. **A build job on `ubuntu-24.04`, pinned by name**, as ADR 0011 has it for the Python app,
    so the glibc floor is 2.39. What was built on q needs 2.43. `rust.yml`'s `package` job,
    which the other two threads added while this was written (`846a30f`, `de82a8f`), builds
-   an unsigned package as a run artifact. It has a Windows row and a macOS row and none for
-   Linux; steps 2 to 5 are what a Linux row would run, and its `files` would be the tarball
-   and the AppImage. The row was not added here.
+   an unsigned package as a run artifact. The fourth slice gave it a Linux row, which runs
+   steps 2 to 5 and uploads the tarball and the AppImage.
 2. **The Vulkan build of the speech worker.** `rust.yml` builds without it. The job needs
    Vulkan-Headers and SPIRV-Headers (header-only; here both were installed to a prefix from
    the `vulkan-sdk-1.4.363.0` tags), `glslc`, CMake, a C++ compiler, and the packages
    `rust.yml` already installs (`libasound2-dev`, `libfontconfig1-dev`, `libxkbcommon-dev`).
-   Ubuntu 24.04 has `glslc` as a package of that name in `universe`; whether it is new
-   enough for the engine's shaders was not tried.
+   Ubuntu 24.04's own `glslc` is from 2023, so the CI row takes it from the pinned Vulkan
+   SDK.
 3. **`. packaging/linux/identity.env`** before `cargo build --release --workspace --locked`,
    for as long as the preview ships beside the Python app. A build that replaces it drops
    the file and goes by today's names.
@@ -2757,7 +2751,9 @@ Written down, not made. No release, signing, Store or tag workflow was touched.
    fetches a runtime by itself when it is not handed one, and that download is not pinned.
    `appimagetool` is itself an AppImage: on a runner it needs FUSE or
    `--appimage-extract-and-run`, which is what `build.sh` passes.
-6. **A version.** The crates say 0.0.0, and the tarball's and the package's names carry it.
+6. **A version.** `build.sh` takes it from `rust/Cargo.toml` unless it is given one, and the
+   tarball's and the AppImage's names carry it. It says 0.0.0 until a release sets it; the
+   PKGBUILD's `pkgver` is set by hand with it.
 7. **A tag of its own**, as the other two proposals have it (`rust-v*`), so that
    `tag-release.yml` and the Python app's build do not match it, published as a prerelease.
 8. **The PKGBUILD's source** becomes the release's tarball with its checksum, and it is
@@ -2765,11 +2761,12 @@ Written down, not made. No release, signing, Store or tag workflow was touched.
    choosing: `-preview-bin` is a prototype's.
 9. **No signing.** Today's Linux files are not signed. A detached signature or published
    checksums beside the files would be new work, and is not proposed here.
-10. **Decided first**: `slint`'s licence; whether the Linux worker goes on being linked
-    against the Vulkan loader or loads it late, as the Windows one now does; and how a
-    tester's settings reach the preview, which starts with a data folder of its own. The
-    Windows thread's `cadent-speech bring-over` (`81fb0c8`) is the candidate; it was not run
-    on Linux.
+10. **Decided since this was written**: `slint` ships under its royalty-free licence, with
+    its three texts in every package; the Linux worker loads the Vulkan loader late, as the
+    Windows one does. **Still to decide**: how a tester's settings reach the preview, which
+    starts with a data folder of its own. The Windows thread's `cadent-speech bring-over`
+    (`81fb0c8`) is the candidate; the CI row starts it on the runner, where it finds
+    nothing of Cadent's to bring.
 
 ### What went wrong on q
 
@@ -2882,15 +2879,12 @@ system was moved, renamed or shadowed:
 | `VK_DRIVER_FILES` naming no driver, `auto` | | `libvulkan.so.1` and no driver | the same |
 | As q is, `stt_device` `cpu` | | the loader and NVIDIA's driver | the engine listed "1 Vulkan devices: Quadro P400" through the worker's four, and ran on the CPU |
 
-Not shown: a model run on a GPU through those four functions. q's only Vulkan device is the
-greeter's Quadro, which was left alone, so the GPU rung on the GTX 1060 is for seven. Nor a
-machine that really has no loader; the CI runner may be one, and the Linux row starts the
-worker there. `llama-server`'s Vulkan backend is a library of its own,
-`libggml-vulkan.so`, which names the loader; ggml, as the engine vendors it, logs a
-backend library that will not load and goes on without it (`load_backend` in
-`ggml-backend-reg.cpp`). That was read in the source, not run. `packaging/linux/needs.sh` fails a package
-whose worker is linked against the loader, which is what would happen if a later engine
-named a fifth function.
+q's only Vulkan device is the greeter's Quadro, which was left alone, so a model run on a
+GPU through those four functions is on the list for seven. A process that sees no loader
+file at all, and `llama-server` with its Vulkan backend unable to load
+(`libggml-vulkan.so`, a library of its own that names the loader), were both run in the
+fifth slice, below. `packaging/linux/needs.sh` fails a package whose worker is linked
+against the loader, which is what a later engine naming a fifth function would do.
 
 The pacman package no longer depends on `vulkan-icd-loader`; it is an optional dependency.
 
@@ -3002,14 +2996,12 @@ under ADR 0011's floor.
 | Settings window, Wayland, accessibility off: resident, proportional | 26.5 to 27.8, 21.4 to 22.6 MiB | **25.4 to 26.7, 20.3 to 21.6 MiB** |
 | Resident process with the worker loaded: resident, proportional | 9.8 to 10.2, 7.0 to 7.4 MiB | 9.5 to 9.8, 6.8 to 7.0 MiB |
 
-Measured and not done, each for a reason:
+Two more builds were made and measured, and neither was kept:
 
-| | `cadent-settings` would be | Why not here |
+| | `cadent-settings` built that way | Why it was not kept |
 |---|---|---|
-| The window's portal calls on the D-Bus library the accessibility bridge already links | 20.4 MiB (measured with the window's portal connection compiled out) | It means the Settings and FileChooser code a second time, against `zbus` 5, in the settings package: a rewrite, not a setting |
-| Everything at `opt-level = "s"` | 17.5 MiB (a full build with only that changed) | The profile is shared by all three systems and by the software renderer, whose speed could not be measured on q. It is the largest lever, and one for the three threads to pull together |
-| No unwind tables in Rust code (`-C force-unwind-tables=no`) | about 1 MiB less, by the size of `.eh_frame`; not built | A flag for every crate of a build, tests excluded; it costs the backtrace of a panic, in the worker as well |
-| JPEG out of the toolkit | 0.6 MiB less | `i-slint-core` asks for it by name whenever `std` is on; there is no feature to turn |
+| The window's portal connection compiled out | 20.4 MiB | It shows what the second D-Bus library weighs. Having the window use the one the accessibility bridge links means the Settings and FileChooser code a second time, against `zbus` 5 |
+| Everything at `opt-level = "s"` | 17.5 MiB | The profile is shared by all three systems and by the software renderer, and q cannot time a renderer |
 
 Memory follows the mapped file, as the brief says: the window's resident size fell by what
 the file lost.
@@ -3017,14 +3009,13 @@ the file lost.
 ### Smaller items
 
 - **A drop-down's chosen row** is in the AT-SPI tree: `combo box "Theme"` holds
-  `label "Follow system"`. All nine drop-downs of the 16 pages have one. Whether Orca reads
-  it was not tried; no screen reader was started.
+  `label "Follow system"`. All nine drop-downs of the 16 pages have one. No screen reader
+  was started; Orca is on the list for seven.
 - **A parent for the file dialog**: on X11 the portal is asked with `x11:200003`, the
   window's own id, seen on the nested bus with `dbus-monitor`. That KDE then keeps the
   dialog over the window could not be seen: the nested session's portal is a Wayland
-  client and the window was on a private X server. **On Wayland there is still no
-  parent.** The portal wants a handle from `xdg-foreign`, which means exporting the
-  toolkit's surface on the toolkit's own connection; that is not done.
+  client and the window was on a private X server. On Wayland the portal wants a handle
+  from `xdg-foreign`; the window exports its surface for one since the fifth slice, below.
 - **`WM_CLASS`** reads `"cadent-settings", "com.mikeallisonjs.cadent-rs"`, and the Wayland
   app id is `com.mikeallisonjs.cadent-rs` (`WAYLAND_DEBUG`).
 
@@ -3080,66 +3071,330 @@ packaging/linux/needs.sh <directory of files> 2.39 # what each executable needs;
 bench/linux/reap.sh
 ```
 
+## Linux, fifth slice: the Linux column, finished
+
+Every Linux cell of `docs/research/rust-parity.md` that was partial, missing, or resting on
+shared code alone was built or run in this slice, and the table now names the run or the
+test under each. All of it ran on q, in the nested session of the third slice, with
+`ulimit -c 0` and `KWIN_COMPOSE=Q` on every run. No time is quoted. No model ran on a GPU,
+and no audio device was opened: a dictation is a clip (`CADENT_FAKE_MIC`), and where a
+microphone had to be a device it was ALSA's null device, or no device at all, named in a
+configuration given to that one process (`ALSA_CONFIG_PATH`).
+
+Nobody was at a keyboard. The windows were worked through their accessibility actions,
+and where a key had to be a key it was sent by `xdotool` to a private `Xwayland` inside the
+nested session, after a check that the window with the focus was the test's own.
+
+### What is here
+
+| Part | How | File |
+|---|---|---|
+| Typing on wlroots compositors | `zwp_virtual_keyboard_v1`, as ADR 0007 has it: looked for first and typed through where the compositor offers it, with the RemoteDesktop portal beneath. Each run of text uploads a keymap of its own that holds exactly the characters it needs, so nothing depends on the user's layout | `src/platform/virtual_keyboard.rs`, `src/platform/portal_input.rs` |
+| Pause and Quit in the window where there is no tray | The session's `StatusNotifierWatcher` is asked whether a host is registered, each time a window opens | `src/platform/linux.rs`, `src/resident.rs` |
+| The meter gives the microphone up for a dictation | The resident process tells an open window when it starts and stops recording, and the General pane and the wizard stop listening in between | `src/link.rs`, `src/resident.rs`, `settings/src/settings.rs`, `settings/src/wizard.rs` |
+| The pill fades on X11 | The Windows thread's `pill::Motion`, with the opacity given to the compositing manager as `_NET_WM_WINDOW_OPACITY` and the desktop's animation setting read from the portal | `src/platform/x11_pill.rs` |
+| The pill on the focused window's monitor | The monitors as RandR lists them, and the one that holds the middle of the focused window; the whole screen where RandR lists none | `src/platform/x11_pill.rs` |
+| The tray's ink follows the colour scheme while Cadent runs | ADR 0006 has the ink as a live question. The tray is told when the portal's `color-scheme` changes; on GNOME, whose bar is dark under both, it stays as it started | `src/tray/sni.rs`, `src/platform/desktop_settings.rs` |
+| A parent for the file dialog on Wayland | The window's surface is exported through `xdg-foreign` on the toolkit's own connection, and the portal is given `wayland:<handle>` | `settings/src/foreign.rs`, `settings/src/main.rs` |
+| A focus ring that rings | The ring drawn round the control with the focus had no size of its own, so it was a dot in the middle of the control. It takes the control's size | `settings/ui/controls.slint` |
+| A window that a signal can end | A window started by the resident process inherited its blocked signals, so `kill` did nothing to it. It unblocks them as it starts | `settings/src/main.rs` |
+| The session's name on the window's Linux row | "KDE Plasma", "GNOME" and so on, from `XDG_CURRENT_DESKTOP` | `src/platform/linux.rs` |
+| A package is not made without `slint`'s licence texts, and takes the crate's version | `build.sh` stops if fewer than three texts are under `licenses/crates/slint-*/LICENSES/`, and names its files by `rust/Cargo.toml`'s version unless given one | `packaging/linux/build.sh`, `.github/workflows/rust.yml` |
+| The runs | Thirty-one scenarios of what Cadent does around a dictation; the desktop's own settings; a stand-in wlroots compositor; the permission asked from the window; cleanup through the package's `llama-server` | `bench/linux/behave.sh`, `desktop.sh`, `wlroots.sh`, `fake_wlroots.py`, `grant.sh`, `cleanup.sh`, `alerts.py`, `monitors.py`, `tray_host.py`, `xclip.py`, `without.sh` |
+
+### `slint`'s licence
+
+`slint` is used under its royalty-free licence 2.0, which asks for an attribution a user
+can reach. That is `AboutSlint` on the About page, and on Linux the page is reached from
+the tray's "About Cadent…", which the fourth slice added (`bench/linux/tray.sh` clicks it
+and reads the page: `#MadeWithSlint` is in its tree).
+
+The three texts `slint` publishes are in every Linux package, under
+`licenses/crates/slint-1.19.1/LICENSES/`: `LicenseRef-Slint-Royalty-free-2.0.md`,
+`LicenseRef-Slint-Software-3.0.md` and `GPL-3.0-only.txt`. They were listed in the
+directory of files, in the tarball and in the pacman package built here, and the AppImage
+is that directory. `build.sh` now refuses to make a package without them.
+
+### Shared code this slice changed
+
+- `src/link.rs`: `ToWindow::Recording { on }`, a new message to an open window.
+- `src/resident.rs`: sends it before the microphone starts and after every stop; asks the
+  platform whether there is a tray host each time a window opens, where the launcher
+  recipe used to hold one answer for the run; passes the platform's name for the desktop.
+- `src/platform/mod.rs`: `tray_host_present()` and `desktop_name()`, each answering as
+  before on Windows and macOS; `pub mod virtual_keyboard` on Linux.
+- `src/main.rs`: two test drivers, `virtual-keyboard` and `tray-host`.
+- `settings/src/settings.rs`, `settings/src/wizard.rs`: a `dictating` flag from that
+  message, and the meter wanted only while it is off. One test,
+  `the_meter_lets_go_of_the_microphone_while_a_dictation_records`.
+- `settings/src/main.rs`: on Unix the window unblocks the signals it inherited; on Linux
+  it names its window to the portal on Wayland as well as X11.
+- `settings/ui/controls.slint`: `Ring` is given the width and height of the control it is
+  in, two lines. This is markup all three systems draw, so the ring changes on all three,
+  unless it was already drawn right there; only Linux was looked at.
+- `Cargo.toml`: `wayland-protocols-misc` (the virtual keyboard's protocol) and `x11rb`'s
+  `randr` feature. `settings/Cargo.toml`, Linux only: `wayland-client` and
+  `wayland-protocols`, both already built for the toolkit. `Cargo.lock` gains three lines
+  and no crate that was not in it.
+- `bench/nest.sh`: `NEST_DESKTOP` names the desktop the nested session says it is.
+- `.github/workflows/rust.yml`: the Linux row no longer passes a version.
+
+`src/pill.rs`, `settings/src/announce.rs` and the vocabulary pane's reload are the Windows
+thread's, used as they are.
+
+### Typing on wlroots
+
+No wlroots compositor is installed on q, and KWin does not offer the protocol. So
+`bench/linux/fake_wlroots.py` listens as a compositor that does: it takes each keymap the
+client uploads, compiles it with libxkbcommon as wlroots would, and looks every key event
+up in it (`bench/linux/wlroots.sh`).
+
+- The test driver typed `naïve café — ✓ 日本語 😀`, and the stand-in read back exactly
+  that. A chord, Ctrl+Shift+V, arrived as its three keys with the modifier state a
+  compositor is told.
+- The resident process, with `XDG_CURRENT_DESKTOP=sway` and no paste rung, logged
+  `typing through the compositor's virtual keyboard`, and a dictation of the clip arrived
+  as 107 keys that spell the transcript, letter for letter.
+
+That is what Cadent sends. What an application on Sway or Hyprland receives is on the list
+for seven.
+
+### What Cadent does around a dictation
+
+`bench/linux/behave.sh <out> [scenario...]`, each on the X11 tier unless it says
+otherwise. The notification service is a stand-in that writes down what it is sent
+(`notice_server.py`).
+
+| Scenario | What was seen |
+|---|---|
+| `paused` | The tray said "Cadent — paused"; the chord drew the "Paused" pill and recorded nothing |
+| `limit` | With `max_utterance_seconds` at 3 the recording stopped there, and the notice read "Stopped at 3 s — transcribing what was captured." |
+| `no-microphone` | With no default device the log said the microphone could not be opened and the dictation ended empty |
+| `silence` | ALSA's null device: the dictation ended empty, nothing was inserted and no notice was sent |
+| `bad-model` | A model file of random bytes: the notice, and "speech model failed" as the tray's title and tooltip |
+| `unknown-cleanup` | A cleanup file that is not there and is not one Cadent can fetch: the notice said so |
+| `modifiers` | Shift held down when the text was ready: the insertion waited its two seconds, then pasted |
+| `early` | The chord while Parakeet v3 was loading: the "not ready yet" notice and no dictation |
+| `unfinished` | The chord before setup is finished: the notice in today's words, no dictation, no download |
+| `wizard` | Opened at a first start with no model and downloaded nothing unasked; the tray said setup was unfinished and offered "Finish setup…"; Next was held until the model was on disk; Escape during the download changed nothing; a dictation on the hotkey page showed "Transcribing"; Finish wrote `setup_complete`; skipped and closed, Cadent stayed in the tray |
+| `chords` | A chord recorded in the window through the real XRecord tap was in force at once; the old chord's keys started nothing while the recorder had them; the new chord, held, dictated the clip; a minimum hold set in the window applied |
+| `download` | Progress in the tray's title, 0% to 22%; "Cancel download" from the tray's menu kept the part file, 127,031,517 bytes; the next start carried on from that byte; the small model picked in the window meanwhile was the one fetched and loaded |
+| `last-resort` | Wayland tier, no paste rung, typing made to fail: the transcript on the clipboard and a notice saying so |
+| `restore` | A clipboard of text was put back after a paste; one holding only a picture was not |
+| `history` | The history window: search, Copy raw, Copy cleaned, Delete, a new row as a dictation ended, Delete all |
+| `overlay` | The move-the-pill card: nothing written until Done, then the pill drawn where it was put |
+| `unreadable` | A `config.json` that is not JSON: the banner and the tray's line, the file left alone by a dictation, and kept as `config.json.broken` by "Back it up and start fresh" |
+| `outside` | A value edited outside Cadent, and one that is not valid: both notes |
+| `no-tray` | With no tray host the window has Pause and Quit and both work; with a stand-in host they are gone |
+| `login` | "Start at login" wrote the entry, in the nest's scratch `XDG_CONFIG_HOME`; with the entry removed behind its back the box stayed ticked, which is the file's value; unticking wrote that and found nothing to remove |
+| `meter` | Capture threads in the window: two on General, none on Hotkeys, none while a dictation recorded, two after |
+| `not-read` | The resident process is not on the accessibility bus, and its pill is a bare X window |
+| `displays` | Two monitors side by side: the pill at the bottom centre of the one the focused window was on, each way round |
+| `override` | KWrite's window resolved to `org.kde.kwrite`; typed into with no rule, and left alone with a notify-only rule for that id |
+| `keys` | Tab and Shift+Tab round every control of the General page; arrows changing the section; Space ticking a box, and the file having it; Enter opening the card and Escape leaving it |
+| `panes` | Vocabulary: two terms added from the keyboard, one moved, removed, brought back with Undo. A snippet added. An app added by desktop id, removed, brought back. The History pane's Copy. The theme changed from the keyboard |
+| `ink` | The tray's mark black under Breeze Light, white under Breeze Dark, and black again, without a restart |
+| `fade` | "Paused" came in through intermediate opacities (0.01, 0.35 and 0.69 of full, then full) and was unmapped once it had gone; the narrower "Transcribing" was reached in steps (137, 134, 133, 132 pixels); recording appeared at once; with Plasma's animations off everything landed at once |
+| `alerts` | Heard on the accessibility bus with no screen reader: "Setting changed — restarting the hotkey listener.", the reason a letter alone is refused, and each wizard page as it turned |
+| `reload` | `vocabulary.json` rewritten from outside under the open pane: its rows changed |
+| `v3` | Parakeet v3 fetched by the app's downloader, 485 MB, and the clip dictated on the processor |
+
+The pill has no fade on Wayland because there is no pill on Wayland (ADR 0014). On X11
+the opacity is a property a compositing manager draws; the run read the property and the
+window's width from the X server, which has no such manager on q. Its readings are further
+apart than the 180 ms the pill takes to go, so none fell inside the going; the steps of
+that are the shared `pill::motion_tests`.
+
+### The desktop's own settings
+
+`bench/linux/desktop.sh`, with the window open as an X client.
+
+- **GNOME's settings**, in a nested session that says it is GNOME so that the portal
+  answers from its GTK backend (`NEST_DESKTOP=GNOME`; it is KWin underneath, and no GNOME
+  Shell). Text scaling set to 1.5: the page title grew from 27 to 40 pixels while the
+  window was open. `color-scheme` set to prefer-dark: the window went dark. High contrast
+  switched on: the portal reported `contrast` 1, the window took the contrast pair, and the
+  Theme row said "Your desktop is set to higher contrast, so Cadent is following your
+  system colours". Animations off: read.
+- **Plasma reports no contrast preference.** Four `kdeglobals` settings were tried, at
+  session start and live: `[KDE] frameContrast`, `[KDE] contrast`, `[General]
+  ColorScheme=BreezeHighContrast` and `[KDE] highContrast`. The portal's `contrast` stayed
+  0 through all of them. Plasma's platform theme plugin takes Qt's base
+  `contrastPreference`, which answers "no preference" (read in the plugin's binary), so
+  on Plasma 6.8 nothing switches the contrast pair on.
+
+### The permission, asked from the window
+
+`bench/linux/grant.sh`, on the Wayland tier. The banner reads "Cadent needs your
+desktop's permission to listen for its shortcut and to type for you. Approve the prompts
+when your desktop asks.", with "Ask my desktop" beside it, and the tray's menu has the
+same entry. Pressing the button had the desktop's portal put its dialog up, and there the
+run ends: KDE's portal dialog cannot draw in a session composited in software (`error 7:
+importing the supplied dmabufs failed`), so it could not be answered on q. Seven answered
+those prompts in the second slice.
+
+### A parent for the file dialog on Wayland
+
+`bench/linux/file-dialog.sh`. On Wayland the window now asks the portal with
+`wayland:<handle>`, the handle KWin gave for its surface through `xdg-foreign`, where it
+used to ask with no parent; the request was read off the nested session's bus. The dialog
+opened, the window went on answering while it was open, and the file chosen in it was in
+`config.json`. On X11 it asks with `x11:<window id>`, as before. Whether the dialog then
+stays over the window is the compositor's doing, and on the list for seven.
+
+### No loader file, and cleanup through the package
+
+- **`bench/linux/vulkan.sh`** has a fourth run. Cadent and its worker are started by
+  bubblewrap in a mount namespace of their own, where `/usr/lib` is an overlay held in
+  memory and `libvulkan.so*` is removed from it; the machine's files are untouched, and
+  the script lists them afterwards. There the worker logged `no Vulkan loader
+  (libvulkan.so.1) on this machine; only the CPU can be tried`, mapped no Vulkan or driver
+  library, and dictated the clip on the processor.
+- **`bench/linux/cleanup.sh`** runs cleanup through the tarball's own `llama-server`, on
+  the processor, with the smallest of the four cleanup models, which the app's downloader
+  fetched (0.8 GB). Twice: with the loader there and no driver named, and with no loader
+  file as above. Both times the log read `cleanup: no GPU on offer; skipping it` and then
+  `cleanup: ready on cpu`, `llama-server` had mapped its processor backend and no Vulkan
+  library, and the dictation came out changed by it. The model is the smallest of the four
+  and it shows: the clip's 107 characters came out as "And so my fellow Americans, ask what
+  you can do for your country.", 65 of them, which the diff guard lets through.
+
+### Found
+
+- **An X server keeps Ctrl+Alt with F1 to F12 to itself.** With Ctrl and Alt held, the F
+  key never reached the XRecord tap, so a recorder asked for Ctrl+Alt+F9 on X11 is given
+  Ctrl+Alt and stores that. The recorder's own rule refuses the chord, with its reason,
+  when it is handed one (shared test), and a chord of that kind in `config.json` gives way
+  or is pointed out, as the third slice has it.
+- **The focus ring was a dot.** The first capture of a control with the keyboard focus
+  showed a small mark in the middle of it and no ring. The ring's element had no size, so
+  its border was drawn round nothing. With the control's size it is a ring, on buttons,
+  boxes, drop-downs and text fields (`settings-window/linux/x11/keys-focus-ring.png`).
+- **A window's accessibility tree holds what is in view.** On the Vocabulary page the
+  snippet buttons are below the fold, and they were not in the tree until the page
+  scrolled. Tab from the last control in view moved the focus to "Add snippet", which
+  scrolled it into view and into the tree (`behave.sh panes`). That is the toolkit's, on
+  all three systems.
+- **The stand-in microphone hands over its whole clip** whenever the recording stops, so
+  the `limit` run shows the recording being stopped and the notice, and not three seconds
+  of audio.
+- **ALSA's null device has no clock.** A hold of a second and a half gave over a minute of
+  silence, since it answers every read at once. Nothing was heard in it, which is what the
+  run was for.
+- **A window carries one label with no name**: the live region the alerts go out on, while
+  it has nothing to say. It is in every settings and wizard tree since the Windows thread's
+  alerts landed, so the 16 trees now hold 19 labels with no name where the third slice
+  counted six: that one on each of thirteen pages, and the wizard's empty status line as
+  before. A screen reader reading a window from top to bottom would meet an empty label
+  there; the shared code was left as it is.
+- **What q builds is for q's processor.** The engine's build asks for `-march=native`
+  unless told otherwise. The CI row passes `-DGGML_NATIVE=OFF`; a package built on q by
+  the commands below is for testing on q.
+
+### Measured
+
+Sizes are of the files `build.sh` printed. Memory is from `/proc/<pid>/smaps_rollup` three
+seconds after a window opened (`bench/linux/pages.sh`, `mem.sh`), in MiB.
+
+| | Fourth slice | Now |
+|---|---|---|
+| `cadent-rs` | 5.9 MiB | 6.1 MiB |
+| `cadent-speech` | 50.3 MiB | 50.5 MiB |
+| `cadent-settings` | 21.9 MiB | 22.0 MiB |
+| The directory of files | 142.1 MiB, 615 files | 142.5 MiB, 615 files |
+| `cadent-rs-0.0.0-x86_64.tar.zst` | 34.3 MiB | 34.4 MiB |
+| `Cadent_Rust-0.0.0-x86_64.AppImage` | 47.4 MiB | 47.5 MiB |
+
+| | Resident | Proportional | Anonymous | Openings |
+|---|---|---|---|---|
+| Settings, Wayland, accessibility off | 25.5 to 26.9 | 20.3 to 21.6 | 4.3 to 4.7 | 7 |
+| Settings, Wayland, accessibility on | 26.1 to 27.5 | 20.8 to 22.2 | 4.4 to 5.1 | 14 |
+| History, Wayland, off, then on | 26.1, then 26.4 to 26.8 | 20.7 to 20.8, then 21.2 to 21.4 | 4.1 to 4.3 | 3, then 6 |
+| Wizard, Wayland, off, then on | 24.3 to 24.6, then 24.6 to 25.0 | 19.1 to 19.3, then 19.4 to 19.7 | 4.0 to 4.3 | 6, then 12 |
+| Settings, X11, accessibility on | 27.3 to 28.8 | 20.1 to 21.6 | 4.5 to 5.1 | 7 |
+
+The resident process of each package, read once in its smoke test with the worker loaded:
+9.9 to 10.1 MiB resident, 7.0 to 7.3 proportional, 1.8 to 1.9 anonymous, over four runs.
+The pacman package built from the tarball is 46.7 MiB.
+
+All four smoke tests passed on this build (`smoke.sh`: the tarball on Wayland and on X11,
+the AppImage, the unpacked pacman package), with the answers the third slice lists.
+
+### What went wrong on q
+
+- **My listener for announcements read the event wrongly** and printed nothing, which
+  looked like the windows saying nothing. A monitor on the accessibility bus showed the
+  announcements were being sent; the script was fixed.
+- **The pill stayed mapped after it had faded out**, at no opacity, when I first wired the
+  fade. It is unmapped when the fade ends.
+- **`xrandr` is not installed on q**, so the two-monitor run defines its monitors through
+  libXrandr from a script (`monitors.py`), on the private X server only, and takes them
+  away again.
+- **KDE's portal dialog cannot draw in the nested session**, as above. Its process ended
+  with a Wayland protocol error; with `ulimit -c 0` no core file was stored.
+- **The wizard's download is its default model**, Parakeet v2, 475 MB, whatever
+  `config.json` names; the run fetched it, each time it ran, into a scratch folder that
+  the next scenario deletes.
+- No core file was stored in this slice, and the nested KWin did not use the Quadro in any
+  run. The nine core files of the third slice are still in `/var/lib/systemd/coredump`.
+
+### Commands
+
+```sh
+export CADENT_SCRATCH=<scratch>; ulimit -c 0; export KWIN_COMPOSE=Q KDE_DEBUG=1
+bench/nest.sh bench/linux/behave.sh <out> [scenario...]      # what Cadent does around a dictation
+NEST_DESKTOP=GNOME bench/nest.sh bench/linux/desktop.sh <out> # GNOME's settings reaching an open window
+bench/nest.sh bench/linux/desktop.sh <out>                   # Plasma's
+bench/nest.sh bench/linux/wlroots.sh <out>                   # typing through a stand-in wlroots compositor
+QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1 bench/nest.sh bench/linux/grant.sh <out>   # the permission, asked from the window
+bench/nest.sh bench/linux/cleanup.sh <directory of a package's files> <out>   # cleanup through its llama-server
+bench/linux/reap.sh
+```
+
 ## Linux: the list for seven
 
-What two slices on q could not see, and needs the laptop or a person. It stands alone: it
-can be sent as it is.
+What q cannot show, because it takes the laptop's GPU, a desktop somebody is logged in to,
+an install, or a person. It stands alone: it can be sent as it is.
 
-**To have first.** The branch at its head; `. packaging/linux/identity.env`, then `cargo
-build --release --workspace` with the Vulkan headers as before, then
-`packaging/linux/build.sh <target>/release <unpacked llama.cpp b13842 ubuntu-vulkan-x64> <out>
-0.0.0` with `APPIMAGETOOL` and `APPIMAGE_RUNTIME` set; or the tarball and the AppImage from
-the `package (linux)` job's artifact on the pull request, which are the ones built on the
-glibc floor. The preview keeps its data in `~/.local/share/Cadent Rust` and goes by
-`com.mikeallisonjs.cadent-rs`, so it can run beside the Python app; with the same hotkey
-both would dictate.
+**To have first.** The tarball and the AppImage from the `package (linux)` job's artifact
+on the pull request, which are the ones built on the glibc floor and for any x86-64
+processor. Or, built on seven: the branch at its head; `. packaging/linux/identity.env`,
+then `cargo build --release --workspace` with the Vulkan headers as before, then
+`packaging/linux/build.sh <target>/release <unpacked llama.cpp b13842 ubuntu-vulkan-x64>
+<out>` with `APPIMAGETOOL` and `APPIMAGE_RUNTIME` set. The preview keeps its data in
+`~/.local/share/Cadent Rust` and goes by `com.mikeallisonjs.cadent-rs`, so it can run
+beside the Python app; with the same hotkey both would dictate.
 
-1. **The GPU rung through the worker's own Vulkan functions.** `stt_device` `auto` on the
-   GTX 1060: the log should read `speech: … on Vulkan (… GTX 1060 …)`, and `bench/bar2.sh`
-   should give the second slice's figures again (0.134, 0.359 and 0.577 s). This is the one
-   path of the late loading q could not run. Then the worker's memory on Vulkan, and
-   cleanup through the packaged `llama-server` on the GPU and on the CPU.
-2. **A machine with no Vulkan loader.** A container will do: `ubuntu:24.04` has none.
-   The tarball from CI unpacked in it, then `cadent-speech bench --model <110M file> --clips
-   <clip>`: it should run on the CPU. The same container shows
-   the glibc floor, and whether `llama-server` starts with its Vulkan backend unable to
-   load.
-3. **A real, logged-in Plasma Wayland session, with the tarball.** The tray's mark and its
-   menu, "About Cadent…" included; "Ask my desktop", the bind dialog and the RemoteDesktop
-   grant under `com.mikeallisonjs.cadent-rs`; a restart on the restore token with no
-   dialog; and the Python app's grants and shortcuts under `com.mikeallisonjs.cadent`
-   untouched.
-4. **Whether the desktop-entry line opens KWin's window list.** The log says `focused app
+1. **The GPU, through the worker's own Vulkan functions.** `stt_device` `auto` on the GTX
+   1060: the log reads `speech: … on Vulkan (… GTX 1060 …)`, and `bench/bar2.sh` gives the
+   second slice's figures again (0.134, 0.359 and 0.577 s). Then cleanup on the GPU through
+   the packaged `llama-server`.
+2. **A real Plasma Wayland session, with the tarball.** The tray's mark and its menu,
+   "About Cadent…" included; "Ask my desktop", the bind dialog and the RemoteDesktop grant
+   under `com.mikeallisonjs.cadent-rs`; a restart on the restore token with no dialog; the
+   Python app's grants and shortcuts under `com.mikeallisonjs.cadent` untouched; the file
+   dialog staying over the settings window; a second launch bringing the window to the
+   front.
+3. **Whether the desktop-entry line opens KWin's window list.** The log says `focused app
    from the compositor` or `unknown`. From the tarball; from the AppImage, whose executable
    is under `/tmp/.mount_*` while its entry names the AppImage's file; and from the tarball
    again with the `X-KDE-Wayland-Interfaces` line taken out of
    `~/.local/share/applications/com.mikeallisonjs.cadent-rs.desktop` and the file made
-   read-only, to see that the line is what matters. q's nested KWin offered the list to
-   everyone.
-5. **The pacman package installed** (`makepkg`, then `pacman -U`, which q was not to do):
-   the portal registry with the system-wide entry, `cadent-rs` on the path, the icon in
-   the launcher, and `pacman -R` leaving nothing.
-6. **A notification clicked on a real desktop.** On X11, `CADENT_TEST_TYPING_FAILS=1` and
+   read-only. q's nested KWin offered the list to every client, so it could not tell.
+4. **The pacman package installed** (`makepkg`, then `pacman -U`): the portal registry
+   with the system-wide entry, `cadent-rs` on the path, the icon in the launcher, and
+   `pacman -R` leaving nothing.
+5. **A notification clicked on a real desktop.** On X11, `CADENT_TEST_TYPING_FAILS=1` and
    one dictation into any window: the "Cadent — learned" notification, a click on it, and
-   the settings window on App overrides with the rule selected. Whether Plasma's and
-   GNOME's services send the click, and whether the window comes to the front or only asks
-   for attention on Wayland.
-7. **The windows by hand**: title bar, icon and placement under a compositor that manages
-   windows; Tab, typing and the pointer; recording a chord on X11, Ctrl+Alt+F9 refused;
-   whether a second launch brings the window to the front; the file dialog as a person
-   gets it, over its window on X11 and with no parent on Wayland.
-8. **A real X11 session**: the pill, learning from a real typing failure and not a forced
-   one, per-app rules matching by desktop id against real apps, and the window's class in
-   a panel's task manager.
-9. **GNOME**: the Reduced tier's pages, a title bar drawn by the window, GNOME's text size
-   reaching the windows, its high-contrast setting drawn in the fixed black and white pair,
-   GTK's file dialog.
-10. **A contrast setting on Plasma**: what makes its portal report `contrast` 1, and the
-    window drawn in Plasma's own colours.
-11. **wlroots**: Sway or Hyprland, where typing is still not done.
-12. **A real microphone**: the level meter on the General page and in the wizard, which
-    every window on q ran without (`CADENT_UI_NO_MIC`), and a dictation that is not a clip.
-13. **A screen reader**: Orca on the three windows; whether a drop-down's chosen row is
-    read, now that it is an element; whether anything is read twice.
-14. **A desktop with no tray host**: one is still assumed to be there, so Pause and Quit
-    never move into the window.
+   the settings window on App overrides with the rule selected.
+6. **A real X11 session**: the pill under a compositing manager, fading, and on the right
+   one of two displays if a second is plugged in; a rule learned from a typing failure
+   that was not forced; the window's title bar, icon and place in the task manager.
+7. **A real microphone**: a dictation that is not a clip, and the level meter moving on
+   the General page and in the wizard.
+8. **Orca** on the three windows: the alerts spoken, a drop-down's chosen row read, and
+   nothing read twice.
+9. **Sway or Hyprland**, if either is installed: a dictation typed into an application
+   through the virtual keyboard.
+10. **GNOME**, if a session of it is installed: the Reduced tier's pages, its text size
+    and its high contrast in a real GNOME Shell, GTK's file dialog.
