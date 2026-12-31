@@ -2169,10 +2169,28 @@ was empty before and after.
   title="Microphone level"" on the General page and the wizard's microphone page, and each
   window has gained the one text element the announcements go through.
 
+#### The focus ring, after the Linux thread's change to it
+
+`Ring` in `settings/ui/controls.slint` now takes the size of the control it rings. On a Mac
+the ring had been the same dot in the middle of the control that Linux saw; with the change
+it goes round the control. `bench/mac/ring.sh` captures it with the screen locked: each
+window moves its own focus on inside its own process (`CADENT_UI_TAB`) and writes down its
+own pixels, so no key is sent. Captured in dark and light from a build with the old markup
+and from the current one, and compared pixel by pixel:
+
+- A button, a checkbox, a combo box, a text field and the overrides list: a dot before, a
+  ring round the control now, 2 px wide and 3 px outside it, the same in both looks.
+- The tabs: no difference between the two builds. The sidebar is one Tab stop and its ring
+  goes round the whole sidebar; it does not use `Ring`.
+
+The pictures are in `docs/research/settings-window/mac/focus/`, with two from before.
+
 #### Shared code this slice changed
 
 - `settings/Cargo.toml`, `settings/src/main.rs`: on macOS the toolkit's backend is built
   with its default menu bar off.
+- `settings/src/main.rs`: `CADENT_UI_TAB`, a test switch that moves a window's focus inside
+  its own process.
 - `src/lib.rs`: `paint` and `pilldraw` build on macOS as well.
 - `src/tray.rs`: on macOS `notify` also hands the notice to Notification Center.
 - `src/platform/mod.rs`: `on_asked` gives macOS its hearer, for a click on a notice.

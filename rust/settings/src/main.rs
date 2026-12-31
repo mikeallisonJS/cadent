@@ -545,6 +545,23 @@ where
         std::mem::forget(quit);
     }
 
+    if let Some(tabs) = std::env::var("CADENT_UI_TAB")
+        .ok()
+        .and_then(|value| value.parse::<usize>().ok())
+    {
+        let (weak, focus) = (ui.as_weak(), slint::Timer::default());
+        focus.start(
+            slint::TimerMode::SingleShot,
+            Duration::from_millis(300),
+            move || {
+                if let Some(ui) = weak.upgrade() {
+                    tab_inside(ui.window(), tabs);
+                }
+            },
+        );
+        std::mem::forget(focus);
+    }
+
     if let Some(file) = std::env::var_os("CADENT_UI_SNAPSHOT").filter(|file| !file.is_empty()) {
         let (weak, snapshot) = (ui.as_weak(), slint::Timer::default());
         snapshot.start(
@@ -638,6 +655,23 @@ fn press(window: &slint::Window, command: mac_menu::Edit, command_held: bool) {
     let _ = window.dispatch_event_with_result(WindowEvent::KeyReleased { text: letter.into() });
     for text in modifiers.iter().rev() {
         let _ = window.dispatch_event_with_result(WindowEvent::KeyReleased { text: text.clone() });
+    }
+}
+
+/// Move the keyboard focus `tabs` controls on, inside this process: the
+/// window is told it is active and that Tab was pressed, and the system is
+/// sent nothing. With `CADENT_UI_TAB`, for a picture of the focus ring from a
+/// window that is not in front.
+fn tab_inside(window: &slint::Window, tabs: usize) {
+    use slint::platform::{Key, WindowEvent};
+    let _ = window.dispatch_event_with_result(WindowEvent::WindowActiveChanged(true));
+    for _ in 0..tabs {
+        let _ = window.dispatch_event_with_result(WindowEvent::KeyPressed {
+            text: Key::Tab.into(),
+        });
+        let _ = window.dispatch_event_with_result(WindowEvent::KeyReleased {
+            text: Key::Tab.into(),
+        });
     }
 }
 
