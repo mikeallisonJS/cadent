@@ -4,25 +4,34 @@
 //!
 //! The shapes are painted by `pilldraw`, which the Windows pill uses too. The
 //! label is drawn by the X server with one of its own fonts and read back as
-//! a mask, so no font library is linked. There is no shadow and no fade, the
-//! pill sits on the whole screen and not on the focused window's monitor, and
-//! it is drawn at one pixel per unit whatever the display's scale.
+//! a mask, so no font library is linked. It fades in and out and changes
+//! width as today's does (`pill::Motion`), unless the desktop asks for no
+//! animation: the opacity goes to the compositing manager as the window's
+//! `_NET_WM_WINDOW_OPACITY`, so on a session with none the pill comes and
+//! goes whole. It sits on the monitor the focused window is on, as RandR
+//! lists them, and on the whole screen where RandR lists none. There is no
+//! shadow, and it is drawn at one pixel per unit whatever the display's
+//! scale.
 
 use super::Pill;
 use crate::audio::Level;
-use crate::pill::Frame;
-use crate::pilldraw::{self, Bars, Label, Layout, DARK, HEIGHT, LIGHT, MIN_WIDTH};
+use crate::pill::{Frame, Motion};
+use crate::pilldraw::{self, Area, Bars, Label, Layout, DARK, HEIGHT, LIGHT, MIN_WIDTH};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 use x11rb::connection::{Connection, RequestConnection};
+use x11rb::protocol::randr::ConnectionExt as _;
 use x11rb::protocol::shape;
 use x11rb::protocol::shape::ConnectionExt as _;
 use x11rb::protocol::xproto::{
     self, ConnectionExt as _, CreateGCAux, CreateWindowAux, ImageFormat, VisualClass, WindowClass,
 };
 use x11rb::rust_connection::RustConnection;
+use x11rb::wrapper::ConnectionExt as _;
 
 const FRAME: Duration = Duration::from_millis(33);
+/// The window's name, for whoever lists windows. Nothing shows it.
+pub const PILL_NAME: &str = "Cadent pill";
 const FONTS: [&str; 4] = [
     "-*-helvetica-bold-r-normal-*-12-*-*-*-*-*-iso8859-1",
     "-misc-fixed-bold-r-normal-*-13-*-*-*-*-*-iso8859-1",
@@ -41,17 +50,24 @@ fn layout(frame: &Frame, label_width: f32) -> Layout {
     pilldraw::layout(frame, label_width, SCALE)
 }
 
-/// The pill's top-left corner: centred on the anchor when the user chose
-/// one, else centred and 80 above the bottom, and wholly on the screen.
-fn origin(screen: (u16, u16), anchor: Option<(f64, f64)>, width: u16, height: u16) -> (i16, i16) {
-    let (left, top) = pilldraw::origin(
-        (0, 0, screen.0 as i32, screen.1 as i32),
-        anchor,
-        width as i32,
-        height as i32,
-        SCALE,
-    );
+/// The pill's top-left corner on a display: centred on the anchor when the
+/// user chose one, else centred and 80 above the bottom, and wholly on it.
+fn origin(display: Area, anchor: Option<(f64, f64)>, width: u16, height: u16) -> (i16, i16) {
+    let (left, top) = pilldraw::origin(display, anchor, width as i32, height as i32, SCALE);
     (left as i16, top as i16)
+}
+
+/// The monitor a point is on, or the first of them when it is on none, or
+/// the whole screen when there are none.
+fn display_of(monitors: &[Area], point: Option<(i32, i32)>, screen: Area) -> Area {
+    let holds =
+        |area: &&Area| point.is_some_and(|(x, y)| x >= area.0 && x < area.2 && y >= area.1 && y < area.3);
+    monitors
+        .iter()
+        .find(holds)
+        .or(monitors.first())
+        .copied()
+        .unwrap_or(screen)
 }
 
 /// The scanlines of a capsule as rectangles, for the window's outline where
@@ -80,12 +96,20 @@ struct Shown {
 
 #[derive(Default)]
 struct State {
+    /// What the pill is to show. `None` is hidden, or on its way out.
     shown: Option<Shown>,
+    /// What it showed last, kept to draw while it fades away.
+    leaving: Option<Shown>,
+    motion: Motion,
+    /// Whether the desktop wants animations, as the painter last read it.
+    still: bool,
     bars: Bars,
     anchor: Option<(f64, f64)>,
     light: bool,
     level: Level,
     mapped: bool,
+    /// The width the window was last given.
+    drawn_width: i32,
 }
 
 struct Window {
@@ -97,6 +121,8 @@ struct Window {
     root_depth: u8,
     screen: (u16, u16),
     font: Option<u32>,
+    opacity: u32,
+    active: u32,
 }
 
 impl Window {
@@ -148,6 +174,25 @@ impl Window {
         let gc = conn.generate_id().map_err(|e| err(&e))?;
         conn.create_gc(gc, window, &CreateGCAux::new().graphics_exposures(0))
             .map_err(|e| err(&e))?;
+        let _ = conn.change_property8(
+            xproto::PropMode::REPLACE,
+            window,
+            xproto::AtomEnum::WM_NAME,
+            xproto::AtomEnum::STRING,
+            PILL_NAME.as_bytes(),
+        );
+        let opacity = conn
+            .intern_atom(false, b"_NET_WM_WINDOW_OPACITY")
+            .map_err(|e| err(&e))?
+            .reply()
+            .map_err(|e| err(&e))?
+            .atom;
+        let active = conn
+            .intern_atom(false, b"_NET_ACTIVE_WINDOW")
+            .map_err(|e| err(&e))?
+            .reply()
+            .map_err(|e| err(&e))?
+            .atom;
         if conn
             .extension_information(shape::X11_EXTENSION_NAME)
             .map_err(|e| err(&e))?
@@ -182,7 +227,63 @@ impl Window {
             root_depth: screen.root_depth,
             screen: (screen.width_in_pixels, screen.height_in_pixels),
             font,
+            opacity,
+            active,
         })
+    }
+
+    /// The middle of the window that has the focus, on the root window: the
+    /// one the window manager names, or the one the server gives the keys to.
+    fn focus_centre(&self) -> Option<(i32, i32)> {
+        let named = self
+            .conn
+            .get_property(false, self.root, self.active, xproto::AtomEnum::WINDOW, 0, 1)
+            .ok()?
+            .reply()
+            .ok()
+            .and_then(|reply| reply.value32().and_then(|mut ids| ids.next()))
+            .filter(|id| *id > 1);
+        let window = match named {
+            Some(id) => id,
+            None => self.conn.get_input_focus().ok()?.reply().ok()?.focus,
+        };
+        if window <= 1 || window == self.root {
+            return None;
+        }
+        let size = self.conn.get_geometry(window).ok()?.reply().ok()?;
+        let corner = self
+            .conn
+            .translate_coordinates(window, self.root, 0, 0)
+            .ok()?
+            .reply()
+            .ok()?;
+        Some((
+            corner.dst_x as i32 + size.width as i32 / 2,
+            corner.dst_y as i32 + size.height as i32 / 2,
+        ))
+    }
+
+    /// The display the pill belongs on now.
+    fn display(&self) -> Area {
+        let monitors: Vec<Area> = self
+            .conn
+            .randr_get_monitors(self.root, true)
+            .ok()
+            .and_then(|cookie| cookie.reply().ok())
+            .map(|reply| {
+                reply
+                    .monitors
+                    .iter()
+                    .filter(|m| m.width > 0 && m.height > 0)
+                    .map(|m| {
+                        let (x, y) = (m.x as i32, m.y as i32);
+                        (x, y, x + m.width as i32, y + m.height as i32)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let screen = (0, 0, self.screen.0 as i32, self.screen.1 as i32);
+        display_of(&monitors, self.focus_centre(), screen)
     }
 
     /// Have the server draw `text` white on black and read it back. The core
@@ -280,12 +381,32 @@ impl Window {
         let _ = self.conn.flush();
     }
 
-    fn present(&self, shown: &Shown, bars: &Bars, anchor: Option<(f64, f64)>, light: bool, first: bool) {
-        let plan = &shown.plan;
+    /// One frame of `shown`, in a capsule `width` wide and `opacity` opaque.
+    /// `placed` is false when the window is not on screen yet or its width
+    /// has changed, and it is then put where it belongs.
+    #[allow(clippy::too_many_arguments)]
+    fn present(
+        &self,
+        shown: &Shown,
+        bars: &Bars,
+        anchor: Option<(f64, f64)>,
+        light: bool,
+        width: f32,
+        opacity: f32,
+        placed: bool,
+    ) {
+        let plan = &shown.plan.at_width(width);
         let theme = if light { &LIGHT } else { &DARK };
         let pixels = pilldraw::painted(&shown.frame, bars, shown.label.as_ref(), plan, SCALE, theme);
-        if first {
-            let (x, y) = origin(self.screen, anchor, plan.width as u16, plan.height as u16);
+        let _ = self.conn.change_property32(
+            xproto::PropMode::REPLACE,
+            self.window,
+            self.opacity,
+            xproto::AtomEnum::CARDINAL,
+            &[(opacity.clamp(0.0, 1.0) as f64 * u32::MAX as f64) as u32],
+        );
+        if !placed {
+            let (x, y) = origin(self.display(), anchor, plan.width as u16, plan.height as u16);
             let _ = self.conn.configure_window(
                 self.window,
                 &xproto::ConfigureWindowAux::new()
@@ -341,37 +462,54 @@ impl X11Pill {
     }
 }
 
-/// Paint while there is something to show, at thirty frames a second while a
-/// meter is moving and once otherwise; sleep on the condition while hidden.
+/// Paint while there is something to show: at thirty frames a second while
+/// a meter is moving or the pill is coming, going or changing width, and
+/// once otherwise. Sleep on the condition while hidden.
 fn animate(window: &Window, shared: &(Mutex<State>, Condvar)) {
+    let desktop = super::desktop_settings::DesktopSettings::connect().ok();
     let (lock, changed) = shared;
     let mut last = Instant::now();
     let mut state = lock.lock().unwrap();
     loop {
-        let moving = match &state.shown {
-            None => {
-                if state.mapped {
-                    window.hide();
-                    state.mapped = false;
-                }
-                state = changed.wait(state).unwrap();
-                last = Instant::now();
-                continue;
+        state.still = desktop.as_ref().is_some_and(|desktop| !desktop.animations());
+        if state.shown.is_none() && (state.leaving.is_none() || state.motion.gone()) {
+            state.leaving = None;
+            if state.mapped {
+                window.hide();
+                state.mapped = false;
             }
-            Some(shown) => shown.frame.meter,
-        };
-        let now = Instant::now();
-        if let Some(mode) = moving {
-            let rms = state.level.get();
-            state.bars.advance(mode, rms, (now - last).as_secs_f32() * 1000.0);
+            state = changed.wait(state).unwrap();
+            last = Instant::now();
+            continue;
         }
+        let now = Instant::now();
+        let elapsed = ((now - last).as_secs_f32() * 1000.0).max(1.0);
         last = now;
-        let first = !state.mapped;
-        if let Some(shown) = &state.shown {
-            window.present(shown, &state.bars, state.anchor, state.light, first);
+        state.motion.advance(elapsed);
+        let meter = state.shown.as_ref().and_then(|shown| shown.frame.meter);
+        if let Some(mode) = meter {
+            let rms = state.level.get();
+            state.bars.advance(mode, rms, elapsed);
+        }
+        let (width, opacity) = (state.motion.width(), state.motion.opacity());
+        let placed = state.mapped && state.drawn_width == width.round() as i32;
+        if let Some(shown) = state.shown.as_ref().or(state.leaving.as_ref()) {
+            window.present(
+                shown,
+                &state.bars,
+                state.anchor,
+                state.light,
+                width,
+                opacity,
+                placed,
+            );
         }
         state.mapped = true;
-        state = if moving.is_some() {
+        state.drawn_width = width.round() as i32;
+        if state.shown.is_none() && state.motion.gone() {
+            continue;
+        }
+        state = if meter.is_some() || state.motion.moving() {
             changed.wait_timeout(state, FRAME).unwrap().0
         } else {
             changed.wait(state).unwrap()
@@ -396,16 +534,23 @@ impl Pill for X11Pill {
         });
         let (lock, changed) = &*self.state;
         let mut state = lock.lock().unwrap();
-        let resized = match (&state.shown, &shown) {
-            (Some(old), Some(new)) => old.plan.width != new.plan.width,
-            _ => false,
-        };
-        if resized {
-            self.window.hide();
-            state.mapped = false;
-        }
-        if resized || shown.is_none() {
-            state.bars = Bars::default();
+        let animate = !state.still;
+        match &shown {
+            Some(new) => {
+                let recording = new.frame.state == crate::pill::State::Recording;
+                state.motion.show(new.plan.width as f32, !recording, animate);
+                if state.shown.as_ref().map(|old| old.frame.meter) != Some(new.frame.meter) {
+                    state.bars = Bars::default();
+                }
+                state.leaving = None;
+            }
+            None => {
+                state.motion.hide(animate);
+                state.bars = Bars::default();
+                if let Some(last) = state.shown.take() {
+                    state.leaving = Some(last);
+                }
+            }
         }
         state.shown = shown;
         changed.notify_all();
@@ -445,9 +590,22 @@ mod tests {
 
     #[test]
     fn the_pill_sits_low_and_centred_unless_it_was_put_somewhere() {
-        assert_eq!(origin((1920, 1080), None, 132, 40), (894, 960));
-        assert_eq!(origin((1920, 1080), Some((0.0, 0.0)), 132, 40), (0, 0));
-        assert_eq!(origin((1920, 1080), Some((1.0, 1.0)), 132, 40), (1788, 1040));
+        let screen = (0, 0, 1920, 1080);
+        assert_eq!(origin(screen, None, 132, 40), (894, 960));
+        assert_eq!(origin(screen, Some((0.0, 0.0)), 132, 40), (0, 0));
+        assert_eq!(origin(screen, Some((1.0, 1.0)), 132, 40), (1788, 1040));
+    }
+
+    #[test]
+    fn the_pill_goes_to_the_monitor_the_focused_window_is_on() {
+        let (left, right, both) = ((0, 0, 1920, 1080), (1920, 0, 3520, 900), (0, 0, 3520, 1080));
+        let monitors = [left, right];
+        assert_eq!(display_of(&monitors, Some((2500, 400)), both), right);
+        assert_eq!(display_of(&monitors, Some((100, 100)), both), left);
+        assert_eq!(display_of(&monitors, Some((2500, 1000)), both), left);
+        assert_eq!(display_of(&monitors, None, both), left);
+        assert_eq!(display_of(&[], Some((2500, 400)), both), both);
+        assert_eq!(origin(right, None, 132, 40), (2654, 780));
     }
 
     #[test]

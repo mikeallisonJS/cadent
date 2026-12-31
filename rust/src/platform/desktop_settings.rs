@@ -181,6 +181,14 @@ impl DesktopSettings {
     /// no session bus to ask; a bus with no portal on it gives an empty
     /// snapshot.
     pub fn connect() -> Result<DesktopSettings, String> {
+        DesktopSettings::connect_telling(|_| {})
+    }
+
+    /// The same, and `on_change` is told what the settings are each time the
+    /// desktop changes one, on the connection's own thread.
+    pub fn connect_telling(
+        on_change: impl Fn(&Snapshot) + Send + Sync + 'static,
+    ) -> Result<DesktopSettings, String> {
         let portal = Portal::connect()?;
         let values = Arc::new(Mutex::new(Snapshot::default()));
         let changed = values.clone();
@@ -192,7 +200,12 @@ impl DesktopSettings {
                 message.body().deserialize::<(String, String, OwnedVariant)>()
             {
                 if let Some(value) = plain(&value) {
-                    changed.lock().unwrap().set(&namespace, &key, value);
+                    let now = {
+                        let mut values = changed.lock().unwrap();
+                        values.set(&namespace, &key, value);
+                        values.clone()
+                    };
+                    on_change(&now);
                 }
             }
         }));
@@ -218,6 +231,11 @@ impl DesktopSettings {
 
     pub fn snapshot(&self) -> Snapshot {
         self.values.lock().unwrap().clone()
+    }
+
+    /// Whether the desktop wants animations, as it stands now.
+    pub fn animations(&self) -> bool {
+        self.values.lock().unwrap().animations()
     }
 
     /// Ask for one file whose name matches `pattern`, in the desktop's own

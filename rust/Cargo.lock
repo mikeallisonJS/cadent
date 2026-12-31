@@ -661,6 +661,7 @@ dependencies = [
  "ureq",
  "wayland-client",
  "wayland-protocols",
+ "wayland-protocols-misc",
  "wayland-protocols-plasma",
  "wayland-protocols-wlr",
  "windows-sys 0.61.2",
@@ -684,6 +685,8 @@ dependencies = [
  "serde_json",
  "slint",
  "slint-build",
+ "wayland-client",
+ "wayland-protocols",
  "windows-sys 0.61.2",
 ]
 

@@ -71,6 +71,9 @@ pub struct Settings {
     pub recent: Recent,
     /// Where the pill has been dragged to, while the overlay is being moved.
     moving: Option<(f64, f64)>,
+    /// A dictation is recording, so the microphone is its and not the
+    /// meter's.
+    dictating: bool,
 }
 
 impl Settings {
@@ -90,7 +93,7 @@ impl Settings {
     /// Whether the microphone should be listened to: only while the page
     /// with the meter on it is the one on screen.
     pub fn wants_meter(&self) -> bool {
-        self.pane_id() == "general"
+        self.pane_id() == "general" && !self.dictating
     }
 
     /// Open a pane by name. A name nobody knows leaves the pane as it is.
@@ -339,6 +342,7 @@ impl Settings {
     pub fn told(&mut self, ctx: &mut Ctx, message: ToWindow) {
         match message {
             ToWindow::Show { pane } => self.go(ctx, &pane),
+            ToWindow::Recording { on } => self.dictating = on,
             ToWindow::Changed => ctx.reload(),
             ToWindow::Standing(standing) => {
                 if standing.downloading.as_deref() == Some(SPEECH_MODEL) && !self.speech.download.downloading
@@ -459,6 +463,16 @@ mod tests {
         assert!(settings.wants_meter());
         settings.act(&mut ctx, "nav", 2, "");
         assert!(!settings.wants_meter());
+    }
+
+    #[test]
+    fn the_meter_lets_go_of_the_microphone_while_a_dictation_records() {
+        let (mut ctx, _) = ctx("settings-meter-dictating");
+        let mut settings = Settings::new(&mut ctx, "general");
+        settings.told(&mut ctx, ToWindow::Recording { on: true });
+        assert!(!settings.wants_meter());
+        settings.told(&mut ctx, ToWindow::Recording { on: false });
+        assert!(settings.wants_meter());
     }
 
     #[test]

@@ -43,11 +43,12 @@ png = "0.18"
 [target.'cfg(target_os = "linux")'.dependencies]
 ksni = { version = "0.4", default-features = false, features = ["zruntime", "blocking"] }
 zbus = "6"
-x11rb = { version = "0.14", features = ["record", "xtest", "xfixes", "shape"] }
+x11rb = { version = "0.14", features = ["record", "xtest", "xfixes", "shape", "randr"] }
 wayland-client = "0.31"
 wayland-protocols = { version = "0.32", features = ["client", "staging"] }
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 wayland-protocols-plasma = { version = "0.3", features = ["client"] }
+wayland-protocols-misc = { version = "0.3", features = ["client"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 
 [target.'cfg(windows)'.dependencies]

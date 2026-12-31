@@ -769,13 +769,22 @@ impl Clipboard for PortalClipboard {
     }
 }
 
-/// Typing and chords as RemoteDesktop keysyms on the input session.
+/// Typing and chords through the compositor's virtual keyboard where it
+/// offers one, which needs no grant, and as RemoteDesktop keysyms on the
+/// input session beneath it (ADR 0007).
 struct PortalKeyboard {
     grants: Option<Arc<PortalInput>>,
+    virtual_keyboard: Option<super::virtual_keyboard::VirtualKeyboard>,
 }
 
 impl Keyboard for PortalKeyboard {
     fn send_text(&self, text: &str) -> Result<bool, String> {
+        if let Some(keyboard) = &self.virtual_keyboard {
+            match keyboard.send_text(text) {
+                Ok(()) => return Ok(true),
+                Err(e) => crate::warn!("typing through the virtual keyboard failed: {e}"),
+            }
+        }
         let Some(grants) = &self.grants else {
             return Ok(false);
         };
@@ -789,6 +798,12 @@ impl Keyboard for PortalKeyboard {
     }
 
     fn send_chord(&self, keys: &[u32]) -> Result<(), String> {
+        if let Some(keyboard) = &self.virtual_keyboard {
+            match keyboard.send_chord(keys) {
+                Ok(()) => return Ok(()),
+                Err(e) => crate::warn!("the chord could not be sent through the virtual keyboard: {e}"),
+            }
+        }
         let Some(grants) = &self.grants else { return Ok(()) };
         let mut presses: Vec<(u32, bool)> = keys.iter().map(|k| (*k, true)).collect();
         presses.extend(keys.iter().rev().map(|k| (*k, false)));
@@ -953,11 +968,15 @@ pub fn create(
         "platform: hotkey portal {hotkey_available}, remote desktop {remote_desktop}, paste {paste:?}, compositor offers data-control {} virtual-keyboard {}",
         probe.data_control, probe.virtual_keyboard
     );
-    if probe.virtual_keyboard {
-        crate::info!("platform: the compositor offers a virtual keyboard; the prototype types through RemoteDesktop anyway");
+    let virtual_keyboard = probe
+        .virtual_keyboard
+        .then(super::virtual_keyboard::VirtualKeyboard::connect)
+        .flatten();
+    if virtual_keyboard.is_some() {
+        crate::info!("platform: typing through the compositor's virtual keyboard");
     }
     let mut capabilities = capabilities_for(tier, hotkey_available, paste);
-    if !remote_desktop {
+    if !remote_desktop && virtual_keyboard.is_none() {
         capabilities
             .notes
             .push("This desktop has no RemoteDesktop portal, so Cadent cannot type or paste here.".into());
@@ -1000,6 +1019,7 @@ pub fn create(
         capabilities,
         keyboard: Arc::new(PortalKeyboard {
             grants: grants.clone(),
+            virtual_keyboard,
         }),
         clipboard,
         focused_app: Arc::new(PortalFocusedApp {

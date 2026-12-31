@@ -74,6 +74,12 @@ features = [
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+# The toolkit's own Wayland library, to export a window's surface on the
+# toolkit's connection so that a portal's dialog can be kept over it.
+[target.'cfg(target_os = "linux")'.dependencies]
+wayland-client = { version = "0.31", features = ["system"] }
+wayland-protocols = { version = "0.32", features = ["client", "unstable"] }
+
 [dev-dependencies]
 i-slint-backend-testing = "=1.19.1"
 

@@ -357,6 +357,31 @@ impl Inserter for Pretends {
     }
 }
 
+/// Starts a window with the session as it stands at that moment. What a
+/// session lets Cadent do is fixed at start, but for one thing: on Linux a
+/// tray host can start after Cadent and can go away, and a window opened
+/// without one carries Pause and Quit itself.
+struct AsTheSessionIs {
+    session: facts::Session,
+    executable: PathBuf,
+    data_dir: PathBuf,
+    from_window: uihost::FromWindow,
+}
+
+impl uihost::Launcher for AsTheSessionIs {
+    fn launch(&self, window: Window, pane: &str) -> Result<Box<dyn uihost::Open>, String> {
+        let mut session = self.session.clone();
+        session.tray_available = platform::tray_host_present();
+        uihost::Processes {
+            executable: self.executable.clone(),
+            data_dir: self.data_dir.clone(),
+            session: session.to_argument(),
+            from_window: self.from_window.clone(),
+        }
+        .launch(window, pane)
+    }
+}
+
 /// `CADENT_TEST_TYPING_FAILS`: typing reports a short send, as an app that
 /// swallows synthetic keys makes it do, so the paste rung and the rule that
 /// is learned from it can be exercised.
@@ -793,6 +818,7 @@ impl App {
         if changed.paused && self.cfg.paused {
             if self.recording_until.take().is_some() {
                 let _ = self.microphone.stop();
+                self.windows.tell_all(&ToWindow::Recording { on: false });
             }
             self.show_pill(State::Hidden, "");
         }
@@ -1113,6 +1139,7 @@ impl App {
         if self.recording_until.is_some() {
             return;
         }
+        self.windows.tell_all(&ToWindow::Recording { on: true });
         self.microphone.start();
         self.engine.prepare();
         self.pipeline.prepare();
@@ -1125,6 +1152,7 @@ impl App {
     fn discard(&mut self) {
         if self.recording_until.take().is_some() {
             let _ = self.microphone.stop();
+            self.windows.tell_all(&ToWindow::Recording { on: false });
             self.pipeline.rest();
             self.show_pill(State::Cancelled, "");
         }
@@ -1135,6 +1163,7 @@ impl App {
             return;
         }
         let audio = self.microphone.stop();
+        self.windows.tell_all(&ToWindow::Recording { on: false });
         self.show_pill(State::Transcribing, "");
         self.tell_wizard("Transcribing");
         if !self.speech_ready {
@@ -1328,6 +1357,7 @@ impl App {
         if self.cfg.paused {
             if self.recording_until.take().is_some() {
                 let _ = self.microphone.stop();
+                self.windows.tell_all(&ToWindow::Recording { on: false });
             }
             self.show_pill(State::Hidden, "");
         }
@@ -1772,15 +1802,15 @@ fn run_loop() -> i32 {
         tier: caps.tier,
         hotkey_available: caps.hotkey_available,
         paste_available: caps.tier == Tier::Whole || caps.paste.is_some(),
-        desktop_name: None,
+        desktop_name: platform::desktop_name(),
         names_focused_app: caps.tier != Tier::Reduced,
         tray_available: true,
     };
     let from_window = Mutex::new(events.clone());
-    let windows = Host::new(Box::new(uihost::Processes {
+    let windows = Host::new(Box::new(AsTheSessionIs {
+        session,
         executable: uihost::window_executable(),
         data_dir: data_dir.clone(),
-        session: session.to_argument(),
         from_window: Arc::new(move |window, message| {
             let _ = from_window.lock().unwrap().send(Event::Window(window, message));
         }),

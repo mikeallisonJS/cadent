@@ -1,6 +1,7 @@
 //! The Linux transport: a StatusNotifierItem registered over D-Bus.
 
 use super::{silhouette, Command, View};
+use crate::platform::desktop_settings::{DesktopSettings, Snapshot};
 use ksni::blocking::TrayMethods;
 use ksni::menu::{CheckmarkItem, MenuItem, StandardItem};
 use std::sync::mpsc::Sender;
@@ -149,6 +150,24 @@ fn entries(view: &View, windows: bool) -> Vec<Entry> {
 
 pub struct Tray {
     handle: Option<ksni::blocking::Handle<Item>>,
+    /// Kept so that the ink goes on following the desktop's colour scheme.
+    _scheme: Option<DesktopSettings>,
+}
+
+/// The ink for a colour scheme: dark on a desktop that asks apps to be
+/// light, and light on every other, which is what a panel is unless told.
+fn ink_is_dark_under(scheme: &Snapshot) -> bool {
+    scheme.light() == Some(true)
+}
+
+/// Whether the panel changes with the colour scheme. GNOME's top bar is dark
+/// under both, so there the ink stays as it started.
+fn panel_follows_the_scheme() -> bool {
+    let env = std::env::vars().collect();
+    !crate::platform::detect_session(&env)
+        .desktops
+        .iter()
+        .any(|desktop| desktop == "gnome")
 }
 
 impl Tray {
@@ -159,10 +178,28 @@ impl Tray {
             commands,
         };
         match item.assume_sni_available(true).spawn() {
-            Ok(handle) => Tray { handle: Some(handle) },
+            Ok(handle) => {
+                let scheme = panel_follows_the_scheme()
+                    .then(|| {
+                        let item = handle.clone();
+                        DesktopSettings::connect_telling(move |scheme| {
+                            let dark = ink_is_dark_under(scheme);
+                            item.update(move |item| item.ink_is_dark = dark);
+                        })
+                        .ok()
+                    })
+                    .flatten();
+                Tray {
+                    handle: Some(handle),
+                    _scheme: scheme,
+                }
+            }
             Err(e) => {
                 crate::warn!("no tray: {e}");
-                Tray { handle: None }
+                Tray {
+                    handle: None,
+                    _scheme: None,
+                }
             }
         }
     }
@@ -178,6 +215,17 @@ impl Tray {
 mod tests {
     use super::*;
     use crate::tray::Mark;
+
+    #[test]
+    fn the_ink_is_dark_only_where_the_desktop_asks_apps_to_be_light() {
+        use crate::platform::desktop_settings::Plain;
+        let mut scheme = Snapshot::default();
+        assert!(!ink_is_dark_under(&scheme));
+        scheme.set("org.freedesktop.appearance", "color-scheme", Plain::Number(2.0));
+        assert!(ink_is_dark_under(&scheme));
+        scheme.set("org.freedesktop.appearance", "color-scheme", Plain::Number(1.0));
+        assert!(!ink_is_dark_under(&scheme));
+    }
 
     #[test]
     fn the_menu_is_todays_with_its_ticks() {

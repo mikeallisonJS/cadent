@@ -434,6 +434,64 @@ pub fn physical_cores() -> Option<usize> {
     (!cores.is_empty()).then_some(cores.len())
 }
 
+const DESKTOP_NAMES: [(&str, &str); 12] = [
+    ("kde", "KDE Plasma"),
+    ("gnome", "GNOME"),
+    ("sway", "Sway"),
+    ("hyprland", "Hyprland"),
+    ("xfce", "Xfce"),
+    ("x-cinnamon", "Cinnamon"),
+    ("cinnamon", "Cinnamon"),
+    ("mate", "MATE"),
+    ("lxqt", "LXQt"),
+    ("budgie", "Budgie"),
+    ("cosmic", "COSMIC"),
+    ("pantheon", "Pantheon"),
+];
+
+/// The desktop's name from `XDG_CURRENT_DESKTOP`: the first of its parts
+/// that is one Cadent names.
+pub fn desktop_name(current_desktop: &str) -> Option<&'static str> {
+    current_desktop
+        .split(':')
+        .map(|part| part.trim().to_lowercase())
+        .find_map(|part| {
+            DESKTOP_NAMES
+                .iter()
+                .find(|(token, _)| *token == part)
+                .map(|(_, name)| *name)
+        })
+}
+
+const TRAY_WATCHER: &str = "org.kde.StatusNotifierWatcher";
+
+/// Whether a tray host is showing icons: a StatusNotifierWatcher that says
+/// a host has registered with it, which is what today's app asks through
+/// Qt. Asked each time a window opens, since a panel can start after Cadent
+/// and can go away.
+pub fn tray_host_present() -> bool {
+    zbus::block_on(async {
+        let bus = zbus::Connection::session().await.ok()?;
+        let reply = bus
+            .call_method(
+                Some(TRAY_WATCHER),
+                "/StatusNotifierWatcher",
+                Some("org.freedesktop.DBus.Properties"),
+                "Get",
+                &(TRAY_WATCHER, "IsStatusNotifierHostRegistered"),
+            )
+            .await
+            .ok()?;
+        let value: zbus::OwnedVariant = reply.body().deserialize().ok()?;
+        let mut inner: zbus::Variant = value.into();
+        while let zbus::Variant::Variant(boxed) = inner {
+            inner = *boxed;
+        }
+        Some(matches!(inner, zbus::Variant::Bool(true)))
+    })
+    .unwrap_or(false)
+}
+
 const NOTIFICATIONS: &str = "org.freedesktop.Notifications";
 const NOTIFICATIONS_PATH: &str = "/org/freedesktop/Notifications";
 /// The action a click on a notification's body invokes, by the
@@ -671,6 +729,16 @@ mod tests {
         assert_ne!(ENTRY_NAME, "com.mikeallisonjs.cadent.desktop");
         assert_ne!(LOCK_NAME, "cadent.lock");
         assert_ne!(SOCKET_NAME, "cadent.sock");
+    }
+
+    #[test]
+    fn the_desktop_is_named_from_the_first_part_cadent_knows() {
+        assert_eq!(desktop_name("KDE"), Some("KDE Plasma"));
+        assert_eq!(desktop_name("ubuntu:GNOME"), Some("GNOME"));
+        assert_eq!(desktop_name("X-Cinnamon"), Some("Cinnamon"));
+        assert_eq!(desktop_name("sway"), Some("Sway"));
+        assert_eq!(desktop_name("something-else"), None);
+        assert_eq!(desktop_name(""), None);
     }
 
     #[test]

@@ -29,6 +29,8 @@ pub mod plasma_windows;
 pub mod portal;
 #[cfg(target_os = "linux")]
 pub mod portal_input;
+#[cfg(target_os = "linux")]
+pub mod virtual_keyboard;
 #[cfg(windows)]
 pub mod win32;
 #[cfg(target_os = "linux")]
@@ -196,6 +198,26 @@ pub fn on_asked(heard: impl Fn(Asked) + Send + Sync + 'static) {
     darwin::notices::on_asked(heard);
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     let _ = heard;
+}
+
+/// Whether something is showing Cadent's tray icon. Only Linux can be
+/// without: a desktop there may have no tray host, and then Pause and Quit
+/// have nowhere to live but the settings window.
+pub fn tray_host_present() -> bool {
+    #[cfg(target_os = "linux")]
+    return linux::tray_host_present();
+    #[cfg(not(target_os = "linux"))]
+    true
+}
+
+/// What the desktop is called, where it is one Cadent names: "KDE Plasma",
+/// "GNOME". Only Linux has more than one.
+pub fn desktop_name() -> Option<String> {
+    #[cfg(target_os = "linux")]
+    return linux::desktop_name(&std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default())
+        .map(str::to_string);
+    #[cfg(not(target_os = "linux"))]
+    None
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

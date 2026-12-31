@@ -71,6 +71,9 @@ pub struct Wizard {
     /// What the pill last said, for the hotkey page.
     status: String,
     completed: bool,
+    /// A dictation is recording, so the microphone is its and not the
+    /// meter's.
+    dictating: bool,
 }
 
 fn any_speech_model(ctx: &Ctx) -> bool {
@@ -91,6 +94,7 @@ impl Wizard {
             chosen: catalog::recommended_speech(&ctx.machine).to_string(),
             status: String::new(),
             completed: false,
+            dictating: false,
         };
         if ctx.standing.downloading.as_deref() == Some(SPEECH_MODEL) {
             wizard.download.started();
@@ -171,7 +175,7 @@ impl Wizard {
     }
 
     pub fn wants_meter(&self) -> bool {
-        self.step() == Step::Basics
+        self.step() == Step::Basics && !self.dictating
     }
 
     #[cfg(test)]
@@ -466,6 +470,7 @@ impl Wizard {
                 }
             }
             ToWindow::Pill { text } => self.status = text,
+            ToWindow::Recording { on } => self.dictating = on,
             _ => {}
         }
     }

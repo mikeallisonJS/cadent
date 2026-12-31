@@ -24,6 +24,11 @@ fn driver(args: &[String]) -> Option<i32> {
             );
             Some(0)
         }
+        Some("tray-host") => {
+            println!("{}", platform::tray_host_present());
+            Some(0)
+        }
+        Some("virtual-keyboard") => Some(platform::virtual_keyboard::drive(&args[1..])),
         Some("press-keys") => Some(platform::portal_input::press_keys(
             args.get(1)
                 .map(String::as_str)

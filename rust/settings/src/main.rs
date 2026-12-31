@@ -19,6 +19,8 @@ mod bridge;
 mod catalog;
 mod ctx;
 mod download;
+#[cfg(target_os = "linux")]
+mod foreign;
 mod history_view;
 #[cfg(test)]
 mod keyboard;
@@ -518,7 +520,14 @@ where
             move || {
                 let server = weak.upgrade().and_then(|ui| display_server(ui.window()));
                 if let Some((server, parent)) = server {
-                    cadent::info!("window: on {server}, drawn in software");
+                    cadent::info!(
+                        "window: on {server}, drawn in software, {}",
+                        if parent.is_empty() {
+                            "with no name a portal can use"
+                        } else {
+                            "named for a portal's dialogs"
+                        }
+                    );
                     sys::dialogs_belong_to(parent);
                     stop.stop();
                 }
@@ -660,18 +669,31 @@ fn save_snapshot(window: &slint::Window, file: &std::path::Path) {
     }
 }
 
-/// Which display server the toolkit put the window on, for the log, and the
-/// window as the portal names a dialog's parent: the same build is a Wayland
-/// client or an X one by what the session offers. `None` until the window
-/// exists. An X window is named by its id. A Wayland one has no name a
-/// portal can use until its surface is exported through `xdg-foreign`,
-/// which is not done, so a dialog over it has no parent.
+/// The display server the window is on, and the window as a portal wants it
+/// named, once the window exists. An X window is named by its id. A Wayland
+/// one is exported through `xdg-foreign` and named by the handle it is
+/// given; where the compositor has none, a dialog over it has no parent.
 #[cfg(target_os = "linux")]
 fn display_server(window: &slint::Window) -> Option<(&'static str, String)> {
-    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawDisplayHandle, RawWindowHandle};
+    thread_local! {
+        static EXPORTED: RefCell<Option<foreign::Exported>> = const { RefCell::new(None) };
+    }
     let handle = window.window_handle();
     match handle.window_handle().ok()?.as_raw() {
-        RawWindowHandle::Wayland(_) => Some(("Wayland", String::new())),
+        RawWindowHandle::Wayland(surface) => {
+            let parent = match handle.display_handle().ok()?.as_raw() {
+                RawDisplayHandle::Wayland(display) => {
+                    let exported =
+                        unsafe { foreign::export(display.display.as_ptr(), surface.surface.as_ptr()) };
+                    let parent = exported.as_ref().map(foreign::Exported::parent);
+                    EXPORTED.with(|kept| *kept.borrow_mut() = exported);
+                    parent.unwrap_or_default()
+                }
+                _ => String::new(),
+            };
+            Some(("Wayland", parent))
+        }
         RawWindowHandle::Xlib(x) => Some(("X11", format!("x11:{:x}", x.window))),
         RawWindowHandle::Xcb(x) => Some(("X11", format!("x11:{:x}", x.window.get()))),
         _ => Some(("a display server the toolkit did not name", String::new())),
@@ -756,7 +778,21 @@ fn mac_event_loop(quiet: bool) -> slint::winit_030::EventLoopBuilder {
     builder
 }
 
+/// The resident process waits for its signals on a thread of its own and
+/// so keeps them blocked everywhere else, and a process it starts inherits
+/// that. A window must still end when it is asked to in the ordinary way.
+#[cfg(unix)]
+fn take_signals_again() {
+    unsafe {
+        let mut none: libc::sigset_t = std::mem::zeroed();
+        libc::sigemptyset(&mut none);
+        libc::sigprocmask(libc::SIG_SETMASK, &none, std::ptr::null_mut());
+    }
+}
+
 fn main() -> Result<(), slint::PlatformError> {
+    #[cfg(unix)]
+    take_signals_again();
     let arguments = arguments();
     choose_backend();
     let data_dir = cadent::config::data_dir();

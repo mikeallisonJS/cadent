@@ -77,6 +77,13 @@ pub enum ToWindow {
     },
     /// A dictation was written to history.
     Dictated,
+    /// The microphone is being recorded from for a dictation, or no longer
+    /// is. A window that is listening to it for its meter lets go meanwhile,
+    /// as today's app does: a device that only one program can open would
+    /// otherwise refuse the dictation.
+    Recording {
+        on: bool,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
