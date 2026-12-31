@@ -23,10 +23,13 @@
 # no release, no tag, no signing, no secret, no upload anywhere but this run's
 # own artifacts, which GitHub deletes after two weeks. It is here so a change
 # that breaks packaging is seen on the pull request and not on release day.
-# It is a matrix with one row per system. Windows and macOS have rows so far;
-# the Linux row goes in `package`'s `include` list, with the steps that build
-# its package under an `if: matrix.system == '...'`, naming in `files` what
-# the last step uploads.
+# It is a matrix with one row per system, each with the steps that build its
+# package under an `if: matrix.system == '...'`, naming in `files` what the
+# last step uploads. The Linux row runs on `ubuntu-24.04`, named and not
+# `ubuntu-latest`, because the runner's glibc is the oldest the files will
+# start on (ADR 0011: 2.39); it makes the tarball and the AppImage. The pacman
+# package is not built here: it is a repack of that tarball by `makepkg`, on
+# Arch.
 #
 # Not watched by rerun-unacquired.yml, which names the workflows it re-runs
 # and is read from the default branch. A macOS job that GitHub never gives a
@@ -115,7 +118,12 @@ jobs:
             os: macos-26
             artifact: cadent-rust-preview-macos-unsigned
             files: rust-package/*.dmg
-          # A Linux row goes here.
+          - system: linux
+            os: ubuntu-24.04
+            artifact: cadent-rust-preview-linux-unsigned
+            files: |
+              rust-package/*.tar.zst
+              rust-package/*.AppImage
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     env:
@@ -243,6 +251,104 @@ jobs:
           python3 scripts/build_dmg.py --version 0.0.0 --app "rust-package/app/Cadent Rust.app" \
             --stage "$RUNNER_TEMP/dmg" --out-dir "$GITHUB_WORKSPACE/rust-package"
           codesign --verify --deep --strict --verbose=2 "rust-package/app/Cadent Rust.app"
+
+      - name: Install the Linux build dependencies (Linux)
+        if: matrix.system == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake pkg-config libasound2-dev libdbus-1-dev \
+            libfontconfig1-dev libxkbcommon-dev zstd
+
+      # The same SDK version as the Windows row, for its headers, its shader
+      # compiler and a loader to link against: Ubuntu 24.04's own are two
+      # years older than the engine's shaders were written for. Unpacked into
+      # the runner's temporary folder; nothing is installed system-wide. The
+      # package does not ship the loader, and the worker starts without one.
+      - name: Fetch the Vulkan SDK (Linux)
+        if: matrix.system == 'linux'
+        run: |
+          version=1.4.370.0
+          sha256=bb620dd5874ca198e07aebaff9a5824af6dc15074927dc93c43dc525bf42fdc4
+          archive="$RUNNER_TEMP/vulkan-sdk.tar.xz"
+          curl --fail --silent --show-error --location --output "$archive" \
+            "https://sdk.lunarg.com/sdk/download/$version/linux/vulkansdk-linux-x86_64-$version.tar.xz"
+          actual=$(sha256sum "$archive" | cut -d' ' -f1)
+          if [ "$actual" != "$sha256" ]; then
+            echo "::error::Vulkan SDK $version hashes to $actual, expected $sha256"
+            exit 1
+          fi
+          mkdir "$RUNNER_TEMP/vulkan-sdk"
+          tar -xJf "$archive" -C "$RUNNER_TEMP/vulkan-sdk"
+          root="$RUNNER_TEMP/vulkan-sdk/$version/x86_64"
+          {
+            echo "VULKAN_SDK=$root"
+            echo "CMAKE_PREFIX_PATH=$root"
+            echo "LIBRARY_PATH=$root/lib"
+          } >> "$GITHUB_ENV"
+          echo "$root/bin" >> "$GITHUB_PATH"
+
+      # llama.cpp's own published build, the one the cleanup step was measured
+      # with on Linux.
+      - name: Fetch llama-server (Linux)
+        if: matrix.system == 'linux'
+        run: |
+          build=b13842
+          sha256=0a772665022f125b53fbbdbeec3c20e70b6cc033e94c3af75eddfba43e530495
+          archive="$RUNNER_TEMP/llama.tar.gz"
+          curl --fail --silent --show-error --location --output "$archive" \
+            "https://github.com/ggml-org/llama.cpp/releases/download/$build/llama-$build-bin-ubuntu-vulkan-x64.tar.gz"
+          actual=$(sha256sum "$archive" | cut -d' ' -f1)
+          if [ "$actual" != "$sha256" ]; then
+            echo "::error::llama.cpp $build hashes to $actual, expected $sha256"
+            exit 1
+          fi
+          mkdir "$RUNNER_TEMP/llama"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/llama"
+
+      # appimagetool fetches a runtime by itself when it is handed none, and
+      # that download is not pinned. Both are pinned here.
+      - name: Fetch appimagetool and its runtime (Linux)
+        if: matrix.system == 'linux'
+        run: |
+          fetch() {
+            curl --fail --silent --show-error --location --output "$2" "$1"
+            actual=$(sha256sum "$2" | cut -d' ' -f1)
+            if [ "$actual" != "$3" ]; then
+              echo "::error::$1 hashes to $actual, expected $3"
+              exit 1
+            fi
+          }
+          fetch https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage \
+            "$RUNNER_TEMP/appimagetool" ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
+          fetch https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64 \
+            "$RUNNER_TEMP/appimage-runtime" 2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
+          chmod +x "$RUNNER_TEMP/appimagetool"
+
+      # The preview's identity is compiled in, so the package sits beside an
+      # installed Cadent with a desktop id and a data folder of its own.
+      - name: Build the tarball and the AppImage (Linux)
+        if: matrix.system == 'linux'
+        run: |
+          . rust/packaging/linux/identity.env
+          (cd rust && cargo build --release --locked --workspace)
+          APPIMAGETOOL="$RUNNER_TEMP/appimagetool" APPIMAGE_RUNTIME="$RUNNER_TEMP/appimage-runtime" \
+            rust/packaging/linux/build.sh rust/target/release "$RUNNER_TEMP/llama/llama-b13842" \
+            "$GITHUB_WORKSPACE/rust-package" 0.0.0
+
+      # Fails where the glibc floor is above ADR 0011's, or where the speech
+      # worker is linked against the Vulkan loader, which a machine may not
+      # have. The last line starts the worker on this runner as it is.
+      - name: Show what each executable needs to start (Linux)
+        if: matrix.system == 'linux'
+        run: |
+          rust/packaging/linux/needs.sh rust-package/cadent-rs-0.0.0-x86_64 2.39
+          ldconfig -p | grep -c libvulkan || echo "this runner has no Vulkan loader"
+          code=0
+          rust-package/cadent-rs-0.0.0-x86_64/cadent-speech bring-over \
+            --from "$RUNNER_TEMP/llama" --to "$RUNNER_TEMP/no-such-folder" || code=$?
+          echo "the worker started and left with $code"
+          [ "$code" -lt 126 ]
 
       - uses: actions/upload-artifact@v7
         with:
