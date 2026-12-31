@@ -720,13 +720,14 @@ All additive; no signature another platform implements changed.
 - `resident.rs`: the first run opens the wizard instead of downloading unasked, where
   `cadent-settings` is beside the executable; without it Cadent sets itself up as before.
 
-For the other platforms to pick up, none of it done blind here: the tray's three new
-commands in `tray/darwin.rs` (the Linux tray took them up in `93e78cb`); `running_apps()`
-with names and identities, which is what the "Add app" box offers off Windows; `raise_running()` and a
-single-instance guard; `rebind` where the desktop owns the binding; a file dialog and the
-system's contrast, text size and animation settings in `settings/src/sys.rs`; and whether
-a tray host exists, which decides if Pause and Quit move into the window (`facts::Session::
-tray_available`, true everywhere for now).
+For the other platforms to pick up, none of it done blind here. Some of it they already
+have, taken up while this slice was written: the Linux tray has the three commands, the
+portal tap has `rebind`, and macOS has `running_apps()`, `raise_running()` and a
+single-instance guard. Still open as of `93e78cb`: the three commands in `tray/darwin.rs`;
+`running_apps()` and `raise_running()` on Linux; a file dialog and the system's contrast,
+text size and animation settings in `settings/src/sys.rs` for both; and whether a tray host
+exists, which decides if Pause and Quit move into the window (`facts::Session::
+tray_available`, true everywhere for now). No window has been opened on either.
 
 #### Where it differs from today's windows
 
