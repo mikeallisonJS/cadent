@@ -2018,51 +2018,17 @@ identity, no secret. No release, signing, notarisation, Store or tag workflow wa
 
 #### macOS against today's app
 
-`docs/research/rust-parity.md` is not on the branch yet. This is its macOS column, in its
-four words, each from a run or a test named in this section.
+`docs/research/rust-parity.md` landed during this slice, and its macOS column is now filled
+in from the runs and tests in this section: no cell says "not stated". What it shows as
+still short on a Mac:
 
-| Behaviour of today's app | macOS | From |
-|---|---|---|
-| Hold Ctrl+Cmd to dictate, either hand's keys | present | live, keys posted by a driver; not a hand |
-| Tap-or-hold and toggle modes, minimum hold | present | shared tests; only hold was run live |
-| A chord of your own, recorded in the window | partial | the tap and the recorder are tested apart; never recorded end to end |
-| The cleanup chord | present | live |
-| Capture from the default microphone | present | live |
-| Capture from a chosen microphone | partial | the device list is read; none but the default was opened |
-| Parakeet v2 on the GPU, the processor beneath | present | Metal, measured; today's app has the processor only |
-| The 110M model for slow machines | present | shared ladder; not run here |
-| faster-whisper rows | not planned | the engine replaces them |
-| Download a model at first run, resume, checksum | partial | shared code, run on Windows; not on a Mac |
-| Unload an idle model | present | measured |
-| Paste by default, clipboard put back | present | live |
-| A transcript kept out of clipboard managers | present | live, the transient marker |
-| Type instead, by override | present | live |
-| Per-app overrides by bundle identifier | present | live |
-| Notify-only apps | present | live |
-| Never learning a rule by itself | present | by construction (ADR 0001) |
-| Say so when Accessibility is missing | present | bundle with no grant: it waits, and says so |
-| Say so when a password field has the keys | present | seen under the lock screen |
-| Leave the transcript on the clipboard when all fails | present | shared tests |
-| AI cleanup on the GPU | present | Metal, measured beside today's |
-| Vocabulary and snippets | present | shared, held to today's answers |
-| History, retention, search, delete | present | shared; the window opened |
-| The mark in the menu bar, three states by shape | present | seen |
-| Today's tray menu, with ticks | present | tested; never clicked |
-| Tray notifications | missing | see above |
-| Today's pill: glyph, meter, labels, themes | present | seen, the meter on a real voice level |
-| Move the pill | present | the window's card and the placement are tested; never dragged |
-| Settings, six panes and About | present | opened, captured, trees read |
-| The first-run wizard, with its Accessibility page | present | opened; its download was not run |
-| The history window | present | opened |
-| Cmd+W, Edit and Window menus | present | written and tested as data; not yet seen with a key |
-| The open panel for a model file | present | written; a system window, not opened |
-| Increase Contrast, Reduce Motion | present | read; neither was switched on |
-| VoiceOver | partial | every control named in the tree; never heard |
-| One Cadent at a time; a second launch shows the first | present | run |
-| Start at login | partial | the agent is written and removed, in scratch; macOS never ran it |
-| An app with no Dock icon, its own identifier and data | present | bundle, smoke-tested from scratch |
-| A signed, notarised disk image | missing | ad hoc only |
-| Intel Macs | not planned | as today |
+- **missing**: notices as notifications (they go to the log); a signed, notarised disk
+  image; Parakeet v3, the reload of a file edited elsewhere, the hint-budget line and
+  spoken alerts, which are missing on every system.
+- **partial**: a chord recorded in the window end to end; a microphone other than the
+  default; the model downloads, never run on a Mac; start at login, never run by macOS;
+  the pill's fade; Increase Contrast, read and never switched on; a screen reader, never
+  heard.
 
 #### By hand, on the Mac
 

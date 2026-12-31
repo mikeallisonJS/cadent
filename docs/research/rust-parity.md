@@ -16,10 +16,13 @@ draft and a beta beside the Python app".
 - **The Windows column is from evidence**: a test in `rust/` named in the last column, or a
   run on beast described in `rust/README.md` under the slice named. "live" means real keys
   into a window the test opened (`bench/win/live2.ps1`).
-- **The macOS and Linux columns are not verified here.** They are copied from what
-  `rust/README.md` states in its macOS and Linux sections, by the thread that owns neither
-  machine. "not stated" means the README does not say. The macOS thread's own table is in
-  the README under "macOS against today's app"; where it has a row, this is that row.
+- **The macOS column is from evidence since `de82a8f`**: filled in by the thread on the
+  Mac, from the runs and tests described in `rust/README.md` under macOS. "shared code
+  only" means the behaviour is in code every system runs, with its tests, and was not run
+  on a Mac. "live" on macOS means keys posted by a test driver into a window the test
+  opened; no key was pressed by hand and nothing was clicked.
+- **The Linux column is not verified here.** It is copied from what `rust/README.md` states
+  in its Linux sections. "not stated" means the README does not say.
   The Linux section predates the settings window: it says the window "is not built here".
   The window's Linux code compiles and its tests pass on CI's Ubuntu runner, which is not
   a desktop.
@@ -34,14 +37,14 @@ draft and a beta beside the Python app".
 | The order: transcribe, write the raw row, snippet, vocabulary, cleanup, insert, record the outcome | present | present | present | `pipeline::tests` (10) |
 | Nothing heard ends silently | present | present | present | `nothing_heard_inserts_nothing_and_records_nothing` |
 | 16 kHz mono capture from the chosen microphone, the default when it will not open | present | partial: only the default was opened | present: the real microphone, the default | `audio::tests`; Windows run on the fake and the real device, slice 2 |
-| Recording stops at `max_utterance_seconds` and says so | present | not stated | not stated | code in `resident.rs`; no test, and never waited out in a run |
+| Recording stops at `max_utterance_seconds` and says so | present | present: shared code only; never waited out on a Mac | not stated | code in `resident.rs`; no test, and never waited out in a run |
 | A microphone that will not open fails the dictation and says so | present | present | not stated | `a_microphone_that_will_not_open_does_not_hold_the_loop` |
-| Dictating while the model loads says "not ready yet" | present | not stated | not stated | code in `resident.rs`; seen in slice 2's first-run logs |
+| Dictating while the model loads says "not ready yet" | present | present | not stated | code in `resident.rs`; seen in slice 2's first-run logs |
 | The chord while paused shows "Paused" and records nothing | present | present | not stated | `pill::tests::the_seven_states`; run by signal, slice 2 |
-| The chord before setup is finished only says so | present | not stated | not stated | code in `resident.rs`; wizard tests cover the hotkey page exception |
-| A speech engine that crashes is restarted on the processor, and says so | present | not stated | present | slice 2: the worker was killed mid-run |
+| The chord before setup is finished only says so | present | present: shared code only | not stated | code in `resident.rs`; wizard tests cover the hotkey page exception |
+| A speech engine that crashes is restarted on the processor, and says so | present | present | present | slice 2: the worker was killed mid-run |
 | English only | present | present | present | `speech/runtime.rs` asks for `en` |
-| The settings meter gives the microphone up when a dictation starts | present | not stated | not stated | `only_the_general_pane_listens_to_the_microphone`; slice 3 run |
+| The settings meter gives the microphone up when a dictation starts | present | present: shared code only | not stated | `only_the_general_pane_listens_to_the_microphone`; slice 3 run |
 | Stays resident with no window open | present | present | present | every run |
 | Runs at full speed where Windows would throttle a background process | present | not planned: Windows only | not planned: Windows only | `platform::keep_full_speed` is called by the resident process, the worker and the downloader. The effect was not measured against a throttled run |
 | numpy's thread pool is kept from reserving memory per core | not planned | not planned | not planned | there is no numpy; resident idle is 1.6 MiB private, slice 4 |
@@ -77,8 +80,8 @@ draft and a beta beside the Python app".
 | CUDA and DirectML as named runtimes | not planned | not planned | not planned | Vulkan and Metal are built in. A config that names one runs as automatic |
 | A missing model downloads, with progress, and can be cancelled | present | partial: not run on a Mac | present: the cleanup model was fetched by it | `fetch::tests` (10); run on Windows, slices 2 to 4 |
 | A stopped download starts from zero | not planned | not planned | not planned | it resumes from the part it has, and checks a SHA-256: `fetch::tests` |
-| Picking another model mid-download drops the first | present | not stated | not stated | `a_new_speech_engine_takes_over_and_the_old_one_is_released` |
-| A model that will not load says so in the tray and a notice | present | not stated | not stated | `ledger::tests`; slice 2 run with a bad file |
+| Picking another model mid-download drops the first | present | present: shared code only | not stated | `a_new_speech_engine_takes_over_and_the_old_one_is_released` |
+| A model that will not load says so in the tray and a notice | present | partial: the tray says so; the notice goes to the log | not stated | `ledger::tests`; slice 2 run with a bad file |
 | The GPU support pack: the offer, the download, the tray entry, the wizard page, the driver note | not planned | not planned | not planned | nothing to fetch: the GPU backend ships in the worker |
 | Starts on a PC with no graphics driver | partial | not planned: Metal is the system's | not stated | the worker no longer needs `vulkan-1.dll` to start (import table), and falls to the processor when every Vulkan call fails (test switch). Not shown on a PC that lacks the file. Today's app does start there |
 
@@ -90,13 +93,13 @@ draft and a beta beside the Python app".
 | The four models, with "Recommended", "Not enough memory", "May be slow" | present | present | not stated | `catalog::tests` |
 | A file of your own, chosen in a dialog | present | present: the dialog was not opened | not stated | `choose_a_file_asks_for_one_and_a_cancel_changes_nothing`; the dialog opened live, nothing chosen in it |
 | Loaded when switched on, unloaded when off or paused | present | present | present | measured: 0 MiB after, slices 2 and 4 |
-| A missing model downloads; an unknown file says it cannot be downloaded | present | not stated | present | `a_missing_model_or_server_is_an_error_that_names_it` |
+| A missing model downloads; an unknown file says it cannot be downloaded | present | partial: not run on a Mac | present | `a_missing_model_or_server_is_an_error_that_names_it` |
 | GPU first, then the processor, each proved by generating | present | present | present | `cleanup_server::tests`; measured |
 | Never holds a dictation up: any failure inserts the uncleaned text | present | present | present | `with_no_model_resident_cleanup_hands_back_the_raw_text`, `an_exchange_returns_the_answer_or_gives_up_at_the_deadline` |
 | Today's time limit, token cap and diff guard | present | present | present | `cleanup::tests::it_agrees_with_todays_app` |
 | The transcript is data, not instructions; thinking is stripped | present | present | present | `the_model_is_sent_the_hardened_prompt_and_a_bounded_budget` |
 | Snippets are never cleaned | present | present | present | `a_snippet_is_inserted_verbatim_and_skips_correction_and_cleanup` |
-| Same words as today's cleanup | partial | not stated | partial: 15 of 15 on the GPU, 8 of 15 on the processor | a different runtime build; Windows figures in slice 2 |
+| Same words as today's cleanup | partial | present | partial: 15 of 15 on the GPU, 8 of 15 on the processor | a different runtime build; Windows figures in slice 2 |
 
 ## Vocabulary and snippets
 
@@ -114,10 +117,10 @@ draft and a beta beside the Python app".
 |---|---|---|---|---|
 | Type, paste, paste without restore, notify only | present | present | present | `inject::tests`; live |
 | Type by default on Windows and X11; paste on macOS and Wayland | present | present | present | `config::tests`; README |
-| Waits up to 2 s for the modifiers to come up | present | not stated | not stated | `inject.rs`; live with real chords |
+| Waits up to 2 s for the modifiers to come up | present | present | not stated | `inject.rs`; live with real chords |
 | Typing that fails falls through to paste | present | not planned, as today | present on X11 | `x11_falls_through_to_paste_when_typing_fails`; live with the failure forced |
 | Paste: clipboard saved, marked to stay out of clipboard history, restored only if nobody else wrote it | present | present | present | `a_copy_by_someone_else_is_not_overwritten`; live |
-| Only plain text is put back | present | not stated | not stated | as today |
+| Only plain text is put back | present | present | not stated | as today |
 | When all fails the transcript is left on the clipboard, and it says so | present | present | not stated | `every_insertion_outcome_is_recorded_and_reported` |
 | An elevated window is left alone, and it says why | present | present: Accessibility and secure input | not planned: Windows only | `a_window_that_would_drop_the_input_is_left_alone`; never run against a real elevated window |
 | Per-app overrides with every field | present | present | present on X11 and Plasma | `overrides` pane tests (16); live |
@@ -132,7 +135,7 @@ draft and a beta beside the Python app".
 | The same `history.db`, the raw row written before insertion | present | present | present | `the_raw_transcript_is_in_history_before_it_is_inserted`; today's code reads the file |
 | `history_enabled` off; retention pruned at start and on change | present | present | present | `history::tests`, `a_shorter_retention_is_written_and_applied_now` |
 | The history window: search, table, copy raw, copy cleaned, delete, delete all with a question | present | present: opened | missing per the README | `history_view::tests` (7); opened and read through UI Automation, slice 3; copy live |
-| The detail view with both texts | present | not stated | missing per the README | `opening_a_dictation_shows_both_texts_in_full_each_with_a_copy` |
+| The detail view with both texts | present | present | missing per the README | `opening_a_dictation_shows_both_texts_in_full_each_with_a_copy` |
 
 ## The pill
 
@@ -145,7 +148,7 @@ draft and a beta beside the Python app".
 | Bottom centre of the focused window's screen | present | present | not stated: one display only | `the_pill_goes_above_the_taskbar_of_its_own_display_or_where_it_was_put`. Beast has one display, so a second was never seen |
 | Hidden by the setting, except failures | present | present | present | `the_toggle_hides_activity_and_never_a_failure` |
 | Move it, with snap, Reset and Done | present | present: never dragged | missing per the README | `moving_the_overlay_shows_the_real_pill_and_writes_only_on_done`. Dragged through UI Automation, not by a mouse |
-| Fades, and none when the system has animations off | partial | not stated | not stated | the setting is read; the pill appears and goes without a fade at all |
+| Fades, and none when the system has animations off | partial | partial: the windows read Reduce Motion; the pill comes and goes at once | not stated | the setting is read; the pill appears and goes without a fade at all |
 | No pill on Wayland; failures become notifications | not planned | not planned | present | README, Linux |
 
 ## Tray and notices
@@ -155,10 +158,10 @@ draft and a beta beside the Python app".
 | The menu in today's order, with ticks | present | present: never clicked | present | `the_menu_keeps_todays_order_and_ticks_what_is_on`. It adds "About Cadent…" and "Start with Windows" |
 | The status line and the tooltip | present | present | present | `ledger::tests` |
 | Three marks by shape; paused before attention | present | present | present | `the_mark_follows_paused_then_faults` |
-| Download progress in the tray | present | not stated | not stated | `ledger::tests`; seen in slice 2 |
+| Download progress in the tray | present | present: shared code only | not stated | `ledger::tests`; seen in slice 2 |
 | A click on the icon toggles pause | present | not planned, as today | not planned, as today | `shell.rs`; never clicked by a mouse |
 | The ink follows the taskbar and a contrast theme | present | present: a template | present | `the_ink_follows_the_taskbar_and_a_contrast_theme_overrides_it`; a contrast theme was never switched on |
-| Notices as tray notifications | partial | missing | present | sent, and Windows accepts them. None has been seen on screen on beast, where a plain script's balloon does not show either. See the gaps |
+| Notices as tray notifications | partial | missing: they go to the log; a failure is on the pill | present | sent, and Windows accepts them. None has been seen on screen on beast, where a plain script's balloon does not show either. See the gaps |
 | A click on a notice opens Settings where it points | partial | not planned: no notice | not stated | the vocabulary and learned-rule notices lead to their panes: `toast_leading_to`; the click was raised as an event, never made |
 | Pause survives a restart | present | present | present | `store::tests` |
 
@@ -168,11 +171,11 @@ draft and a beta beside the Python app".
 |---|---|---|---|---|
 | Six panes in three groups, every change at once | present | present | missing per the README | `todays_six_panes_in_three_groups_and_about_after_them`. A seventh, About, is new |
 | Opening it again raises the one that is open | present | present | not stated | `asking_for_an_open_window_raises_it_and_starts_nothing` |
-| The banner for a `config.json` that cannot be read, with its two ways out | present | not stated | not stated | `a_config_that_cannot_be_read_gets_a_banner_and_a_way_out` |
-| The notices for a value edited outside, and for one that is not valid | present | not stated | not stated | settings notices tests (3) |
+| The banner for a `config.json` that cannot be read, with its two ways out | present | present: shared code only | not stated | `a_config_that_cannot_be_read_gets_a_banner_and_a_way_out` |
+| The notices for a value edited outside, and for one that is not valid | present | present: shared code only | not stated | settings notices tests (3) |
 | The permission banner | not planned: no grant on Windows | present | not stated | `the_permission_banner_uses_the_platforms_words_and_goes_when_granted` |
-| Pause and Quit in the window where there is no tray | present | not stated | not stated | `pause_and_quit_are_in_the_window_only_where_there_is_no_tray` |
-| The restart hints | present | not stated | not stated | pane tests named `the_page_reads_as_todays_does` |
+| Pause and Quit in the window where there is no tray | present | n/a: the menu bar is always there | not stated | `pause_and_quit_are_in_the_window_only_where_there_is_no_tray` |
+| The restart hints | present | present | not stated | pane tests named `the_page_reads_as_todays_does` |
 | General: the wizard, run at login, microphone, meter, theme, the overlay card | present | present | missing per the README | `general` tests (8); captures and UI Automation trees in `docs/research/settings-window/` |
 | Hotkeys: both recorders with their problems, mode, sides, minimum hold | present | partial | missing per the README | `hotkeys` tests (15); recorded end to end live |
 | Speech and cleanup: both pickers, download and cancel, advanced runtimes | present | present | missing per the README | `speech` tests (12) |
@@ -192,8 +195,8 @@ draft and a beta beside the Python app".
 | The permission page where a grant is missing | not planned: no grant | present | not stated | `the_pages_come_in_todays_order_and_permission_joins_only_where_a_grant_is_missing` |
 | The GPU pack page | not planned | not planned | not planned | no pack |
 | Next waits for a model; Escape is ignored during a download | present | present: download not run | missing per the README | `next_waits_for_a_model_and_skip_is_beside_it` |
-| The hotkey page works before setup is finished and mirrors the pill | present | not stated | missing per the README | `the_hotkey_page_names_the_chord_and_mirrors_the_pill` |
-| Leaving it unfinished keeps Cadent in the tray with "Finish setup…" | present | not stated | missing per the README | `escape_or_the_close_button_leaves_setup_unfinished` |
+| The hotkey page works before setup is finished and mirrors the pill | present | present: shared code only | missing per the README | `the_hotkey_page_names_the_chord_and_mirrors_the_pill` |
+| Leaving it unfinished keeps Cadent in the tray with "Finish setup…" | present | present: the menu entry is tested; not run | missing per the README | `escape_or_the_close_button_leaves_setup_unfinished` |
 | "Change hotkey…" does nothing; the microphone and login choices wait for a restart | not planned | not planned | not planned | both are faults in today's app. Here the choices are written and applied as they are made: `the_basics_are_written_as_they_are_chosen` |
 
 ## Starting, the files, and one copy at a time
@@ -208,7 +211,7 @@ draft and a beta beside the Python app".
 | A wrong value falls back for the run and is never rewritten | present | present | present | `a_wrong_typed_value_falls_back_to_its_default` |
 | The data folder | partial | partial | partial | the same place and files when built plain. The preview package is compiled to use a folder of its own, `Cadent Rust`. See "Bringing settings over" |
 | Run at login | present | partial: written and removed in scratch, never run by macOS | present | `autostart::tests`, on a scratch key. Under the prototype's own name, so it is not today's entry. Never run by a real login on beast |
-| The setting shows the file's value, not the system's | present | not stated | not stated | as today |
+| The setting shows the file's value, not the system's | present | present: shared code only | not stated | as today |
 
 ## Installing
 
@@ -218,11 +221,11 @@ draft and a beta beside the Python app".
 | Upgrade and uninstall stop the running app; uninstall asks about the data | partial | n/a | n/a | written in the script after today's; never run |
 | A signed installer | missing | missing | n/a | no certificate was used. Mike's |
 | The Store listing | not planned for a beta | n/a | n/a | the listing is the Python app's |
-| A disk image for Apple silicon | n/a | partial: ad hoc only | n/a | README, macOS |
+| A disk image for Apple silicon | n/a | partial: ad hoc only, never opened from the image | n/a | README, macOS |
 | AppImage, tarball and the AUR recipe | n/a | n/a | missing per the README | no Linux package is described |
 | A version number | missing | missing | missing | the crates say 0.0.0 |
-| The licence of every part, in the package | present | partial: not the crates' or Slint's yet | not stated | `packaging/notices.py`: 221 crates, none without a text |
-| Built by CI | present | missing | missing | `rust.yml`'s `package` job, Windows row. Unsigned, an artifact of the run |
+| The licence of every part, in the package | present | present | not stated | `packaging/notices.py`: 221 crates on Windows and 234 on macOS, none without a text |
+| Built by CI | present | present | missing | `rust.yml`'s `package` job, a Windows row and a macOS row. Unsigned (macOS: ad hoc), an artifact of the run |
 
 ## Looks and access
 
@@ -234,7 +237,7 @@ draft and a beta beside the Python app".
 | Every control reachable and usable from the keyboard, with a focus ring | present | present | not stated | `keyboard.rs` (13 checks, no screen); Tab order live on the Hotkeys page |
 | Every control named for a screen reader | partial | partial: never heard | not stated | every control has a name and a role in the UI Automation tree (`docs/research/settings-window/uia/`). No screen reader has read it |
 | Spoken alerts: a setting that restarts something, a download, an undo | missing | missing | missing | nothing raises an alert. See the gaps |
-| The pill is not read out | present | not stated | not stated | it is a bare window with no accessible tree |
+| The pill is not read out | present | present: its panel offers a screen reader nothing; not checked with one | not stated | it is a bare window with no accessible tree |
 
 ## Windows gaps
 
