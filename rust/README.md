@@ -13,8 +13,6 @@ the list.
 
 **Decisions that are Mike's**
 
-- `slint`'s licence: GPL, the royalty-free licence with its attribution, or a paid one.
-  Nothing is chosen; the About page keeps the royalty-free one possible.
 - How a tester's settings come across: copy on request (recommended, and the one piece
   built), share today's folder, or take it over at retirement. See the parity document.
 - A version line and a tag name that cannot be mistaken for the Python app's `v*`.

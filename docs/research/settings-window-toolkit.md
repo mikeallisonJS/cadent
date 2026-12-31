@@ -112,8 +112,13 @@ What the captures show:
 Not raised when this note recommended `slint`; it should have been. Read from the three
 texts shipped inside the pinned crate (`slint` 1.19.1, `LICENSES/`), whose `Cargo.toml` says
 `GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0`. Cadent
-picks one. **Which one is Mike's decision and has not been made.** This is a reading by an
-engineer, not legal advice.
+picks one. **Cadent uses `slint` under the Royalty-free licence 2.0, and meets it by form
+(a): the `AboutSlint` widget on an About page reached from the app's top-level menu.**
+Decided 2026-12-31. Mike, on reading that the attribution had been added and the choice
+left open: "what about the slint licence. I thought you added it." That sentence is read
+here as settling it: the attribution that was added is the one the app ships under. It is
+a reading of his words, written down so he can correct it. What follows is a reading of
+the licence texts by an engineer, not legal advice.
 
 Cadent is MIT and ships binaries. `slint` is linked into one of them only:
 `cadent-settings`, the process that is the windows. The resident process and the speech
@@ -125,20 +130,19 @@ worker link none of it.
 | **Royalty-free 2.0** | Attribution, one of two ways (§2): **(a)** show `slint`'s own `AboutSlint` widget "in an 'About' screen or dialog that is accessible from the top level menu of the Application", or on a splash screen if there is no About; **or (b)** show the "Made with Slint" badge "on a public webpage, preferably where the binaries of your Application can be downloaded from". Limits (§3): desktop, mobile and web apps only, not embedded; `slint` may not be shipped alone; the app may not expose `slint`'s APIs; its licence notices stay in its source. No source has to be offered. | Nothing. |
 | **Slint Software License 3.0.5** (paid) | Buy a plan with a seat for every person "designing, developing, or testing" the app (§2a). No attribution, no source. Covers only the versions released while the plan is paid, with a fallback to keep a version after 12 paid months on some plans (Annex 1). Audit rights for SixtyFPS (§4). | Per developer, monthly or yearly. The licence text names the plans (Startup & Individual: under 10 people and EUR 2M; Small Enterprise: up to 50 and EUR 10M; Enterprise) and no prices. `slint.dev/pricing` lists the prices in a part of the page this pass could not read, so none is quoted here. |
 
-**What the build does now.** It meets the royalty-free option's (a), so that option is open
-without more work, and nothing about it closes the other two:
+**What the build does.** It meets the royalty-free licence's (a):
 
 - The settings window has an **About** page with the `AboutSlint` widget on it, unmodified.
 - The app's top-level menu is the tray's. On Windows it has "About Cadent…", which opens
-  that page; the page is also the last entry of the settings sidebar. The Linux and macOS
-  trays do not have the entry yet, and until they do the sidebar is the only way there on
-  those two, which is arguably short of "the top level menu".
-- The three licence texts ship in the package's `licenses` folder beside every other
-  component's.
+  that page; the macOS status item's menu and the Linux tray's menu have the same entry.
+  The page is also the last entry of the settings sidebar.
+- The crate's three licence texts ship in the package's `licenses` folder, because the
+  crate ships all three; the folder's README says which one Cadent uses.
 
-If Mike picks the GPL, the About page can stay or go and the package gains a source offer.
-If he picks (b) instead of (a), the page can go and the badge goes on the download page. If
-he buys a plan, nothing here is needed. A fourth route is to not use `slint`: the other two
+The About page and its tray entry are therefore part of the licence's terms, not
+decoration: removing either takes Cadent out of them. The other routes, should the choice
+ever be reopened: under the GPL the package would gain a source offer; under (b) the badge
+would go on the download page; a paid plan needs none of it. A fourth is to not use `slint`: the other two
 candidates above are MIT/Apache (`egui`, `wry`), at the memory cost measured above.
 
 ## How to repeat it
