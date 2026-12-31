@@ -80,6 +80,12 @@ impl Settings {
         }
     }
 
+    /// Pause and Quit are in the window's footer only where there is no tray
+    /// to hold them.
+    pub fn footer(&self, ctx: &Ctx) -> bool {
+        !ctx.session.tray_available
+    }
+
     /// Notices about the whole window, above whichever pane is showing.
     pub fn banners(&self, ctx: &Ctx) -> Vec<Item> {
         let mut banners = Vec::new();
@@ -166,6 +172,7 @@ impl Settings {
         match id {
             "nav" => self.switch(ctx, number.max(0) as usize),
             "paused" => ctx.set(&[("paused", json!(number != 0))]),
+            "quit" => ctx.shell.tell(ToResident::Quit),
             "config.open" => ctx.shell.open_path(&ctx.config_path()),
             "config.fresh" => Settings::start_fresh(ctx),
             "permission.ask" => ctx.shell.tell(ToResident::AskPermission),
@@ -391,12 +398,21 @@ mod tests {
     }
 
     #[test]
-    fn pause_is_in_the_footer_and_is_written_like_any_setting() {
+    fn pause_and_quit_are_in_the_window_only_where_there_is_no_tray() {
         let (mut ctx, log) = ctx("settings-pause");
         let mut settings = Settings::new(&mut ctx, "");
+        assert!(!settings.footer(&ctx));
+        assert!(!has(&settings.items(&ctx), "tray"));
+        ctx.session.tray_available = false;
+        assert!(settings.footer(&ctx));
+        assert_eq!(
+            find(&settings.items(&ctx), "tray").desc,
+            crate::panes::general::NO_TRAY_NOTE
+        );
         settings.act(&mut ctx, "paused", 1, "");
         assert_eq!(raw_config(&ctx)["paused"], json!(true));
-        assert_eq!(log.borrow().told, vec![ToResident::Changed]);
+        settings.act(&mut ctx, "quit", 0, "");
+        assert_eq!(log.borrow().told, vec![ToResident::Changed, ToResident::Quit]);
     }
 
     #[test]

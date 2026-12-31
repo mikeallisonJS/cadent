@@ -110,6 +110,8 @@ pub enum ToResident {
     SetupFinished {
         complete: bool,
     },
+    /// Quit Cadent: the settings window's own button, where there is no tray.
+    Quit,
 }
 
 pub fn encode<T: Serialize>(message: &T) -> String {
@@ -187,6 +189,7 @@ mod tests {
                 at: Some((0.25, 1.0)),
             },
             ToResident::SetupFinished { complete: true },
+            ToResident::Quit,
         ];
         for message in to_resident {
             let line = encode(&message);

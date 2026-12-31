@@ -544,14 +544,19 @@ component ItemList inherits VerticalLayout {
     }
 }
 
-// A card over a dimmed window, for the few things that are a mode: moving
-// the overlay, reading one dictation, confirming "delete all".
+// A card in place of the window's page, for the few things that are a mode:
+// moving the overlay, reading one dictation, confirming "delete all".
 component Modal inherits Rectangle {
     in property <[Item]> items;
     in property <string> title;
     in property <length> card-width: 520px;
     callback act(string, int, string);
-    background: #000000a0;
+    // The card takes the window over: what is under it is hidden, so Tab
+    // cannot wander off behind it and a screen reader meets only the card.
+    background: Theme.bg;
+    init => {
+        keys.focus();
+    }
     TouchArea { }
     keys := FocusScope {
         key-pressed(event) => {
@@ -604,6 +609,8 @@ export component SettingsWindow inherits Window {
     in property <string> modal-title;
     in property <[float]> bars;
     in property <bool> paused;
+    // Pause and Quit, where there is no tray to hold them.
+    in property <bool> footer;
     in property <string> to-copy;
     callback act(string, int, string);
     public function top() {
@@ -626,6 +633,7 @@ export component SettingsWindow inherits Window {
         accessible-role: none;
     }
     HorizontalLayout {
+        visible: root.modal.length == 0;
         side := FocusScope {
             width: 220px * Theme.scale;
             accessible-role: tab-list;
@@ -787,7 +795,7 @@ export component SettingsWindow inherits Window {
                 }
             }
             }
-            Rectangle {
+            if root.footer: Rectangle {
                 vertical-stretch: 0;
                 height: 48px * Theme.scale;
                 background: Theme.surface;
@@ -800,7 +808,6 @@ export component SettingsWindow inherits Window {
                     padding-left: 24px;
                     padding-right: 24px;
                     spacing: 10px;
-                    alignment: start;
                     VerticalLayout {
                         alignment: center;
                         Check {
@@ -817,6 +824,18 @@ export component SettingsWindow inherits Window {
                         font-size: Theme.fs-body;
                         vertical-alignment: center;
                         accessible-role: none;
+                    }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Btn {
+                            text: "Quit Cadent";
+                            clicked => {
+                                root.act("quit", 0, "");
+                            }
+                        }
                     }
                 }
             }
@@ -964,6 +983,7 @@ export component HistoryWindow inherits Window {
         accessible-role: none;
     }
     scroll := Scroll {
+        visible: root.modal.length == 0;
         content-height: page.preferred-height;
         page := VerticalLayout {
             width: scroll.visible-width;

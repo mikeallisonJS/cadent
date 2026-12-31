@@ -751,6 +751,7 @@ mod tests {
             paste_available: false,
             desktop_name: None,
             names_focused_app: false,
+            tray_available: true,
         };
         let (ctx, _) = ctx_on("overrides-reduced", Os::Linux, session);
         let said = words(&Overrides::default().build(&ctx));

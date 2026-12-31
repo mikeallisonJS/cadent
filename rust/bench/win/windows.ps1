@@ -104,12 +104,12 @@ if (-not $Wizard) {
   Say ((Config $dir).show_overlay -eq $false -and [bool](Wait-Log 'overlay: true' 5)) 'the overlay switch is written and applied'
   Pick $root 'Theme' 'Dark'
   Say ((Config $dir).theme -eq 'dark' -and [bool](Wait-Log 'theme: true' 5)) 'the theme is written and the pill is told'
-  Toggle (Find $root 'CheckBox' 'Pause dictation')
-  Say ([bool](Wait-Log 'paused: true' 5) -and (Config $dir).paused -eq $true) 'pause in the footer pauses the resident process'
-  Signal pause
-  $unpaused = Wait-For { $b = Find $root 'CheckBox' 'Pause dictation'; if ($b.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Current.ToggleState -eq 'Off') { $true } } 5
-  Say ([bool]$unpaused) 'un-pausing from the tray unticks the box in the open window'
-
+  $run = { [bool](Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'Cadent (Rust prototype)' -ErrorAction SilentlyContinue) }
+  Signal autostart
+  $ticked = Wait-For { $b = Find $root 'CheckBox' 'Start with Windows'; if ($b.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Current.ToggleState -eq 'On') { $true } } 5
+  Say ([bool]$ticked -and (& $run)) 'run at login switched on from the tray ticks the box in the open window'
+  Toggle (Find $root 'CheckBox' 'Start with Windows')
+  Say ([bool](Wait-Log 'autostart: true' 5) -and [bool](Wait-For { -not (& $run) } 5) -and (Config $dir).autostart -eq $false) 'unticking it in the window takes the login entry away again'
   Go-To (Find $root 'TabItem' 'Speech & cleanup')
   Invoke (Find $root 'Button' 'Show advanced')
   $loads = Count-Log 'config: read again'

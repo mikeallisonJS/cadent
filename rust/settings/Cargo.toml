@@ -42,5 +42,8 @@ windows-sys = { version = "0.61", features = [
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+[dev-dependencies]
+i-slint-backend-testing = "=1.19.1"
+
 [build-dependencies]
 slint-build = "1.19"

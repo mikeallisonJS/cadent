@@ -785,6 +785,7 @@ mod tests {
             paste_available: true,
             desktop_name: Some("GNOME".into()),
             names_focused_app: false,
+            tray_available: true,
         };
         let (ctx, _) = ctx_on("wizard-reduced", Os::Linux, session);
         let wizard = at(&ctx, Step::Done);

@@ -242,13 +242,14 @@ pub fn appearance() -> Appearance {
     Appearance::default()
 }
 
-/// Width over height of the screen's work area.
+/// Width over height of the screen's work area, or a common screen's where
+/// the platform has not said.
 pub fn work_area_aspect() -> f64 {
     #[cfg(windows)]
-    let measured = windows::work_area_aspect();
-    #[cfg(not(windows))]
-    let measured: Option<f64> = None;
-    measured.unwrap_or(16.0 / 9.0)
+    if let Some(aspect) = windows::work_area_aspect() {
+        return aspect;
+    }
+    16.0 / 9.0
 }
 
 pub fn ram_gb() -> Option<f64> {

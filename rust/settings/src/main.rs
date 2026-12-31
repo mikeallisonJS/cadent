@@ -19,6 +19,8 @@ mod catalog;
 mod ctx;
 mod download;
 mod history_view;
+#[cfg(test)]
+mod keyboard;
 mod panes;
 mod settings;
 mod sys;
@@ -544,6 +546,7 @@ fn main() -> Result<(), slint::PlatformError> {
                     ui.set_modal_title(shared(&title));
                     ui.set_current(state.screen.pane as i32);
                     ui.set_paused(state.ctx.config.paused);
+                    ui.set_footer(state.screen.footer(&state.ctx));
                     if last_pane.replace(state.screen.pane) != state.screen.pane {
                         ui.invoke_top();
                     }

@@ -3,8 +3,10 @@
 # Opens one of Cadent's windows on a scratch data directory, without activating it, and reports: time to a window, whether it took the
 # focus, a capture of its own pixels, its UI Automation tree, its memory while open, and whether anything is left after it closes.
 # It sends no input: the capture is PrintWindow, which reads a window wherever it is, and the tree is read through UI Automation.
+# With -Today <python.exe> -TodayScript <today_ui.py> it opens today's window of the same kind instead, on the same scratch directory, for the same tree.
 param([string]$Exe, [string]$Data, [string]$Window = 'settings', [string]$Pane = '', [string]$Look = 'dark', [string]$Png = '', [string]$Uia = '',
-  [string]$Do = '', [string]$Step = '', [string]$Scale = '', [int]$Stay = 0, [string]$At = '60,60', [int]$Settle = 700)
+  [string]$Do = '', [string]$Step = '', [string]$Scale = '', [int]$Stay = 0, [string]$At = '60,60', [int]$Settle = 700,
+  [string]$Today = '', [string]$TodayScript = '', [int]$TodayIndex = 0)
 Add-Type -AssemblyName System.Drawing, UIAutomationClient, UIAutomationTypes
 Add-Type @'
 using System; using System.Runtime.InteropServices; using System.Text;
@@ -57,18 +59,26 @@ $env:CADENT_UI_QUIT_AFTER = "$($Stay + 2)"; $env:CADENT_UI_DO = $Do; $env:CADENT
 $arguments = @('--window', $Window); if ($Pane) { $arguments += @('--pane', $Pane) }
 $front = [U]::GetForegroundWindow()
 $sw = [Diagnostics.Stopwatch]::StartNew()
-$p = Start-Process -FilePath $Exe -ArgumentList $arguments -PassThru
-$h = [IntPtr]::Zero; while ($h -eq [IntPtr]::Zero -and $sw.Elapsed.TotalSeconds -lt 20) { Start-Sleep -Milliseconds 10; $h = [U]::Find($p.Id, 'Cadent') }
+if ($Today) { $p = Start-Process -FilePath $Today -ArgumentList @($TodayScript, $Data, $Window, $TodayIndex, ($Stay + 5)) -PassThru -WindowStyle Hidden -WorkingDirectory (Resolve-Path "$TodayScript\..\..\..\..").Path; $Settle = 3000 }
+else { $p = Start-Process -FilePath $Exe -ArgumentList $arguments -PassThru }
+$h = [IntPtr]::Zero; $owner = $p.Id
+while ($h -eq [IntPtr]::Zero -and $sw.Elapsed.TotalSeconds -lt 30) {
+  Start-Sleep -Milliseconds 10; $h = [U]::Find($p.Id, 'Cadent')
+  if ($Today -and $h -eq [IntPtr]::Zero) {
+    Start-Sleep -Milliseconds 300
+    foreach ($child in @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$($p.Id)")) { $h = [U]::Find($child.ProcessId, 'Cadent'); if ($h -ne [IntPtr]::Zero) { $owner = $child.ProcessId; break } }
+  }
+}
 $shown = $sw.Elapsed.TotalMilliseconds
 Start-Sleep -Milliseconds $Settle
 $line = '{0} {1} {2}: window after {3:N0} ms; foreground changed: {4}' -f $Window, $Pane, $Look, $shown, ([U]::GetForegroundWindow() -ne $front)
 if ($Png) { $line += '; ' + (Capture $h $Png) }
-$line += '; ' + (Memory $p.Id)
+$line += '; ' + (Memory $owner)
 if ($Uia) {
   $lines = New-Object 'System.Collections.Generic.List[string]'
   Describe ([Windows.Automation.AutomationElement]::FromHandle($h)) 0 $lines
   $lines | Set-Content $Uia -Encoding UTF8
-  $line += "; UI Automation elements: $($lines.Count); after the tree was read: $(Memory $p.Id)"
+  $line += "; UI Automation elements: $($lines.Count); after the tree was read: $(Memory $owner)"
 }
 $line
 if ($Stay -gt 0) { Start-Sleep $Stay }

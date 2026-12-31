@@ -670,6 +670,7 @@ name = "cadent-settings"
 version = "0.0.0"
 dependencies = [
  "cadent",
+ "i-slint-backend-testing",
  "libc",
  "raw-window-handle",
  "serde_json",

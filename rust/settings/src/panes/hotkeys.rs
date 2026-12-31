@@ -462,6 +462,7 @@ mod tests {
             paste_available: true,
             desktop_name: None,
             names_focused_app: true,
+            tray_available: true,
         };
         let (mut ctx, log) = ctx_on("hotkeys-portal", Os::Linux, session);
         let mut pane = Hotkeys::default();
@@ -484,6 +485,7 @@ mod tests {
             paste_available: true,
             desktop_name: None,
             names_focused_app: true,
+            tray_available: true,
         };
         let (ctx, _) = ctx_on("hotkeys-off", Os::Linux, session);
         let items = Hotkeys::default().build(&ctx);

@@ -662,6 +662,9 @@ impl App {
             }
             ToResident::AskPermission => self.hotkey_tap.request_permission(),
             ToResident::PreviewPill { on, at } => self.preview_pill(on, at),
+            ToResident::Quit => {
+                let _ = self.events.send(Event::Quit);
+            }
             ToResident::SetupFinished { complete } => {
                 crate::info!("setup: finished, complete={complete}");
                 self.set_setup_owed(!complete);
@@ -1691,6 +1694,7 @@ fn run_loop() -> i32 {
         paste_available: caps.tier == Tier::Whole || caps.paste.is_some(),
         desktop_name: None,
         names_focused_app: caps.tier != Tier::Reduced,
+        tray_available: true,
     };
     let from_window = Mutex::new(events.clone());
     let windows = Host::new(Box::new(uihost::Processes {

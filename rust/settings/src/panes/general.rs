@@ -6,6 +6,7 @@ use crate::view::{self, row, Choice, Item, Page};
 use cadent::link::{ToResident, Window};
 use serde_json::{json, Value};
 
+pub const NO_TRAY_NOTE: &str = "No system tray found, so Pause and Quit live here. On GNOME, the AppIndicator and KStatusNotifierItem Support extension adds one.";
 pub const MIC_HINT: &str = "Capture retargets to the new device on the next dictation";
 
 fn microphones(ctx: &Ctx) -> Vec<Choice> {
@@ -68,6 +69,10 @@ pub fn build(ctx: &Ctx) -> Vec<Item> {
             row("theme", "Theme")
                 .desc(facts.theme_subtitle)
                 .combo(themes(), &ctx.config.theme),
+        ),
+        (
+            !ctx.session.tray_available,
+            row("tray", "System tray").desc(NO_TRAY_NOTE),
         ),
     ]);
     page.maybe(ctx.high_contrast, view::text(facts.high_contrast_reason, "hint"));
@@ -262,6 +267,7 @@ mod tests {
             paste_available: true,
             desktop_name: Some("KDE Plasma".into()),
             names_focused_app: true,
+            tray_available: true,
         };
         let (ctx, _) = ctx_on("general-portal", Os::Linux, session);
         let items = build(&ctx);

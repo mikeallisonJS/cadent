@@ -78,6 +78,9 @@ pub struct Session {
     pub desktop_name: Option<String>,
     /// Whether the compositor says which window has the focus.
     pub names_focused_app: bool,
+    /// Whether something is showing Cadent's tray icon. Without one, Pause
+    /// and Quit have nowhere to live but the settings window.
+    pub tray_available: bool,
 }
 
 impl Session {
@@ -88,13 +91,14 @@ impl Session {
             paste_available: true,
             desktop_name: None,
             names_focused_app: true,
+            tray_available: true,
         }
     }
 
-    /// The session as a child process is told it: `whole,1,1,1,KDE Plasma`.
+    /// The session as a child process is told it: `whole,1,1,1,1,KDE Plasma`.
     pub fn to_argument(&self) -> String {
         format!(
-            "{},{},{},{},{}",
+            "{},{},{},{},{},{}",
             match self.tier {
                 Tier::Whole => "whole",
                 Tier::Portal => "portal",
@@ -103,6 +107,7 @@ impl Session {
             self.hotkey_available as u8,
             self.paste_available as u8,
             self.names_focused_app as u8,
+            self.tray_available as u8,
             self.desktop_name.as_deref().unwrap_or("")
         )
     }
@@ -110,19 +115,21 @@ impl Session {
     /// Anything unreadable is the whole session, which is what a window
     /// opened by hand should assume.
     pub fn from_argument(text: &str) -> Session {
-        let mut parts = text.splitn(5, ',');
+        let mut parts = text.splitn(6, ',');
         let tier = match parts.next() {
             Some("portal") => Tier::Portal,
             Some("reduced") => Tier::Reduced,
             _ => Tier::Whole,
         };
         let mut flag = || parts.next().map(|v| v != "0").unwrap_or(true);
-        let (hotkey_available, paste_available, names_focused_app) = (flag(), flag(), flag());
+        let (hotkey_available, paste_available, names_focused_app, tray_available) =
+            (flag(), flag(), flag(), flag());
         Session {
             tier,
             hotkey_available,
             paste_available,
             names_focused_app,
+            tray_available,
             desktop_name: parts.next().filter(|name| !name.is_empty()).map(str::to_string),
         }
     }
@@ -372,6 +379,7 @@ mod tests {
                 paste_available: paste,
                 desktop_name: Some("KDE Plasma".into()),
                 names_focused_app: true,
+                tray_available: true,
             },
         )
     }
@@ -481,6 +489,7 @@ mod tests {
             paste_available: true,
             desktop_name: Some("KDE Plasma, 6".into()),
             names_focused_app: false,
+            tray_available: false,
         };
         assert_eq!(Session::from_argument(&session.to_argument()), session);
         assert_eq!(
