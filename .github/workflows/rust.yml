@@ -1,4 +1,6 @@
-# Build, test and lint the Rust app in rust/ on the three systems it targets.
+# Build, test and lint the Rust app in rust/ on the three systems it targets:
+# the resident process and its speech worker, and `cadent-settings`, the
+# process that is the settings window, the wizard and the history view.
 #
 # The branch is written on three machines that cannot run each other's code,
 # so this is the one place where every platform layer is compiled together.
@@ -12,6 +14,8 @@
 #   - No model is downloaded and nothing is run against one. The tests that
 #     need a model, a microphone, a desktop or the keyboard live in rust/bench
 #     and are run by hand.
+#   - No window is opened. What the windows say and do is tested as plain
+#     data; drawing them needs a desktop, and that too is in rust/bench.
 #   - Build output is cached per system, so a push that leaves Cargo.lock
 #     alone recompiles only this crate.
 #
@@ -63,7 +67,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            cmake pkg-config libasound2-dev libdbus-1-dev
+            cmake pkg-config libasound2-dev libdbus-1-dev \
+            libfontconfig1-dev libxkbcommon-dev
 
       - name: Install the toolchain's lint and format components
         run: rustup component add clippy rustfmt
@@ -74,10 +79,14 @@ jobs:
           key: ${{ matrix.features }}
 
       - name: Format
-        run: cargo fmt --check
+        run: cargo fmt --all --check
 
       - name: Lint
-        run: cargo clippy --locked --all-targets ${{ matrix.features }} -- -D warnings
+        run: |
+          cargo clippy --locked --all-targets ${{ matrix.features }} -- -D warnings
+          cargo clippy --locked --all-targets -p cadent-settings -- -D warnings
 
       - name: Test
-        run: cargo test --locked ${{ matrix.features }}
+        run: |
+          cargo test --locked ${{ matrix.features }}
+          cargo test --locked -p cadent-settings

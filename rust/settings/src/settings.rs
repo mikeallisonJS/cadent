@@ -1,0 +1,601 @@
+//! The settings window: six panes under a grouped sidebar, with instant
+//! apply. There is no OK and no Cancel; closing the window is being done.
+
+use crate::ctx::Ctx;
+use crate::panes::general;
+use crate::panes::hotkeys::Hotkeys;
+use crate::panes::overrides::Overrides;
+use crate::panes::recent::Recent;
+use crate::panes::speech::Speech;
+use crate::panes::vocab::Vocab;
+use crate::view::{self, Action, Item};
+use cadent::link::{ToResident, ToWindow};
+use serde_json::json;
+
+pub const UNREADABLE_CONFIG: &str = "config.json couldn't be read, so Cadent started with default settings. Changes you make now won't survive a restart.";
+pub const MOVE_MESSAGE: &str = "Drag the pill to where you want it, then choose Done.";
+const SPEECH_MODEL: &str = "speech model";
+
+/// `(id, title, the group it starts)`.
+pub const NAV: [(&str, &str, &str); 6] = [
+    ("general", "General", "WORKSPACE"),
+    ("hotkeys", "Hotkeys", ""),
+    ("speech", "Speech & cleanup", "TEXT"),
+    ("vocabulary", "Vocabulary & snippets", ""),
+    ("overrides", "App overrides", ""),
+    ("history", "History", "PRIVACY"),
+];
+
+#[derive(Default)]
+pub struct Settings {
+    pub pane: usize,
+    pub hotkeys: Hotkeys,
+    pub speech: Speech,
+    pub vocab: Vocab,
+    pub overrides: Overrides,
+    pub recent: Recent,
+    /// Where the pill has been dragged to, while the overlay is being moved.
+    moving: Option<(f64, f64)>,
+}
+
+impl Settings {
+    pub fn new(ctx: &mut Ctx, pane: &str) -> Settings {
+        let mut settings = Settings::default();
+        if ctx.standing.downloading.as_deref() == Some(SPEECH_MODEL) {
+            settings.speech.download.started();
+        }
+        settings.go(ctx, pane);
+        settings
+    }
+
+    pub fn pane_id(&self) -> &'static str {
+        NAV[self.pane].0
+    }
+
+    /// Whether the microphone should be listened to: only while the page
+    /// with the meter on it is the one on screen.
+    pub fn wants_meter(&self) -> bool {
+        self.pane_id() == "general"
+    }
+
+    /// Open a pane by name. A name nobody knows leaves the pane as it is.
+    pub fn go(&mut self, ctx: &mut Ctx, pane: &str) {
+        let (pane, detail) = pane.split_once(':').unwrap_or((pane, ""));
+        if let Some(index) = NAV.iter().position(|(id, _, _)| *id == pane) {
+            self.switch(ctx, index);
+            if pane == "overrides" && !detail.is_empty() {
+                self.overrides.select(detail);
+            }
+        }
+    }
+
+    fn switch(&mut self, ctx: &mut Ctx, index: usize) {
+        if index >= NAV.len() {
+            return;
+        }
+        self.hotkeys.cancel(ctx);
+        self.pane = index;
+        if self.pane_id() == "overrides" {
+            ctx.shell.tell(ToResident::ListApps);
+        }
+    }
+
+    /// Notices about the whole window, above whichever pane is showing.
+    pub fn banners(&self, ctx: &Ctx) -> Vec<Item> {
+        let mut banners = Vec::new();
+        if !ctx.readable {
+            banners.push(view::notice(
+                UNREADABLE_CONFIG,
+                "warning",
+                vec![
+                    Action::link("config.open", "Open the file"),
+                    Action::link("config.fresh", "Back it up and start fresh"),
+                ],
+            ));
+        }
+        if let Some(permission) = &ctx.facts.permission {
+            if !ctx.standing.permission_granted {
+                banners.push(view::notice(
+                    permission.banner,
+                    "warning",
+                    vec![Action::link("permission.ask", permission.action_label)],
+                ));
+            }
+        }
+        banners
+    }
+
+    pub fn items(&self, ctx: &Ctx) -> Vec<Item> {
+        match self.pane_id() {
+            "general" => general::build(ctx),
+            "hotkeys" => self.hotkeys.build(ctx),
+            "speech" => self.speech.build(ctx),
+            "vocabulary" => self.vocab.build(ctx),
+            "overrides" => self.overrides.build(ctx),
+            _ => self.recent.build(ctx),
+        }
+    }
+
+    /// The one thing here that is a mode: moving the overlay.
+    pub fn modal(&self, ctx: &Ctx) -> (String, Vec<Item>) {
+        let Some((x, y)) = self.moving else {
+            return (String::new(), Vec::new());
+        };
+        (
+            "Move overlay".to_string(),
+            vec![
+                view::text(MOVE_MESSAGE, ""),
+                view::space(view::GAP),
+                view::map("map", x, y, ctx.config.overlay_snap, ctx.machine.work_area_aspect),
+                view::space(view::GAP),
+                view::buttons(vec![
+                    Action::new("overlay.reset", "Reset"),
+                    Action::stretch(),
+                    Action::new("overlay.done", "Done").kind("accent"),
+                ]),
+            ],
+        )
+    }
+
+    fn stop_moving(&mut self, ctx: &mut Ctx) {
+        if self.moving.take().is_some() {
+            ctx.shell.tell(ToResident::PreviewPill { on: false, at: None });
+        }
+    }
+
+    fn start_fresh(ctx: &mut Ctx) {
+        let path = ctx.config_path();
+        let name = path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
+        let mut backup = path.with_file_name(format!("{name}.broken"));
+        let mut n = 1;
+        while backup.exists() {
+            n += 1;
+            backup = path.with_file_name(format!("{name}.broken.{n}"));
+        }
+        if std::fs::rename(&path, &backup).is_ok() {
+            ctx.reload();
+            ctx.shell.tell(ToResident::Changed);
+        }
+    }
+
+    pub fn act(&mut self, ctx: &mut Ctx, id: &str, number: i32, text: &str) {
+        match id {
+            "nav" => self.switch(ctx, number.max(0) as usize),
+            "paused" => ctx.set(&[("paused", json!(number != 0))]),
+            "config.open" => ctx.shell.open_path(&ctx.config_path()),
+            "config.fresh" => Settings::start_fresh(ctx),
+            "permission.ask" => ctx.shell.tell(ToResident::AskPermission),
+            "overlay_move" => {
+                let at = if ctx.config.overlay_position_custom {
+                    (ctx.config.overlay_anchor_x, ctx.config.overlay_anchor_y)
+                } else {
+                    (0.5, 1.0)
+                };
+                self.moving = Some(at);
+                ctx.shell.tell(ToResident::PreviewPill {
+                    on: true,
+                    at: Some(at),
+                });
+            }
+            "map" => {
+                let mut parts = text.split(',').filter_map(|part| part.trim().parse::<f64>().ok());
+                if let (Some(x), Some(y), true) = (parts.next(), parts.next(), self.moving.is_some()) {
+                    let at = (x.clamp(0.0, 1.0), y.clamp(0.0, 1.0));
+                    self.moving = Some(at);
+                    ctx.shell.tell(ToResident::PreviewPill {
+                        on: true,
+                        at: Some(at),
+                    });
+                }
+            }
+            "overlay.reset" => {
+                self.stop_moving(ctx);
+                ctx.set(&[
+                    ("overlay_position_custom", json!(false)),
+                    ("overlay_anchor_x", json!(0.5)),
+                    ("overlay_anchor_y", json!(1.0)),
+                ]);
+            }
+            "overlay.done" => {
+                if let Some((x, y)) = self.moving {
+                    self.stop_moving(ctx);
+                    let round = |value: f64| (value * 10_000.0).round() / 10_000.0;
+                    ctx.set(&[
+                        ("overlay_position_custom", json!(true)),
+                        ("overlay_anchor_x", json!(round(x))),
+                        ("overlay_anchor_y", json!(round(y))),
+                    ]);
+                }
+            }
+            "modal.close" => self.stop_moving(ctx),
+            "escape" => {
+                if self.moving.is_some() {
+                    self.stop_moving(ctx);
+                } else {
+                    self.hotkeys.cancel(ctx);
+                }
+            }
+            "undo" => match self.pane_id() {
+                "vocabulary" => self.vocab.undo(ctx),
+                "overrides" => self.overrides.undo(ctx),
+                _ => {}
+            },
+            _ => {
+                let _ = match self.pane_id() {
+                    "general" => general::act(ctx, id, number, text),
+                    "hotkeys" => self.hotkeys.act(ctx, id, number, text),
+                    "speech" => self.speech.act(ctx, id, number, text),
+                    "vocabulary" => self.vocab.act(ctx, id, number, text),
+                    "overrides" => self.overrides.act(ctx, id, number, text),
+                    _ => self.recent.act(ctx, id, number, text),
+                };
+            }
+        }
+    }
+
+    /// News from the resident process.
+    pub fn told(&mut self, ctx: &mut Ctx, message: ToWindow) {
+        match message {
+            ToWindow::Show { pane } => self.go(ctx, &pane),
+            ToWindow::Changed => ctx.reload(),
+            ToWindow::Standing(standing) => {
+                if standing.downloading.as_deref() == Some(SPEECH_MODEL) && !self.speech.download.downloading
+                {
+                    self.speech.download.started();
+                }
+                ctx.standing = standing;
+            }
+            ToWindow::Key { keysym, down } => {
+                self.hotkeys.key(ctx, keysym, down);
+            }
+            ToWindow::Download { what, done, total } if what == SPEECH_MODEL => {
+                if !self.speech.download.downloading {
+                    self.speech.download.started();
+                }
+                self.speech.download.progress(done, total);
+            }
+            ToWindow::Downloaded {
+                what,
+                ok,
+                cancelled,
+                detail,
+            } if what == SPEECH_MODEL => {
+                if cancelled {
+                    self.speech.download.cancelled();
+                } else {
+                    self.speech.download.finished(ok, &detail);
+                }
+            }
+            ToWindow::Apps { apps } => self.overrides.apps = apps,
+            _ => {}
+        }
+    }
+
+    /// The window is closing: give back what it borrowed.
+    pub fn closing(&mut self, ctx: &mut Ctx) {
+        self.hotkeys.cancel(ctx);
+        self.stop_moving(ctx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ctx::testing::{ctx, ctx_on, raw_config};
+    use crate::download::CANCEL_DOWNLOAD;
+    use crate::view::testing::{action, find, has, words};
+    use cadent::facts::{Os, Session};
+    use cadent::link::Standing;
+
+    #[test]
+    fn six_panes_in_three_groups_as_today() {
+        let titles: Vec<&str> = NAV.iter().map(|(_, title, _)| *title).collect();
+        assert_eq!(
+            titles,
+            vec![
+                "General",
+                "Hotkeys",
+                "Speech & cleanup",
+                "Vocabulary & snippets",
+                "App overrides",
+                "History"
+            ]
+        );
+        let groups: Vec<&str> = NAV
+            .iter()
+            .map(|(_, _, group)| *group)
+            .filter(|g| !g.is_empty())
+            .collect();
+        assert_eq!(groups, vec!["WORKSPACE", "TEXT", "PRIVACY"]);
+    }
+
+    #[test]
+    fn every_pane_builds_and_opens_on_its_own_title() {
+        let (mut ctx, _) = ctx("settings-panes");
+        let mut settings = Settings::new(&mut ctx, "");
+        assert_eq!(settings.pane_id(), "general");
+        for (index, (_, title, _)) in NAV.iter().enumerate() {
+            settings.act(&mut ctx, "nav", index as i32, "");
+            let items = settings.items(&ctx);
+            assert_eq!(
+                items.iter().find(|item| item.kind == "title").unwrap().title,
+                *title
+            );
+        }
+    }
+
+    #[test]
+    fn a_window_can_be_opened_on_a_pane_and_sent_to_another() {
+        let (mut ctx, _) = ctx("settings-go");
+        let mut settings = Settings::new(&mut ctx, "hotkeys");
+        assert_eq!(settings.pane_id(), "hotkeys");
+        settings.told(
+            &mut ctx,
+            ToWindow::Show {
+                pane: "history".into(),
+            },
+        );
+        assert_eq!(settings.pane_id(), "history");
+        settings.told(&mut ctx, ToWindow::Show { pane: String::new() });
+        assert_eq!(settings.pane_id(), "history", "a plain raise keeps the pane");
+        settings.told(
+            &mut ctx,
+            ToWindow::Show {
+                pane: "overrides:notepad.exe".into(),
+            },
+        );
+        let items = settings.items(&ctx);
+        let table = find(&items, "apps");
+        assert_eq!(table.rows[table.step as usize].id, "notepad.exe");
+    }
+
+    #[test]
+    fn only_the_general_pane_listens_to_the_microphone() {
+        let (mut ctx, _) = ctx("settings-meter");
+        let mut settings = Settings::new(&mut ctx, "general");
+        assert!(settings.wants_meter());
+        settings.act(&mut ctx, "nav", 2, "");
+        assert!(!settings.wants_meter());
+    }
+
+    #[test]
+    fn leaving_the_hotkeys_pane_gives_the_keys_back() {
+        let (mut ctx, log) = ctx("settings-leave");
+        let mut settings = Settings::new(&mut ctx, "hotkeys");
+        settings.act(&mut ctx, "hotkey", 0, "");
+        assert!(settings.hotkeys.recording());
+        settings.act(&mut ctx, "nav", 0, "");
+        assert!(!settings.hotkeys.recording());
+        assert_eq!(
+            log.borrow().told,
+            vec![
+                ToResident::Capture { on: true },
+                ToResident::Capture { on: false }
+            ]
+        );
+    }
+
+    #[test]
+    fn keys_from_the_tap_reach_the_recorder() {
+        let (mut ctx, _) = ctx("settings-keys");
+        let mut settings = Settings::new(&mut ctx, "hotkeys");
+        settings.act(&mut ctx, "cleanup_hotkey", 0, "");
+        for (keysym, down) in [(0xFFE3, true), (0xFFC6, true), (0xFFC6, false), (0xFFE3, false)] {
+            settings.told(&mut ctx, ToWindow::Key { keysym, down });
+        }
+        assert_eq!(ctx.config.cleanup_hotkey, "<ctrl>+f9");
+    }
+
+    #[test]
+    fn pause_is_in_the_footer_and_is_written_like_any_setting() {
+        let (mut ctx, log) = ctx("settings-pause");
+        let mut settings = Settings::new(&mut ctx, "");
+        settings.act(&mut ctx, "paused", 1, "");
+        assert_eq!(raw_config(&ctx)["paused"], json!(true));
+        assert_eq!(log.borrow().told, vec![ToResident::Changed]);
+    }
+
+    #[test]
+    fn a_change_made_elsewhere_is_read_back() {
+        let (mut ctx, _) = ctx("settings-changed");
+        let mut settings = Settings::new(&mut ctx, "speech");
+        assert!(!find(&settings.items(&ctx), "cleanup_mode").checked);
+        let mut raw = raw_config(&ctx);
+        raw["cleanup_mode"] = json!(true);
+        std::fs::write(ctx.config_path(), raw.to_string()).unwrap();
+        settings.told(&mut ctx, ToWindow::Changed);
+        assert!(find(&settings.items(&ctx), "cleanup_mode").checked);
+    }
+
+    #[test]
+    fn a_config_that_cannot_be_read_gets_a_banner_and_a_way_out() {
+        let (mut ctx, log) = ctx("settings-broken");
+        std::fs::write(ctx.config_path(), "{nope").unwrap();
+        ctx.reload();
+        let mut settings = Settings::new(&mut ctx, "");
+        let banners = settings.banners(&ctx);
+        assert_eq!(banners.len(), 1);
+        assert_eq!(banners[0].title, UNREADABLE_CONFIG);
+        assert_eq!(action(&banners, "config.open").label, "Open the file");
+        assert_eq!(
+            action(&banners, "config.fresh").label,
+            "Back it up and start fresh"
+        );
+        settings.act(&mut ctx, "theme", 1, "");
+        assert_eq!(std::fs::read_to_string(ctx.config_path()).unwrap(), "{nope");
+        settings.act(&mut ctx, "config.fresh", 0, "");
+        assert!(ctx.readable);
+        assert!(settings.banners(&ctx).is_empty());
+        let backup = ctx.config_path().with_file_name("config.json.broken");
+        assert_eq!(std::fs::read_to_string(backup).unwrap(), "{nope");
+        assert_eq!(raw_config(&ctx)["theme"], json!("system"));
+        assert!(log.borrow().told.contains(&ToResident::Changed));
+        std::fs::write(ctx.config_path(), "[]").unwrap();
+        settings.act(&mut ctx, "config.fresh", 0, "");
+        assert!(ctx.config_path().with_file_name("config.json.broken.2").exists());
+    }
+
+    #[test]
+    fn the_permission_banner_uses_the_platforms_words_and_goes_when_granted() {
+        let (mut ctx, log) = ctx_on("settings-permission", Os::Mac, Session::whole());
+        let mut settings = Settings::new(&mut ctx, "");
+        assert!(settings.banners(&ctx).is_empty());
+        settings.told(
+            &mut ctx,
+            ToWindow::Standing(Standing {
+                permission_granted: false,
+                ..Standing::default()
+            }),
+        );
+        let banners = settings.banners(&ctx);
+        assert!(banners[0].title.contains("Accessibility permission"));
+        assert_eq!(action(&banners, "permission.ask").label, "Open System Settings");
+        settings.act(&mut ctx, "permission.ask", 0, "");
+        assert_eq!(log.borrow().told, vec![ToResident::AskPermission]);
+        let (mut windows, _) = ctx_on("settings-nopermission", Os::Windows, Session::whole());
+        windows.standing.permission_granted = false;
+        assert!(Settings::new(&mut windows, "").banners(&windows).is_empty());
+    }
+
+    #[test]
+    fn moving_the_overlay_shows_the_real_pill_and_writes_only_on_done() {
+        let (mut ctx, log) = ctx("settings-move");
+        let mut settings = Settings::new(&mut ctx, "");
+        assert!(settings.modal(&ctx).1.is_empty());
+        settings.act(&mut ctx, "overlay_move", 0, "");
+        let (title, items) = settings.modal(&ctx);
+        assert_eq!(title, "Move overlay");
+        assert!(words(&items).contains(MOVE_MESSAGE));
+        let map = find(&items, "map");
+        assert_eq!((map.x, map.y, map.checked), (0.5, 1.0, true));
+        settings.act(&mut ctx, "map", 0, "0.25,0.4");
+        assert_eq!(
+            log.borrow().told,
+            vec![
+                ToResident::PreviewPill {
+                    on: true,
+                    at: Some((0.5, 1.0))
+                },
+                ToResident::PreviewPill {
+                    on: true,
+                    at: Some((0.25, 0.4))
+                },
+            ],
+            "the drag writes nothing"
+        );
+        settings.act(&mut ctx, "overlay.done", 0, "");
+        let raw = raw_config(&ctx);
+        assert_eq!(raw["overlay_position_custom"], json!(true));
+        assert_eq!(raw["overlay_anchor_x"], json!(0.25));
+        assert_eq!(raw["overlay_anchor_y"], json!(0.4));
+        assert!(settings.modal(&ctx).1.is_empty());
+        assert_eq!(
+            log.borrow().told[2..],
+            [
+                ToResident::PreviewPill { on: false, at: None },
+                ToResident::Changed
+            ]
+        );
+    }
+
+    #[test]
+    fn reset_puts_the_overlay_back_and_escape_leaves_it_where_it_was() {
+        let (mut ctx, _) = ctx("settings-reset");
+        let mut settings = Settings::new(&mut ctx, "");
+        settings.act(&mut ctx, "overlay_move", 0, "");
+        settings.act(&mut ctx, "map", 0, "0.1,0.1");
+        settings.act(&mut ctx, "overlay.done", 0, "");
+        settings.act(&mut ctx, "overlay_move", 0, "");
+        assert_eq!(find(&settings.modal(&ctx).1, "map").x, 0.1);
+        settings.act(&mut ctx, "map", 0, "0.9,0.9");
+        settings.act(&mut ctx, "escape", 0, "");
+        assert!(settings.modal(&ctx).1.is_empty());
+        assert_eq!(raw_config(&ctx)["overlay_anchor_x"], json!(0.1));
+        settings.act(&mut ctx, "overlay_move", 0, "");
+        settings.act(&mut ctx, "overlay.reset", 0, "");
+        let raw = raw_config(&ctx);
+        assert_eq!(raw["overlay_position_custom"], json!(false));
+        assert_eq!(
+            (raw["overlay_anchor_x"].clone(), raw["overlay_anchor_y"].clone()),
+            (json!(0.5), json!(1.0))
+        );
+    }
+
+    #[test]
+    fn a_download_already_running_is_found_running() {
+        let (mut ctx, _) = ctx("settings-adopt");
+        ctx.standing.downloading = Some("speech model".into());
+        let mut settings = Settings::new(&mut ctx, "speech");
+        assert_eq!(action(&settings.items(&ctx), "download").label, CANCEL_DOWNLOAD);
+        settings.told(
+            &mut ctx,
+            ToWindow::Download {
+                what: "speech model".into(),
+                done: 100_000_000,
+                total: 400_000_000,
+            },
+        );
+        assert!(words(&settings.items(&ctx)).contains("100 MB of 400 MB"));
+        settings.told(
+            &mut ctx,
+            ToWindow::Download {
+                what: "cleanup model".into(),
+                done: 1,
+                total: 2,
+            },
+        );
+        assert!(words(&settings.items(&ctx)).contains("100 MB of 400 MB"));
+        settings.told(
+            &mut ctx,
+            ToWindow::Downloaded {
+                what: "speech model".into(),
+                ok: false,
+                cancelled: true,
+                detail: String::new(),
+            },
+        );
+        assert!(words(&settings.items(&ctx)).contains("Download cancelled."));
+    }
+
+    #[test]
+    fn opening_app_overrides_asks_what_is_running() {
+        let (mut ctx, log) = ctx("settings-apps");
+        let mut settings = Settings::new(&mut ctx, "overrides");
+        assert_eq!(log.borrow().told, vec![ToResident::ListApps]);
+        settings.told(
+            &mut ctx,
+            ToWindow::Apps {
+                apps: vec![("slack.exe".into(), "slack.exe".into())],
+            },
+        );
+        assert_eq!(find(&settings.items(&ctx), "add").choices.len(), 1);
+        assert!(has(&settings.items(&ctx), "apps"));
+    }
+
+    #[test]
+    fn undo_goes_to_the_pane_that_is_showing() {
+        let (mut ctx, _) = ctx("settings-undo");
+        let mut settings = Settings::new(&mut ctx, "overrides");
+        settings.act(&mut ctx, "apps", 0, "");
+        settings.act(&mut ctx, "remove", 0, "");
+        assert_eq!(ctx.config.app_overrides.len(), 8);
+        settings.act(&mut ctx, "undo", 0, "");
+        assert_eq!(ctx.config.app_overrides.len(), 9);
+    }
+
+    #[test]
+    fn closing_gives_back_the_keys_and_the_pill() {
+        let (mut ctx, log) = ctx("settings-close");
+        let mut settings = Settings::new(&mut ctx, "hotkeys");
+        settings.act(&mut ctx, "hotkey", 0, "");
+        settings.act(&mut ctx, "overlay_move", 0, "");
+        settings.closing(&mut ctx);
+        let told = log.borrow().told.clone();
+        assert!(told.contains(&ToResident::Capture { on: false }));
+        assert!(told.contains(&ToResident::PreviewPill { on: false, at: None }));
+    }
+}

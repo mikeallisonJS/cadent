@@ -14,6 +14,7 @@ pub mod facts;
 pub mod fetch;
 pub mod history;
 pub mod inject;
+pub mod jsonstore;
 pub mod keys;
 pub mod ledger;
 pub mod link;

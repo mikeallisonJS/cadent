@@ -1,0 +1,992 @@
+// Cadent's three windows. Each is a list of items the program writes: a
+// title, a card row with one control, a table, a notice. The markup knows how
+// an item looks and what it tells a screen reader; what the items say and
+// what happens when one is used is the program's, where it can be tested
+// without a window.
+
+import { Theme } from "theme.slint";
+import { Choice, TableRow, Action, Ring, Btn, Check, LineEdit, TextArea, Spin, Combo, Progress, Meter, Scroll, Table } from "controls.slint";
+
+export { Theme }
+
+export struct Item {
+    kind: string,
+    id: string,
+    title: string,
+    desc: string,
+    hint: string,
+    control: string,
+    tone: string,
+    value: string,
+    placeholder: string,
+    checked: bool,
+    enabled: bool,
+    first: bool,
+    last: bool,
+    number: int,
+    minimum: int,
+    maximum: int,
+    step: int,
+    suffix: string,
+    special: string,
+    choices: [Choice],
+    columns: [string],
+    weights: [float],
+    rows: [TableRow],
+    actions: [Action],
+    x: float,
+    y: float,
+}
+
+export struct Nav {
+    id: string,
+    title: string,
+    group: string,
+}
+
+component PillMap inherits FocusScope {
+    in property <float> at-x;
+    in property <float> at-y;
+    in property <bool> snap;
+    in property <float> aspect: 1.78;
+    callback moved(float, float);
+    property <length> pill-w: 64px;
+    property <length> pill-h: 16px;
+    property <length> margin: 8px;
+    function place(fx: float, fy: float) {
+        root.moved(root.snap && abs(fx - 0.5) < 0.04 ? 0.5 : max(0, min(1, fx)), root.snap && fy > 0.93 ? 1.0 : max(0, min(1, fy)));
+    }
+    height: self.width / root.aspect;
+    accessible-role: slider;
+    accessible-label: "Overlay position";
+    accessible-description: "Arrow keys move the overlay";
+    accessible-value: round(root.at-x * 100) + "% across, " + round(root.at-y * 100) + "% down";
+    key-pressed(event) => {
+        if (event.text == Key.LeftArrow) {
+            root.place(root.at-x - 0.02, root.at-y);
+            return accept;
+        }
+        if (event.text == Key.RightArrow) {
+            root.place(root.at-x + 0.02, root.at-y);
+            return accept;
+        }
+        if (event.text == Key.UpArrow) {
+            root.place(root.at-x, root.at-y - 0.03);
+            return accept;
+        }
+        if (event.text == Key.DownArrow) {
+            root.place(root.at-x, root.at-y + 0.03);
+            return accept;
+        }
+        return reject;
+    }
+    Rectangle {
+        background: Theme.input;
+        border-width: 1px;
+        border-color: root.has-focus ? Theme.accent : Theme.border;
+        border-radius: Theme.radius;
+        clip: true;
+        if root.snap: Rectangle {
+            x: parent.width / 2;
+            width: 1px;
+            background: Theme.border;
+        }
+        if root.snap: Rectangle {
+            y: parent.height - root.margin - root.pill-h / 2;
+            height: 1px;
+            background: Theme.border;
+        }
+        Rectangle {
+            x: root.margin + (parent.width - 2 * root.margin - root.pill-w) * root.at-x;
+            y: root.margin + (parent.height - 2 * root.margin - root.pill-h) * root.at-y;
+            width: root.pill-w;
+            height: root.pill-h;
+            border-radius: root.pill-h / 2;
+            background: Theme.accent;
+            Text {
+                text: "Drag me";
+                color: Theme.on-accent;
+                font-size: 9px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                accessible-role: none;
+            }
+        }
+        TouchArea {
+            mouse-cursor: move;
+            moved => {
+                if (self.pressed) {
+                    root.place((self.mouse-x - root.margin - root.pill-w / 2) / (parent.width - 2 * root.margin - root.pill-w), (self.mouse-y - root.margin - root.pill-h / 2) / (parent.height - 2 * root.margin - root.pill-h));
+                }
+            }
+            pointer-event(event) => {
+                if (event.kind == PointerEventKind.down) {
+                    root.focus();
+                    root.place((self.mouse-x - root.margin - root.pill-w / 2) / (parent.width - 2 * root.margin - root.pill-w), (self.mouse-y - root.margin - root.pill-h / 2) / (parent.height - 2 * root.margin - root.pill-h));
+                }
+            }
+        }
+    }
+    Ring {
+        on: root.has-focus;
+    }
+}
+
+component ItemView inherits VerticalLayout {
+    in property <Item> item;
+    in property <[float]> bars;
+    in property <length> window-height;
+    callback act(string, int, string);
+    callback reveal(length, length);
+    function shown() {
+        root.reveal(root.y, root.height);
+    }
+    if root.item.kind == "title": Text {
+        text: root.item.title;
+        color: Theme.text;
+        font-size: Theme.fs-title;
+        font-weight: 600;
+        wrap: word-wrap;
+        accessible-role: text;
+    }
+    if root.item.kind == "caps": Text {
+        text: root.item.title;
+        color: Theme.dim;
+        font-size: Theme.fs-caps;
+        font-weight: 600;
+        letter-spacing: 0.6px;
+        accessible-role: text;
+    }
+    if root.item.kind == "text": Text {
+        text: root.item.title;
+        color: root.item.tone == "warning" ? Theme.warning : root.item.tone == "danger" ? Theme.danger : root.item.tone == "hint" ? Theme.faint : root.item.tone == "plain" ? Theme.text : Theme.dim;
+        font-size: root.item.tone == "plain" ? Theme.fs-body : Theme.fs-desc;
+        wrap: word-wrap;
+        accessible-role: text;
+    }
+    if root.item.kind == "space": Rectangle {
+        height: root.item.number * 1px;
+    }
+    if root.item.kind == "notice": Rectangle {
+        min-height: strip.min-height;
+        preferred-height: strip.preferred-height;
+        border-radius: Theme.radius;
+        background: root.item.tone == "warning" ? Theme.warning-soft : Theme.accent-soft;
+        border-width: 1px;
+        border-color: Theme.contrast ? Theme.text : root.item.tone == "warning" ? Theme.warning : Theme.border;
+        strip := HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            padding-top: 8px;
+            padding-bottom: 8px;
+            spacing: 12px;
+            Text {
+                text: root.item.title;
+                color: Theme.text;
+                font-size: Theme.fs-desc;
+                wrap: word-wrap;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                accessible-role: text;
+            }
+            for action in root.item.actions: VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 0;
+                Btn {
+                    text: action.label;
+                    kind: "link";
+                    active: action.enabled;
+                    clicked => {
+                        root.act(action.id, 0, "");
+                    }
+                    changed has-focus => {
+                        if (self.has-focus) {
+                            root.shown();
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if root.item.kind == "row": Rectangle {
+        min-height: max(56px * Theme.scale, line.min-height);
+        preferred-height: max(56px * Theme.scale, line.preferred-height);
+        clip: true;
+        Rectangle {
+            y: root.item.first ? 0px : -Theme.card-radius;
+            height: parent.height + (root.item.first ? 0px : Theme.card-radius) + (root.item.last ? 0px : Theme.card-radius);
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: Theme.border;
+            border-radius: Theme.card-radius;
+        }
+        if !root.item.last: Rectangle {
+            x: 16px;
+            y: parent.height - 1px;
+            width: parent.width - 32px;
+            height: 1px;
+            background: Theme.border;
+        }
+        line := HorizontalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+            padding-top: 10px;
+            padding-bottom: 10px;
+            spacing: 16px;
+            VerticalLayout {
+                alignment: center;
+                spacing: 2px;
+                horizontal-stretch: 1;
+                Text {
+                    text: root.item.title;
+                    color: Theme.text;
+                    font-size: Theme.fs-body;
+                    wrap: word-wrap;
+                    accessible-role: text;
+                }
+                if root.item.desc != "": Text {
+                    text: root.item.desc;
+                    color: Theme.dim;
+                    font-size: Theme.fs-desc;
+                    wrap: word-wrap;
+                    accessible-role: text;
+                }
+                if root.item.hint != "": Text {
+                    text: root.item.hint;
+                    color: Theme.faint;
+                    font-size: Theme.fs-desc;
+                    wrap: word-wrap;
+                    accessible-role: text;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 0;
+                if root.item.control == "check": Check {
+                    checked: root.item.checked;
+                    active: root.item.enabled;
+                    label: root.item.title;
+                    describe: root.item.desc;
+                    toggled(on) => {
+                        root.act(root.item.id, on ? 1 : 0, "");
+                    }
+                    changed has-focus => {
+                        if (self.has-focus) {
+                            root.shown();
+                        }
+                    }
+                }
+                if root.item.control == "combo" || root.item.control == "model": Combo {
+                    width: 300px * Theme.scale;
+                    tall: root.item.control == "model";
+                    choices: root.item.choices;
+                    current: root.item.number;
+                    active: root.item.enabled;
+                    label: root.item.title;
+                    describe: root.item.desc;
+                    window-height: root.window-height;
+                    picked(index) => {
+                        root.act(root.item.id, index, "");
+                    }
+                    changed has-focus => {
+                        if (self.has-focus) {
+                            root.shown();
+                        }
+                    }
+                }
+                if root.item.control == "button" || root.item.control == "chord": Btn {
+                    text: root.item.value;
+                    kind: root.item.tone;
+                    active: root.item.enabled;
+                    label: root.item.control == "chord" ? root.item.title + ": " + root.item.value : root.item.value;
+                    describe: root.item.desc;
+                    listening: root.item.control == "chord" && root.item.checked;
+                    clicked => {
+                        root.act(root.item.id, 0, "");
+                    }
+                    escaped => {
+                        root.act(root.item.id + ".escape", 0, "");
+                    }
+                    changed has-focus => {
+                        if (self.has-focus) {
+                            root.shown();
+                        } else if (root.item.control == "chord") {
+                            root.act(root.item.id + ".blur", 0, "");
+                        }
+                    }
+                }
+                if root.item.control == "spin": Spin {
+                    width: 170px * Theme.scale;
+                    value: root.item.number;
+                    minimum: root.item.minimum;
+                    maximum: root.item.maximum;
+                    step: root.item.step;
+                    suffix: root.item.suffix;
+                    special: root.item.special;
+                    label: root.item.title;
+                    describe: root.item.suffix == "" ? root.item.desc : root.item.desc == "" ? "In" + root.item.suffix : root.item.desc + " — in" + root.item.suffix;
+                    committed(value) => {
+                        root.act(root.item.id, value, "");
+                    }
+                    changed has-focus => {
+                        if (self.has-focus) {
+                            root.shown();
+                        }
+                    }
+                }
+                if root.item.control == "line": LineEdit {
+                    width: 260px * Theme.scale;
+                    value: root.item.value;
+                    placeholder: root.item.placeholder;
+                    active: root.item.enabled;
+                    label: root.item.title;
+                    describe: root.item.desc;
+                    committed(text) => {
+                        root.act(root.item.id, 0, text);
+                    }
+                    changed focused => {
+                        if (self.focused) {
+                            root.shown();
+                        }
+                    }
+                }
+                if root.item.control == "meter": Meter {
+                    bars: root.bars;
+                }
+                if root.item.control == "label": Text {
+                    text: root.item.value;
+                    color: Theme.dim;
+                    font-size: Theme.fs-body;
+                    accessible-role: text;
+                }
+            }
+        }
+    }
+    if root.item.kind == "table": Table {
+        height: (28px + root.item.number * 30px) * Theme.scale + 2px;
+        columns: root.item.columns;
+        weights: root.item.weights;
+        rows: root.item.rows;
+        selected: root.item.step;
+        label: root.item.title;
+        sortable: root.item.checked;
+        active: root.item.enabled;
+        select(index) => {
+            root.act(root.item.id, index, "");
+        }
+        activate(index) => {
+            root.act(root.item.id + ".open", index, "");
+        }
+        remove => {
+            root.act(root.item.id + ".remove", 0, "");
+        }
+        sort(column) => {
+            root.act(root.item.id + ".sort", column, "");
+        }
+        changed has-focus => {
+            if (self.has-focus) {
+                root.shown();
+            }
+        }
+    }
+    if root.item.kind == "buttons": HorizontalLayout {
+        spacing: 8px;
+        for action in root.item.actions: VerticalLayout {
+            alignment: center;
+            horizontal-stretch: action.kind == "stretch" ? 1 : 0;
+            if action.kind == "text": Text {
+                text: action.label;
+                color: Theme.faint;
+                font-size: Theme.fs-desc;
+                accessible-role: text;
+            }
+            if action.kind != "text" && action.kind != "stretch": Btn {
+                text: action.label;
+                kind: action.kind;
+                active: action.enabled;
+                clicked => {
+                    root.act(action.id, 0, "");
+                }
+                changed has-focus => {
+                    if (self.has-focus) {
+                        root.shown();
+                    }
+                }
+            }
+        }
+    }
+    if root.item.kind == "input": LineEdit {
+        value: root.item.value;
+        placeholder: root.item.placeholder;
+        active: root.item.enabled;
+        label: root.item.title;
+        edited(text) => {
+            if (root.item.checked) {
+                root.act(root.item.id, 0, text);
+            }
+        }
+        committed(text) => {
+            root.act(root.item.id, 1, text);
+        }
+        changed focused => {
+            if (self.focused) {
+                root.shown();
+            }
+        }
+    }
+    if root.item.kind == "pick": HorizontalLayout {
+        spacing: 8px;
+        LineEdit {
+            width: 240px * Theme.scale;
+            value: root.item.value;
+            placeholder: root.item.placeholder;
+            active: root.item.enabled;
+            label: root.item.title;
+            edited(text) => {
+                root.act(root.item.id, 0, text);
+            }
+            committed(text) => {
+                root.act(root.item.id, 1, text);
+            }
+            changed focused => {
+                if (self.focused) {
+                    root.shown();
+                }
+            }
+        }
+        if root.item.choices.length > 0: Combo {
+            width: 150px * Theme.scale;
+            choices: root.item.choices;
+            current: -1;
+            placeholder: root.item.special;
+            active: root.item.enabled;
+            label: root.item.special;
+            window-height: root.window-height;
+            picked(index) => {
+                root.act(root.item.id + ".pick", index, "");
+            }
+            changed has-focus => {
+                if (self.has-focus) {
+                    root.shown();
+                }
+            }
+        }
+        for action in root.item.actions: VerticalLayout {
+            alignment: center;
+            horizontal-stretch: action.kind == "stretch" ? 1 : 0;
+            if action.kind != "stretch": Btn {
+                text: action.label;
+                kind: action.kind;
+                active: action.enabled;
+                clicked => {
+                    root.act(action.id, 0, "");
+                }
+                changed has-focus => {
+                    if (self.has-focus) {
+                        root.shown();
+                    }
+                }
+            }
+        }
+    }
+    if root.item.kind == "area": TextArea {
+        height: root.item.number * 20px * Theme.scale + 14px;
+        value: root.item.value;
+        placeholder: root.item.placeholder;
+        active: root.item.enabled;
+        locked: root.item.checked;
+        label: root.item.title;
+        committed(text) => {
+            root.act(root.item.id, 0, text);
+        }
+        changed focused => {
+            if (self.focused) {
+                root.shown();
+            }
+        }
+    }
+    if root.item.kind == "progress": Progress {
+        percent: root.item.number;
+        label: root.item.title;
+    }
+    if root.item.kind == "map": HorizontalLayout {
+        alignment: center;
+        PillMap {
+            width: 420px;
+            at-x: root.item.x;
+            at-y: root.item.y;
+            snap: root.item.checked;
+            aspect: root.item.number / 100;
+            moved(x, y) => {
+                root.act(root.item.id, 0, x + "," + y);
+            }
+        }
+    }
+}
+
+component ItemList inherits VerticalLayout {
+    in property <[Item]> items;
+    in property <[float]> bars;
+    in property <length> window-height;
+    callback act(string, int, string);
+    callback reveal(length, length);
+    spacing: 0px;
+    for item in root.items: ItemView {
+        item: item;
+        bars: root.bars;
+        window-height: root.window-height;
+        act(id, number, text) => {
+            root.act(id, number, text);
+        }
+        reveal(top, tall) => {
+            root.reveal(top, tall);
+        }
+    }
+}
+
+// A card over a dimmed window, for the few things that are a mode: moving
+// the overlay, reading one dictation, confirming "delete all".
+component Modal inherits Rectangle {
+    in property <[Item]> items;
+    in property <string> title;
+    in property <length> card-width: 520px;
+    callback act(string, int, string);
+    background: #000000a0;
+    TouchArea { }
+    keys := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                root.act("modal.close", 0, "");
+                return accept;
+            }
+            return reject;
+        }
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: min(root.card-width * Theme.scale, parent.width - 32px);
+            height: min(parent.height - 32px, card.preferred-height);
+            background: Theme.bg;
+            border-width: 1px;
+            border-color: Theme.contrast ? Theme.text : Theme.border;
+            border-radius: Theme.card-radius;
+            clip: true;
+            accessible-role: groupbox;
+            accessible-label: root.title;
+            card := VerticalLayout {
+                padding: 20px;
+                spacing: 10px;
+                Text {
+                    text: root.title;
+                    color: Theme.text;
+                    font-size: 16px * Theme.scale;
+                    font-weight: 600;
+                    accessible-role: text;
+                }
+                ItemList {
+                    items: root.items;
+                    window-height: root.height;
+                    act(id, number, text) => {
+                        root.act(id, number, text);
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component SettingsWindow inherits Window {
+    in property <[Nav]> nav;
+    in property <int> current;
+    in property <[Item]> banners;
+    in property <[Item]> items;
+    in property <[Item]> modal;
+    in property <string> modal-title;
+    in property <[float]> bars;
+    in property <bool> paused;
+    in property <string> to-copy;
+    callback act(string, int, string);
+    public function top() {
+        scroll.to-top();
+    }
+    public function copy() {
+        clip.select-all();
+        clip.copy();
+    }
+    title: "Cadent — Settings";
+    preferred-width: 940px;
+    preferred-height: 680px;
+    min-width: 640px;
+    min-height: 420px;
+    background: Theme.bg;
+    default-font-size: Theme.fs-body;
+    clip := TextInput {
+        visible: false;
+        text: root.to-copy;
+        accessible-role: none;
+    }
+    HorizontalLayout {
+        side := FocusScope {
+            width: 220px * Theme.scale;
+            accessible-role: tab-list;
+            accessible-label: "Settings sections";
+            key-pressed(event) => {
+                if (event.text == Key.DownArrow && root.current + 1 < root.nav.length) {
+                    root.act("nav", root.current + 1, "");
+                    return accept;
+                }
+                if (event.text == Key.UpArrow && root.current > 0) {
+                    root.act("nav", root.current - 1, "");
+                    return accept;
+                }
+                return reject;
+            }
+            Rectangle {
+                background: Theme.sidebar;
+                Rectangle {
+                    x: parent.width - 1px;
+                    width: 1px;
+                    background: Theme.border;
+                }
+                VerticalLayout {
+                    padding: 14px;
+                    spacing: 2px;
+                    alignment: start;
+                    Text {
+                        text: "Cadent";
+                        color: Theme.text;
+                        font-size: 17px * Theme.scale;
+                        font-weight: 700;
+                        accessible-role: none;
+                    }
+                    for entry[index] in root.nav: VerticalLayout {
+                        spacing: 2px;
+                        if entry.group != "": Rectangle {
+                            height: caps.preferred-height + 18px;
+                            caps := Text {
+                                x: 12px;
+                                y: 14px;
+                                width: parent.width - 12px;
+                                horizontal-alignment: left;
+                                text: entry.group;
+                                color: Theme.faint;
+                                font-size: Theme.fs-caps;
+                                font-weight: 600;
+                                letter-spacing: 0.6px;
+                                accessible-role: none;
+                            }
+                        }
+                        Rectangle {
+                            height: 32px * Theme.scale;
+                            border-radius: Theme.radius;
+                            background: index == root.current ? Theme.selected : pick.has-hover ? Theme.hover : transparent;
+                            border-width: Theme.contrast && index == root.current ? 1px : 0px;
+                            border-color: Theme.text;
+                            accessible-role: tab;
+                            accessible-label: entry.title;
+                            accessible-item-selectable: true;
+                            accessible-item-selected: index == root.current;
+                            accessible-item-index: index;
+                            accessible-item-count: root.nav.length;
+                            accessible-action-default => {
+                                root.act("nav", index, "");
+                            }
+                            Rectangle {
+                                visible: index == root.current;
+                                x: 0px;
+                                y: 7px;
+                                width: 3px;
+                                height: parent.height - 14px;
+                                border-radius: 1.5px;
+                                background: Theme.accent;
+                            }
+                            Text {
+                                x: 12px;
+                                width: parent.width - 16px;
+                                text: entry.title;
+                                color: index == root.current ? Theme.text : Theme.dim;
+                                font-size: Theme.fs-body;
+                                font-weight: index == root.current ? 600 : 400;
+                                vertical-alignment: center;
+                                overflow: elide;
+                                accessible-role: none;
+                            }
+                            pick := TouchArea {
+                                clicked => {
+                                    side.focus();
+                                    root.act("nav", index, "");
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Ring {
+                on: side.has-focus;
+                x: 3px;
+                y: 3px;
+                width: parent.width - 7px;
+                height: parent.height - 6px;
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            if root.banners.length > 0: Rectangle {
+                background: Theme.surface;
+                min-height: banner-list.min-height;
+                preferred-height: banner-list.preferred-height;
+                vertical-stretch: 0;
+                banner-list := VerticalLayout {
+                    padding: 10px;
+                    padding-left: 24px;
+                    padding-right: 24px;
+                    ItemList {
+                        items: root.banners;
+                        window-height: root.height;
+                        act(id, number, text) => {
+                            root.act(id, number, text);
+                        }
+                    }
+                }
+            }
+            keys := FocusScope {
+                vertical-stretch: 1;
+                focus-on-click: false;
+                focus-on-tab-navigation: false;
+                key-pressed(event) => {
+                    if (event.text == "z" && event.modifiers.control) {
+                        root.act("undo", 0, "");
+                        return accept;
+                    }
+                    if (event.text == Key.Escape) {
+                        root.act("escape", 0, "");
+                        return accept;
+                    }
+                    return reject;
+                }
+            scroll := Scroll {
+                content-height: page.preferred-height;
+                page := VerticalLayout {
+                    width: scroll.visible-width;
+                    padding-left: 24px;
+                    padding-right: 24px;
+                    padding-top: 20px;
+                    padding-bottom: 20px;
+                    alignment: start;
+                    ItemList {
+                        items: root.items;
+                        bars: root.bars;
+                        window-height: root.height;
+                        act(id, number, text) => {
+                            root.act(id, number, text);
+                        }
+                        reveal(top, tall) => {
+                            scroll.reveal(top + 20px, tall);
+                        }
+                    }
+                }
+            }
+            }
+            Rectangle {
+                vertical-stretch: 0;
+                height: 48px * Theme.scale;
+                background: Theme.surface;
+                Rectangle {
+                    height: 1px;
+                    y: 0px;
+                    background: Theme.border;
+                }
+                HorizontalLayout {
+                    padding-left: 24px;
+                    padding-right: 24px;
+                    spacing: 10px;
+                    alignment: start;
+                    VerticalLayout {
+                        alignment: center;
+                        Check {
+                            checked: root.paused;
+                            label: "Pause dictation";
+                            toggled(on) => {
+                                root.act("paused", on ? 1 : 0, "");
+                            }
+                        }
+                    }
+                    Text {
+                        text: "Pause dictation";
+                        color: Theme.text;
+                        font-size: Theme.fs-body;
+                        vertical-alignment: center;
+                        accessible-role: none;
+                    }
+                }
+            }
+        }
+    }
+    if root.modal.length > 0: Modal {
+        items: root.modal;
+        title: root.modal-title;
+        act(id, number, text) => {
+            root.act(id, number, text);
+        }
+    }
+}
+
+export component WizardWindow inherits Window {
+    in property <string> heading;
+    in property <string> dots;
+    in property <string> status;
+    in property <[Item]> items;
+    in property <[float]> bars;
+    in property <bool> can-back;
+    in property <bool> can-skip;
+    in property <bool> can-next;
+    in property <string> next-label: "Next";
+    callback act(string, int, string);
+    title: "Cadent — Setup";
+    preferred-width: 720px;
+    preferred-height: 560px;
+    min-width: 560px;
+    min-height: 420px;
+    background: Theme.bg;
+    default-font-size: Theme.fs-body;
+    FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                root.act("escape", 0, "");
+                return accept;
+            }
+            return reject;
+        }
+        VerticalLayout {
+            padding-left: 24px;
+            padding-right: 24px;
+            padding-top: 20px;
+            padding-bottom: 16px;
+            spacing: 12px;
+            HorizontalLayout {
+                vertical-stretch: 0;
+                Text {
+                    text: root.heading;
+                    color: Theme.text;
+                    font-size: Theme.fs-display;
+                    font-weight: 600;
+                    horizontal-stretch: 1;
+                    accessible-role: text;
+                }
+                Text {
+                    text: root.dots;
+                    color: Theme.faint;
+                    font-size: Theme.fs-desc;
+                    vertical-alignment: center;
+                    accessible-role: text;
+                }
+            }
+            scroll := Scroll {
+                vertical-stretch: 1;
+                content-height: page.preferred-height;
+                page := VerticalLayout {
+                    width: scroll.visible-width;
+                    padding: 0px;
+                    alignment: start;
+                    ItemList {
+                        items: root.items;
+                        bars: root.bars;
+                        window-height: root.height;
+                        act(id, number, text) => {
+                            root.act(id, number, text);
+                        }
+                        reveal(top, tall) => {
+                            scroll.reveal(top, tall);
+                        }
+                    }
+                }
+            }
+            Text {
+                vertical-stretch: 0;
+                text: root.status;
+                color: Theme.dim;
+                font-size: Theme.fs-desc;
+                wrap: word-wrap;
+                accessible-role: text;
+            }
+            HorizontalLayout {
+                vertical-stretch: 0;
+                spacing: 8px;
+                Btn {
+                    text: "Back";
+                    active: root.can-back;
+                    clicked => {
+                        root.act("back", 0, "");
+                    }
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                }
+                if root.can-skip: Btn {
+                    text: "Skip for now";
+                    clicked => {
+                        root.act("skip", 0, "");
+                    }
+                }
+                Btn {
+                    text: root.next-label;
+                    kind: "accent";
+                    active: root.can-next;
+                    clicked => {
+                        root.act("next", 0, "");
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component HistoryWindow inherits Window {
+    in property <[Item]> items;
+    in property <[Item]> modal;
+    in property <string> modal-title;
+    in property <string> to-copy;
+    callback act(string, int, string);
+    public function copy() {
+        clip.select-all();
+        clip.copy();
+    }
+    title: "Cadent — History";
+    preferred-width: 900px;
+    preferred-height: 560px;
+    min-width: 560px;
+    min-height: 360px;
+    background: Theme.bg;
+    default-font-size: Theme.fs-body;
+    clip := TextInput {
+        visible: false;
+        text: root.to-copy;
+        accessible-role: none;
+    }
+    scroll := Scroll {
+        content-height: page.preferred-height;
+        page := VerticalLayout {
+            width: scroll.visible-width;
+            padding: 20px;
+            alignment: start;
+            ItemList {
+                items: root.items;
+                window-height: root.height;
+                act(id, number, text) => {
+                    root.act(id, number, text);
+                }
+                reveal(top, tall) => {
+                    scroll.reveal(top + 20px, tall);
+                }
+            }
+        }
+    }
+    if root.modal.length > 0: Modal {
+        items: root.modal;
+        title: root.modal-title;
+        card-width: 640px;
+        act(id, number, text) => {
+            root.act(id, number, text);
+        }
+    }
+}

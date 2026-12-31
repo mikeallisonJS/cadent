@@ -7,6 +7,9 @@ license = "MIT"
 description = "Prototype of Cadent's Rust resident process (Linux, Windows and macOS)"
 publish = false
 
+[workspace]
+members = [".", "settings"]
+
 [lib]
 name = "cadent"
 path = "src/lib.rs"

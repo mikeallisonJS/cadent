@@ -1,0 +1,46 @@
+[package]
+name = "cadent-settings"
+version = "0.0.0"
+edition = "2021"
+license = "MIT"
+description = "Cadent's settings window, first-run wizard and history view: a process of their own, started on demand"
+publish = false
+
+[[bin]]
+name = "cadent-settings"
+path = "src/main.rs"
+
+[dependencies]
+raw-window-handle = "0.6"
+serde_json = { version = "1", features = ["preserve_order"] }
+slint = { version = "1.19", default-features = false, features = ["compat-1-2", "std", "backend-winit", "renderer-software", "accessibility", "raw-window-handle-06", "unstable-winit-030"] }
+
+# The library with no GPU backend where it is built that way for the
+# resident process's own checks, and with Metal on macOS, which is the only
+# way the macOS layer is built. Either way it is the build that already
+# exists, and nothing of the speech runtime is linked into the windows.
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+cadent = { path = "..", default-features = false }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+cadent = { path = "..", default-features = false, features = ["metal"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_System_Registry",
+    "Win32_System_SystemInformation",
+    "Win32_System_Time",
+    "Win32_UI_Accessibility",
+    "Win32_UI_Controls_Dialogs",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[build-dependencies]
+slint-build = "1.19"

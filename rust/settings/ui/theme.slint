@@ -1,0 +1,38 @@
+// Cadent's colours and sizes, as the program sets them: light, dark, or the
+// system's own colours under a contrast theme. Nothing here is a default to
+// rely on; `theme.rs` writes every colour before a window is shown.
+
+export global Theme {
+    in-out property <color> bg: #14111a;
+    in-out property <color> sidebar: #100d16;
+    in-out property <color> surface: #1c1726;
+    in-out property <color> border: #302943;
+    in-out property <color> text: #edeaf6;
+    in-out property <color> dim: #a79fc0;
+    in-out property <color> faint: #6f6788;
+    in-out property <color> accent: #7a5cff;
+    in-out property <color> on-accent: #ffffff;
+    in-out property <color> accent-text: #9678ff;
+    in-out property <color> accent-soft: #2a2150;
+    in-out property <color> selected: #2a2340;
+    in-out property <color> hover: #241d33;
+    in-out property <color> input: #120f18;
+    in-out property <color> warning: #ffb454;
+    in-out property <color> warning-soft: #3a2a12;
+    in-out property <color> danger: #ff6b81;
+    in-out property <color> focus: #9678ff;
+    in-out property <bool> contrast: false;
+    // The system's text size setting, 1.0 to 2.25.
+    in-out property <float> scale: 1.0;
+    // False where the system asks for no animation.
+    in-out property <bool> animate: true;
+    out property <duration> quick: animate ? 120ms : 0ms;
+    out property <length> fs-body: 14px * scale;
+    out property <length> fs-desc: 12px * scale;
+    out property <length> fs-caps: 11px * scale;
+    out property <length> fs-title: 22px * scale;
+    out property <length> fs-display: 26px * scale;
+    out property <length> control-h: 32px * scale;
+    out property <length> radius: 6px;
+    out property <length> card-radius: 10px;
+}

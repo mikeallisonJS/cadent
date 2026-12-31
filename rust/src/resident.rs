@@ -519,8 +519,8 @@ struct App {
     speech: Arc<CurrentEngine>,
     idle: Duration,
     windows: Host,
-    /// The wizard has still to be finished: no model is fetched and nothing
-    /// is dictated until it is.
+    /// The wizard has still to be finished: no model is fetched unasked,
+    /// and nothing is dictated until the wizard has fetched one.
     setup_owed: bool,
     pill_preview: bool,
 }
@@ -629,7 +629,7 @@ impl App {
             self.windows.closed(window);
             if window == Window::Settings {
                 self.capture(false);
-                self.preview_pill(false);
+                self.preview_pill(false, None);
             }
             return;
         };
@@ -661,7 +661,7 @@ impl App {
                 self.windows.tell(window, &ToWindow::Apps { apps });
             }
             ToResident::AskPermission => self.hotkey_tap.request_permission(),
-            ToResident::PreviewPill { on } => self.preview_pill(on),
+            ToResident::PreviewPill { on, at } => self.preview_pill(on, at),
             ToResident::SetupFinished { complete } => {
                 crate::info!("setup: finished, complete={complete}");
                 self.set_setup_owed(!complete);
@@ -690,17 +690,26 @@ impl App {
         self.hotkeys.capture(on);
     }
 
-    /// Show the pill where it sits while the user is moving it.
-    fn preview_pill(&mut self, on: bool) {
-        if self.pill_preview == on {
+    /// Show the pill while the user is moving it, where they have it now.
+    /// Nothing is written: the place is the config's again once this ends.
+    fn preview_pill(&mut self, on: bool, at: Option<(f64, f64)>) {
+        if !on && !self.pill_preview {
             return;
         }
         self.pill_preview = on;
+        let configured = self
+            .cfg
+            .overlay_position_custom
+            .then_some((self.cfg.overlay_anchor_x, self.cfg.overlay_anchor_y));
         if let Some(pill) = &self.pill {
             if on {
+                pill.place(at.or(configured));
                 pill.show_frame(&pill::frame(State::Recording, self.cfg.cleanup_mode, ""));
-            } else if self.recording_until.is_none() {
-                pill.show_frame(&pill::Frame::hidden());
+            } else {
+                pill.place(configured);
+                if self.recording_until.is_none() {
+                    pill.show_frame(&pill::Frame::hidden());
+                }
             }
         }
     }
@@ -1037,7 +1046,9 @@ impl App {
     }
 
     fn start(&mut self) {
-        if self.setup_owed {
+        // Until the wizard has a model there is nothing to dictate with.
+        // Once it has, the hotkey works, so its hotkey page can be tried.
+        if self.setup_owed && !self.speech_ready {
             return;
         }
         if self.cfg.paused {

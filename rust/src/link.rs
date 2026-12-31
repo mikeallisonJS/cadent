@@ -100,9 +100,11 @@ pub enum ToResident {
     },
     ListApps,
     AskPermission,
-    /// Show the pill where it would sit, while the user moves it.
+    /// Show the pill while the user moves it, at this fraction of the work
+    /// area, or where the config puts it when no place is given.
     PreviewPill {
         on: bool,
+        at: Option<(f64, f64)>,
     },
     /// The wizard closed. `complete` is false for a cancel or a skip.
     SetupFinished {
@@ -179,7 +181,11 @@ mod tests {
             },
             ToResident::ListApps,
             ToResident::AskPermission,
-            ToResident::PreviewPill { on: false },
+            ToResident::PreviewPill { on: false, at: None },
+            ToResident::PreviewPill {
+                on: true,
+                at: Some((0.25, 1.0)),
+            },
             ToResident::SetupFinished { complete: true },
         ];
         for message in to_resident {

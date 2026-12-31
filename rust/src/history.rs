@@ -166,6 +166,21 @@ impl History {
     }
 }
 
+/// For tests in other crates that need a dictation from long ago.
+pub mod testing {
+    use super::*;
+
+    /// Move the newest row this many seconds into the past.
+    pub fn age_newest(path: &Path, seconds: f64) {
+        let conn = Connection::open(path).expect("the history file opens");
+        conn.execute(
+            "UPDATE dictations SET ts = ts - ? WHERE id = (SELECT MAX(id) FROM dictations)",
+            params![seconds],
+        )
+        .expect("the row is aged");
+    }
+}
+
 /// One dictation as a window shows it. An empty `cleaned_text` means what
 /// was inserted is the raw transcript.
 #[derive(Debug, Clone, PartialEq)]
