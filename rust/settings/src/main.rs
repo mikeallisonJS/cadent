@@ -21,6 +21,8 @@ mod download;
 mod history_view;
 #[cfg(test)]
 mod keyboard;
+#[cfg(target_os = "macos")]
+mod mac_menu;
 mod panes;
 mod settings;
 mod sys;
@@ -461,10 +463,66 @@ where
     }) {
         ui.window().set_position(slint::PhysicalPosition::new(x, y));
     }
+    #[cfg(target_os = "macos")]
+    let menu_timer = {
+        let (weak, act) = (ui.as_weak(), act.clone());
+        let about_page = (std::any::TypeId::of::<S>() == std::any::TypeId::of::<settings::Settings>())
+            .then(|| settings::NAV.iter().position(|(id, _, _)| *id == "about"))
+            .flatten();
+        let timer = slint::Timer::default();
+        timer.start(
+            slint::TimerMode::SingleShot,
+            Duration::from_millis(0),
+            move || {
+                let weak = weak.clone();
+                let on_about = about_page.map(|page| {
+                    let act = act.clone();
+                    Box::new(move || act("nav", page as i32, "")) as Box<dyn Fn()>
+                });
+                mac_menu::install(
+                    Box::new(move |command, command_held| {
+                        if let Some(ui) = weak.upgrade() {
+                            press(ui.window(), command, command_held);
+                        }
+                    }),
+                    on_about,
+                );
+            },
+        );
+        timer
+    };
     ui.show()?;
     slint::run_event_loop()?;
+    #[cfg(target_os = "macos")]
+    drop(menu_timer);
     drop((meter_timer, watch_timer, shown_timer));
     Ok(())
+}
+
+/// An Edit menu's command, given to the window as the keys of its shortcut.
+/// The toolkit calls Command "control" on a Mac. When the menu was chosen
+/// with the pointer nobody is holding Command, so it is pressed for the
+/// length of the command; when the shortcut was typed, the window has seen
+/// Command and Shift go down already.
+#[cfg(target_os = "macos")]
+fn press(window: &slint::Window, command: mac_menu::Edit, command_held: bool) {
+    use slint::platform::{Key, WindowEvent};
+    let (letter, shift) = command.key();
+    let mut modifiers: Vec<SharedString> = Vec::new();
+    if !command_held {
+        modifiers.push(Key::Control.into());
+        if shift {
+            modifiers.push(Key::Shift.into());
+        }
+    }
+    for text in &modifiers {
+        let _ = window.dispatch_event_with_result(WindowEvent::KeyPressed { text: text.clone() });
+    }
+    let _ = window.dispatch_event_with_result(WindowEvent::KeyPressed { text: letter.into() });
+    let _ = window.dispatch_event_with_result(WindowEvent::KeyReleased { text: letter.into() });
+    for text in modifiers.iter().rev() {
+        let _ = window.dispatch_event_with_result(WindowEvent::KeyReleased { text: text.clone() });
+    }
 }
 
 /// For a capture where the screen cannot be read, as under a lock screen:
@@ -493,25 +551,35 @@ fn shared(text: &str) -> SharedString {
 /// machine: with `CADENT_UI_NO_ACTIVATE` set, a window opens without
 /// becoming the active one.
 fn choose_backend() {
-    if std::env::var_os("CADENT_UI_NO_ACTIVATE").is_none() {
+    let quiet = std::env::var_os("CADENT_UI_NO_ACTIVATE").is_some();
+    if !quiet && !cfg!(target_os = "macos") {
         return;
     }
-    let selector = slint::BackendSelector::new()
-        .with_winit_window_attributes_hook(|attributes| attributes.with_active(false));
+    let selector = slint::BackendSelector::new();
+    let selector = if quiet {
+        selector.with_winit_window_attributes_hook(|attributes| attributes.with_active(false))
+    } else {
+        selector
+    };
     #[cfg(target_os = "macos")]
-    let selector = selector.with_winit_event_loop_builder(quiet_event_loop());
+    let selector = selector.with_winit_event_loop_builder(mac_event_loop(quiet));
     let _ = selector.select();
 }
 
-/// On macOS a window that is not active is not enough: an app comes to the
-/// front as it starts, and brings its window with it. This is the event
-/// loop of an app that starts where it is.
+/// The event loop of a Mac app that brings its own menu bar
+/// (`mac_menu`), in place of the toolkit's, which has no Edit or Window menu.
+/// With `quiet`, it is also an app that starts where it is: on macOS a
+/// window that is not active is not enough, because an app comes to the
+/// front as it starts and brings its window with it.
 #[cfg(target_os = "macos")]
-fn quiet_event_loop() -> slint::winit_030::EventLoopBuilder {
+fn mac_event_loop(quiet: bool) -> slint::winit_030::EventLoopBuilder {
     use slint::winit_030::winit::event_loop::EventLoop;
     use slint::winit_030::winit::platform::macos::EventLoopBuilderExtMacOS;
     let mut builder = EventLoop::<slint::winit_030::SlintEvent>::with_user_event();
-    builder.with_activate_ignoring_other_apps(false);
+    builder.with_default_menu(false);
+    if quiet {
+        builder.with_activate_ignoring_other_apps(false);
+    }
     builder
 }
 

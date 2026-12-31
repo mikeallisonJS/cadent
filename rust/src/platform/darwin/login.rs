@@ -71,6 +71,11 @@ pub fn claim_single_instance() -> bool {
 /// process asks for it, so nothing else sends it by accident.
 pub const SHOW_SIGNAL: libc::c_int = libc::SIGINFO;
 
+/// The signal the status item's "About Cadent…" sends its own process, for
+/// the loop to open the About page. macOS's alone, and unused by anything
+/// else here.
+pub const ABOUT_SIGNAL: libc::c_int = libc::SIGEMT;
+
 /// Ask the Cadent that holds the lock to show its settings window.
 pub fn raise_running() -> bool {
     match holder(&lock_path()) {

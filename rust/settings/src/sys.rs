@@ -384,8 +384,14 @@ pub fn open(path: &Path, data_dir: &Path) {
 
 /// The folder of licence texts beside the program, where a package put one.
 pub fn licences_dir() -> Option<PathBuf> {
-    let beside = std::env::current_exe().ok()?.parent()?.join("licenses");
-    beside.is_dir().then_some(beside)
+    let program = std::env::current_exe().ok()?;
+    let folder = program.parent()?;
+    let beside = folder.join("licenses");
+    if beside.is_dir() {
+        return Some(beside);
+    }
+    let in_bundle = folder.parent()?.join("Resources/licenses");
+    (cfg!(target_os = "macos") && in_bundle.is_dir()).then_some(in_bundle)
 }
 
 /// Show that folder in the system's file manager.

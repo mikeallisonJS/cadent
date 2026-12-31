@@ -14,16 +14,16 @@ HERE=$(cd "$(dirname "$0")" && pwd); REPO=$(cd "$HERE/../../.." && pwd)
 APP="$OUT/Cadent Rust.app"; C="$APP/Contents"
 mkdir -p "$OUT"
 [ ! -e "$APP" ] || mv "$APP" "$OUT/previous-$(date +%s).app"
-mkdir -p "$C/MacOS/llama-server" "$C/Resources/LICENSES"
+mkdir -p "$C/MacOS/llama-server" "$C/Resources/licenses"
 cp "$REL/cadent" "$REL/cadent-speech" "$REL/cadent-settings" "$C/MacOS/"
 cp "$LLAMA/llama-server" "$C/MacOS/llama-server/"
 for lib in $(otool -L "$LLAMA/llama-server" | awk '/@rpath/{print $1}' | sed 's|@rpath/||'); do
   cp -L "$LLAMA/$lib" "$C/MacOS/llama-server/$lib"
 done
 cp "$REPO/packaging/icons/cadent.icns" "$C/Resources/cadent.icns"
-cp "$REPO/LICENSE" "$C/Resources/LICENSES/Cadent-LICENSE.txt"
-cp "$REPO/rust/LICENSES/"* "$C/Resources/LICENSES/"
-cp "$LLAMA/LICENSE" "$C/Resources/LICENSES/llama.cpp-LICENSE.txt"
+cp "$REPO/LICENSE" "$C/Resources/licenses/Cadent-LICENSE.txt"
+cp "$REPO/rust/LICENSES/"* "$C/Resources/licenses/"
+cp "$LLAMA/LICENSE" "$C/Resources/licenses/llama.cpp-LICENSE.txt"
 MINOS=$(for code in "$C"/MacOS/cadent* "$C"/MacOS/llama-server/*; do otool -l "$code" | awk '/minos/{print $2}'; done | sort -t. -k1,1n -k2,2n | tail -1)
 sed "s/@VERSION@/$VERSION/g; s/@MINOS@/$MINOS/g" "$HERE/Info.plist" > "$C/Info.plist"
 echo "the highest minimum macOS among its binaries: $MINOS"

@@ -46,7 +46,7 @@ version = "0.6"
 [target.'cfg(target_os = "macos")'.dependencies.objc2-foundation]
 version = "0.3"
 default-features = false
-features = ["std", "NSArray", "NSGeometry", "NSString", "NSURL", "NSUserDefaults"]
+features = ["std", "NSArray", "NSGeometry", "NSObject", "NSString", "NSURL", "NSUserDefaults"]
 
 [target.'cfg(target_os = "macos")'.dependencies.objc2-app-kit]
 version = "0.3"
@@ -58,6 +58,9 @@ features = [
     "NSApplication",
     "NSColor",
     "NSColorSpace",
+    "NSEvent",
+    "NSMenu",
+    "NSMenuItem",
     "NSOpenPanel",
     "NSPanel",
     "NSResponder",

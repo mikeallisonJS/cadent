@@ -100,7 +100,7 @@ fn watch_signals(events: Sender<Event>) {
                 taken_by_sigwait as extern "C" fn(libc::c_int) as libc::sighandler_t,
             )
         };
-        wanted.push(show);
+        wanted.extend([show, platform::darwin::login::ABOUT_SIGNAL]);
     }
     if test_signals {
         let menu_stand_ins = [
@@ -141,6 +141,8 @@ fn watch_signals(events: Sender<Event>) {
                 libc::SIGPROF => Event::Tray(Command::RunSetup),
                 #[cfg(target_os = "macos")]
                 platform::darwin::login::SHOW_SIGNAL => Event::Show,
+                #[cfg(target_os = "macos")]
+                platform::darwin::login::ABOUT_SIGNAL => Event::About,
                 _ => Event::Quit,
             };
             if events.send(event).is_err() {

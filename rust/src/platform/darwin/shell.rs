@@ -95,6 +95,11 @@ define_class!(
             send(Command::RunSetup);
         }
 
+        #[unsafe(method(showAbout:))]
+        fn show_about(&self, _sender: Option<&AnyObject>) {
+            unsafe { libc::kill(libc::getpid(), super::login::ABOUT_SIGNAL) };
+        }
+
         #[unsafe(method(askPermission:))]
         fn ask_permission(&self, _sender: Option<&AnyObject>) {
             send(Command::AskPermission);
@@ -176,6 +181,11 @@ fn draw(mtm: MainThreadMarker, shown: &mut Shown) {
                 item.setEnabled(false);
                 item
             }
+            Entry::About => {
+                let item = menu_item(mtm, "About Cadent…", Some(sel!(showAbout:)));
+                unsafe { item.setTarget(Some(&shown.target)) };
+                item
+            }
             Entry::Action(title, command, ticked) => {
                 let item = menu_item(mtm, title, Some(selector_for(command)));
                 unsafe { item.setTarget(Some(&shown.target)) };
@@ -193,6 +203,9 @@ pub(crate) enum Entry {
     Separator,
     /// A title, what choosing it asks for, and whether it carries a tick.
     Action(&'static str, Command, bool),
+    /// "About Cadent…": the settings window on its About page. Not one of
+    /// the tray's commands, so the process tells itself, as on Windows.
+    About,
 }
 
 /// The menu, in today's order: the status line, "Finish setup…" while the
@@ -228,6 +241,7 @@ pub(crate) fn menu_entries(view: &View, windows_installed: bool) -> Vec<Entry> {
         entries.push(Entry::Separator);
         entries.push(Entry::Action("Settings…", Command::OpenSettings, false));
         entries.push(Entry::Action("History…", Command::OpenHistory, false));
+        entries.push(Entry::About);
     }
     if let Some((label, enabled)) = view.autostart {
         entries.push(Entry::Separator);
@@ -397,6 +411,7 @@ mod tests {
                 .map(|entry| match entry {
                     Entry::Status(text) => text,
                     Entry::Separator => "-".into(),
+                    Entry::About => "About Cadent…".into(),
                     Entry::Action(title, _, ticked) => format!("{}{title}", if ticked { "✓" } else { "" }),
                 })
                 .collect()
@@ -434,6 +449,7 @@ mod tests {
                 "-",
                 "Settings…",
                 "History…",
+                "About Cadent…",
                 "-",
                 "✓Start at login",
                 "-",

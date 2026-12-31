@@ -753,11 +753,18 @@ export component Progress inherits Rectangle {
     }
 }
 
+// The bars are the last moments of the microphone's level, newest last. A
+// screen reader is given the newest, as a level out of a hundred.
 export component Meter inherits Rectangle {
     in property <[float]> bars;
+    in property <string> label: "Microphone level";
     width: 14 * 6px;
     height: 22px * Theme.scale;
-    accessible-role: none;
+    accessible-role: progress-indicator;
+    accessible-label: root.label;
+    accessible-value: root.bars.length > 0 ? round(root.bars[root.bars.length - 1] * 100) : 0;
+    accessible-value-minimum: 0;
+    accessible-value-maximum: 100;
     for level[index] in root.bars: Rectangle {
         x: index * 6px;
         width: 3px;
