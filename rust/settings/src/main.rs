@@ -540,7 +540,7 @@ where
         let (weak, snapshot) = (ui.as_weak(), slint::Timer::default());
         snapshot.start(
             slint::TimerMode::SingleShot,
-            Duration::from_millis(700),
+            Duration::from_millis(snapshot_after_ms()),
             move || {
                 if let Some(ui) = weak.upgrade() {
                     save_snapshot(ui.window(), std::path::Path::new(&file));
@@ -630,6 +630,16 @@ fn press(window: &slint::Window, command: mac_menu::Edit, command_held: bool) {
     for text in modifiers.iter().rev() {
         let _ = window.dispatch_event_with_result(WindowEvent::KeyReleased { text: text.clone() });
     }
+}
+
+/// How long a window waits before it writes its snapshot: long enough to
+/// have drawn, or as long as `CADENT_UI_SNAPSHOT_AFTER_MS` says, for a
+/// picture of what the window shows after something happened to it.
+fn snapshot_after_ms() -> u64 {
+    std::env::var("CADENT_UI_SNAPSHOT_AFTER_MS")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(700)
 }
 
 /// For a capture where the screen cannot be read, as under a lock screen:

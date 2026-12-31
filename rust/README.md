@@ -1403,8 +1403,9 @@ The third platform layer, behind the same traits: the same resident process does
 dictation loop on macOS. The sections above are the Linux and Windows prototypes and are
 unchanged. The measurements were first taken with the Mac's screen locked. It was then
 unlocked: the checks that need a window in front were run into a window the test opened, and
-the measurements were taken again. Only the microphone is still untested: its prompt is
-waiting to be answered.
+the measurements were taken again. The microphone was granted after that and is used in the
+fourth and sixth slices. The sixth slice, at the end of this section, is where the macOS
+column of `docs/research/rust-parity.md` was finished and where the by-hand list is.
 
 ### What is here
 
@@ -1419,7 +1420,7 @@ waiting to be answered.
 | App identity | The frontmost app's bundle identifier, then its executable's name (ADR 0004) | `src/platform/darwin/focus.rs` |
 | Permission | `AXIsProcessTrusted` is the one check (ADR 0002). The tap is made only once it is true, the tray says so within 2 s of a change, and the menu opens System Settings (ADR 0012) | `focus.rs`, `input.rs` |
 | Secure input | A password field in front turns a dictation into notify-only and names the app | `src/platform/darwin/focus.rs` |
-| Pill | A borderless, non-activating `NSPanel` at the status level that ignores the mouse, painting today's pill to today's measurements: the mode's glyph, a level meter that follows the microphone and sweeps while waiting, labels cut to fit, two themes, and the user's placement | `src/platform/darwin/overlay.rs`, `pill.rs` |
+| Pill | A borderless, non-activating `NSPanel` at the status level that ignores the mouse, painting today's pill to today's measurements: the mode's glyph, a level meter that follows the microphone and sweeps while waiting, labels cut to fit, two themes, the user's placement, and today's fade | `src/platform/darwin/overlay.rs` on the shared `src/pilldraw.rs` and `pill::Motion` |
 | Cleanup child | `llama-server` is ended with the resident process by a leash: a copy of the executable holding a pipe that closes when the resident process ends, however it ends | `src/platform/darwin/leash.rs` |
 | One at a time | `flock` on `cadent-rs.lock` in the data directory. A second launch sends the first `SIGINFO` and leaves | `src/platform/darwin/login.rs` |
 | Start at login | A LaunchAgent named `com.mikeallisonjs.cadent-rs`, `RunAtLoad` and no `KeepAlive`, carrying `--data-dir` | `src/platform/darwin/login.rs` |
@@ -1448,8 +1449,9 @@ Decisions made here:
   killed, never asked to quit: llama.cpp aborts in its own teardown with a Metal model open.
 - **Names of the prototype's own.** The lock file, the LaunchAgent's label and the leash
   are not today's, so an installed Cadent is neither shut out nor overwritten.
-- **The pill's arithmetic is written out a second time.** The first copy lives inside the
-  Windows layer. Hoisting both into `src/pill.rs` is for whoever can build both.
+- **The pill is the shared one.** Its arithmetic was first written out a second time here.
+  Since the sixth slice `pilldraw` paints it, as on Windows and X11, and AppKit draws only
+  the label's letters and shows the pixels.
 - **The worker closes its model on every exit path it can.** Told to unload, on a closed
   pipe (the resident process killed), and on `SIGTERM` or `SIGHUP`, where a thread waits for
   a run in flight, closes the model and exits. A worker stuck for 5 s leaves by `_exit`,
@@ -1760,20 +1762,8 @@ In tests only:
 - The key table against the chord grammar, and back.
 - The mark as a template image holding all five rasters.
 
-Not reproduced yet:
-
-- A click on the tray actually starting Cadent at login: the agent was never written where
-  macOS would run it. Whether macOS runs an unbundled, unsigned executable from an agent
-  without asking is not known.
-- Notifications: the words go to the log, as on Linux.
-- The window rectangle and the display-name lookup, which only the windows use.
-- The microphone hint after a silent capture, the Reduce Motion probe and the hardware probes.
-- A pill on any display but the one with the keyboard focus, and its animation when it
-  comes and goes.
-- A restore of anything but text after a paste. Today's macOS adapter restores text only,
-  so there was nothing more to bring over.
-- The wizard's and the banner's permission wording (ADR 0012); only the menu item is here.
-- The settings window was not built here until the fourth slice, below.
+What this slice left out was built in the slices below, or is a row of
+`docs/research/rust-parity.md` with its reason.
 
 Could not be tested:
 
@@ -1878,12 +1868,11 @@ Where a window differs from today's macOS app, and was left:
 - Outside a bundle the window's process is `cadent-settings` in the menu bar, with a Dock
   icon. Inside the bundle below both processes are "Cadent Rust" and neither has a Dock
   icon, as today's app has none.
-- While a window is in front the menu bar holds the toolkit's app menu and nothing else:
-  no Edit menu and no Window menu. Whether Cmd+C, Cmd+V, Cmd+W and Cmd+Q do what a Mac user
-  expects was not tried, since no key was pressed.
+- While a window is in front the menu bar held the toolkit's app menu and nothing else.
+  The fifth slice gave it a Mac's menus.
 - The controls are the toolkit's own drawing on every OS, not AppKit's.
-- The level meter is an element with no role in the tree on the General page and the
-  wizard's microphone page, and every line of text says it can take the focus.
+- The level meter had no role in the tree; since the fifth slice it is a progress
+  indicator named "Microphone level". Every line of text says it can take the focus.
 
 Measured (`bench/mac/pages.sh`, `windows.sh`; memory is the window's process alone):
 
@@ -1991,32 +1980,6 @@ Not done: the bundle was not copied to `/Applications`, not registered for login
 mounted and installed, and not opened from the disk image. The licence texts of `slint` and
 of the Rust crates are not in it yet; that is the Windows thread's notices work.
 
-#### What a beta beside the Python app would need, as a proposal
-
-None of this was done, and no release, signing, notarisation or tag workflow was touched.
-
-- **A tag of its own**, such as `rust-v0.9.0-beta.1`, that `tag-release.yml` does not
-  match, published as a prerelease. The bot's release PR, the changelog fragments and
-  `pyproject.toml`'s version stay the Python app's.
-- **A build job** on the macOS runner the `rust` workflow already uses: build the
-  workspace with Metal, fetch llama.cpp's release asset by a pinned tag and check its
-  SHA-256, run `build_app.sh`, then `build_dmg.py --app`.
-- **Signing from the inside out** with the Developer ID the Python app's build signs with:
-  the ten libraries, `llama-server`, the two helpers, then the bundle, all with the
-  hardened runtime. `packaging/cadent.entitlements` fits as it is for the microphone.
-  Its library-validation exemption should become unnecessary once every library carries
-  the same team's signature; that needs a build to confirm.
-- **Notarisation and stapling** of the disk image, as today's build does.
-- **Where the code sits.** `llama-server`'s libraries are in `Contents/MacOS/llama-server/`
-  because Cadent looks for the server beside its own executable. Whether notarisation
-  accepts signed libraries there was not tried; `Contents/Frameworks` is the conventional
-  place and would need the lookup to learn it.
-- **A stable identity for the grants.** With a Developer ID the Accessibility and
-  microphone grants survive an update, which an ad-hoc build's do not.
-- **Start at login** writes this bundle's executable and `--data-dir` into its own agent,
-  so the two apps can both start at login. Two Cadents with the same hotkey would both
-  dictate; the beta should say so, or default to another chord.
-
 #### Live on the unlocked desktop, once Mike said the Mac was free
 
 The screen was unlocked and the Microphone grant for T3 Code read "authorized", both
@@ -2085,16 +2048,7 @@ tested as far as a test reaches, and marked where it has not been seen working.
 
 #### A click on a notification
 
-Not built, because there is no notification on macOS to click.
-
-- The notification Windows leads to its rule from is the one for a rule Cadent learned.
-  macOS never learns a rule (ADR 0001), so that notice never fires here.
-- Cadent's other notices go to the log on macOS, and a failure is on the pill. To show
-  them as notifications macOS needs three things: an app bundle with an identifier, since
-  `UNUserNotificationCenter` has nothing to file an unbundled process under; the user's
-  permission, which is a prompt the first time and so could not be tried here; and a
-  delegate in the resident process to hear the click. A Developer ID is not needed for
-  any of it; an ad-hoc bundle can ask.
+Built in the sixth slice: `platform/darwin/notices.rs`.
 
 #### Third-party notices
 
@@ -2103,8 +2057,8 @@ it: `packaging/notices.py` for `aarch64-apple-darwin` with the Metal feature and
 `llama-server` release. It found 20 crates that only a Mac links and that publish no licence
 file in their source: the `objc2` family, `block2`, `dispatch`, `dispatch2` and
 `accesskit_macos`. Their texts are in `packaging/licenses/supplied/` with where each came
-from. One was written here: `dispatch` states MIT and its project publishes no file, so it
-has the MIT text under the author its `Cargo.toml` names.
+from. `dispatch` states MIT and its project publishes no licence file and no copyright
+line; its text is in the sixth slice.
 
 The bundle's `Contents/Resources/licenses` now holds a text for every one of the 234 crates
 linked, Cadent's own, and llama.cpp's three, 3.3 MiB in all, and the About page's link opens
@@ -2118,63 +2072,126 @@ its pinned tag and checks its SHA-256, builds the workspace with Metal, runs
 signature, and uploads the disk image as an artifact of the run. No release, no tag, no
 identity, no secret. No release, signing, notarisation, Store or tag workflow was touched.
 
-#### macOS against today's app
+### Sixth slice: the macOS column, finished
 
-`docs/research/rust-parity.md` landed during this slice, and its macOS column is now filled
-in from the runs and tests in this section: no cell says "not stated". What it shows as
-still short on a Mac:
+Every macOS cell of `docs/research/rust-parity.md` that was partial or missing was gone
+through in order. The screen was locked throughout, so nothing here sent a key or a click.
 
-- **missing**: notices as notifications (they go to the log); a signed, notarised disk
-  image; Parakeet v3, the reload of a file edited elsewhere, the hint-budget line and
-  spoken alerts, which are missing on every system.
-- **partial**: a chord recorded in the window end to end; a microphone other than the
-  default; the model downloads, never run on a Mac; start at login, never run by macOS;
-  the pill's fade; Increase Contrast, read and never switched on; a screen reader, never
-  heard.
+| macOS column | present | partial | missing | not planned | by hand | n/a |
+|---|---|---|---|---|---|---|
+| Before this slice | 96 | 13 | 7 | 19 | 0 | 5 |
+| After | 104 | 3 | 0 | 21 | 7 | 5 |
+
+Three cells are still partial, for one reason: the screen stayed locked to the end. Under
+a lock macOS shows the accessibility API a window and none of its controls, and no key may
+be posted. The checks are written and refuse to run there: `bench/mac/live-record.sh` (a
+chord recorded in the settings window through the real tap, then held, for the two hotkey
+rows) and `bench/mac/alerts.py` (the announcement a screen reader would speak). The fifth
+slice's `live_keys.py` and the accessibility trees with the meter's role wait on the same
+thing. Seven cells are **by hand**, and the list at the end of this slice is those seven.
+
+#### Built
+
+- **Notices in Notification Center** (`platform/darwin/notices.rs`), where today's app puts
+  them. From the bundle each notice is handed to `UNUserNotificationCenter`, a new one
+  taking the last one's place, and a click is handed to the resident process, which opens
+  the pane the notice leads to. macOS gives Notification Center to a bundle only, so a
+  bare executable keeps its notices in the log, and that is why no test or bench run can
+  raise the question macOS asks the first time. `CADENT_TEST_QUIET_NOTICES` keeps a bundle
+  quiet the same way for a smoke launch.
+- **The pill is the shared pill, and it fades.** `platform/darwin/pill.rs`, the Mac's own
+  copy of the pill's arithmetic, is deleted. `pilldraw` paints the capsule, glyph, meter
+  and label as it does on Windows and X11; AppKit draws the label's letters into a grey
+  bitmap and shows the finished pixels, tagged sRGB, at the display's scale.
+  `pill::Motion` moves it: 100 ms in, 180 ms out, 150 ms to a new width, recording at once,
+  and everything at once when Reduce Motion is on.
+- **About Cadent from every window.** The application menu's "About Cadent" turns the
+  settings window to its About page; in the wizard and the history window it asks the
+  resident process to open the settings window there. With "About Cadent…" in the status
+  item's menu, the page that carries Slint's attribution is one choice away from anywhere
+  Cadent has a menu. The bundle ships Slint's three licence texts:
+  `LicenseRef-Slint-Royalty-free-2.0.md`, `LicenseRef-Slint-Software-3.0.md` and
+  `GPL-3.0-only.txt`, under `Contents/Resources/licenses/crates/slint-1.19.1/LICENSES/`.
+- **A bundle is not made without its licence texts.** `build_app.sh` piped the notices
+  script through `tail`, which hid its failure: run without `cargo` on the `PATH` it laid
+  out and signed a bundle holding three licence files in place of 238 crates' texts. It
+  now stops, says so, and leaves no bundle. Found when a rebuild here did exactly that.
+- **One version.** `build_app.sh` takes the bundle's version from `rust/Cargo.toml` unless
+  one is given, and the CI row names the disk image after the bundle's.
+- **`dispatch`'s licence text is the standard one.** The `dispatch` project
+  (`github.com/SSheldon/rust-dispatch`) publishes no licence file and no copyright line;
+  its `Cargo.toml` says `license = "MIT"` and `authors = ["Steven Sheldon"]`. The text
+  shipped is SPDX's `MIT.txt` unchanged, with its placeholder line replaced by "Copyright
+  (c) Steven Sheldon". No year is given because the project states none. `SOURCES.md` says
+  where each part came from.
+
+#### Run on the Mac, and what each run read
+
+All on scratch data directories, notify-only, with a clip as the microphone unless said.
+
+| Run | What it showed |
+|---|---|
+| `bench/mac/mic-chosen.sh`, the real microphone | "MacBook Pro Microphone" opened by its name at 48,000 Hz: 1.39 s of audio from a 1.5 s hold. A name no device has: a warning, the default opened, 1.39 s again. This Mac has one input device. What the room said was not kept |
+| `bench/mac/download.sh speech` | The app's own downloader, from Hugging Face. Cancelled by the tray's stand-in at 43,469,882 bytes: the child gone, the part file kept. Started again: carried on from that byte, 475,491,840 bytes with the pinned SHA-256, loaded on Metal, a dictation in 101 ms, 8 s after the restart |
+| `bench/mac/download.sh cleanup` | The 808 MB cleanup row the same way: cancelled at 41,172,434 bytes, carried on, SHA-256 matched, `llama-server` ready on Metal in 894 ms, a cleaned dictation in 197 ms from release |
+| `bench/mac/download.sh unknown` | A cleanup file no row names: "isn't a model Cadent can download", the path it looked at, and dictation carried on raw |
+| `bench/mac/v3.sh` | Parakeet v3 fetched (485,425,504 bytes), ready on Metal in 170 ms. An English clip of 2.76 s seven times: 97 to 102 ms from release to text, median 101, the same words as v2. A German sentence of 5.33 s in 103 ms and a French one of 4.35 s in 87 ms, every word right; the German full stop came out as a comma. The two sentences were spoken into files by the system's voices (`say -o`), not through the speakers |
+| `cadent pill-fade` | The panel's opacity and width read every 10 ms. Coming up: full after 134 ms through 6 different opacities. A wider label: 137 to 252 points in 167 ms. Going: gone after 196 ms and 191 ms through 10 opacities. Recording: full at the first reading. With `CADENT_TEST_REDUCE_MOTION`: every change complete at the first reading |
+| `cadent shown-check <dir>` | The eight pill states drawn by the shared painter and saved by the view itself; looked at |
+| `bench/mac/dmg.sh` | The disk image attached read-only at a scratch mount point, hidden from the Finder: the app and the Applications link, the ad-hoc signature verified, version 0.9.0. The app run from inside the image: speech ready in 8.0 s (a first load from a new place) and cleanup in 11.0 s, one cleaned dictation, 400 ms from release. Run again from the final image at the same mount point: 0.17 s, 0.6 s and 168 ms. Nothing left running, the image detached, nothing copied to `/Applications`, no data folder made |
+| `bench/mac/elsewhere.sh` | The Vocabulary page open; another program wrote a term to `vocabulary.json`; the window's own picture two seconds later shows it and "2 terms" |
+| `bench/mac/bar1.sh` | Idle, worker unloaded: 13.3 MiB of physical footprint before a dictation and 13.9 after, 14 readings each at 10 s (`proc_pid_rusage`). It was 13.0 before notices and the shared painter were linked |
+
+The bundle is 68.2 MiB (`du`), its licences 3.3 MiB for 238 crates, and the disk image
+31,451,384 bytes (`ls`).
+
+#### Shared code this slice changed
+
+- `src/lib.rs`: `paint` and `pilldraw` build on macOS as well.
+- `src/tray.rs`: on macOS `notify` also hands the notice to Notification Center.
+- `src/platform/mod.rs`: `on_asked` gives macOS its hearer, for a click on a notice.
+- `src/resident.rs`: `SIGXFSZ` stands in for the tray's "Cancel download" under
+  `CADENT_TEST_SIGNALS`, on every Unix.
+- `src/audio.rs`: one log line naming the device a recording opened and its rate.
+- `settings/src/main.rs`: About from the application menu in every window;
+  `CADENT_UI_SNAPSHOT_AFTER_MS` chooses when a window writes its own picture.
+- `Cargo.toml`, `Cargo.lock`: `block2`, `objc2-user-notifications`, four more AppKit and
+  Foundation features, for macOS only.
+- `packaging/licenses/supplied/`: `dispatch` redone, `objc2-user-notifications` added.
+- `.github/workflows/rust.yml`: the macOS row of `package` takes the version from the bundle.
 
 #### By hand, on the Mac
 
-What only Mike can do, in one place. Nothing here was done for him, and nothing asks macOS
-for a grant until he does.
+What only Mike can do. Nothing here was done for him, and nothing asks macOS for a grant
+until he does. The bundle must be started with a scratch data directory, or it uses
+`~/Library/Application Support/Cadent Rust`:
 
-**The build from the terminal, which borrows T3 Code's grants.**
+```sh
+open --env CADENT_DATA_DIR=$HOME/bench-agentx/data-try "$HOME/bench-agentx/package/Cadent Rust.app"
+```
 
-1. Run `~/bench-agentx/target/release/cadent --data-dir ~/bench-agentx/data-try`. A
-   microphone mark appears in the menu bar. This configuration really pastes.
-2. Click the mark. The menu reads, top to bottom: a status line, "Clean up transcripts
-   (AI)", "Pause dictation", "Settings…", "History…", "About Cadent…", "Start at login",
-   "Quit". Do not choose "Start at login" here: it would write the agent for real.
-3. Click into a text editor, hold Ctrl+Cmd, say a sentence, let go. The pill appears above
-   the Dock with bars that follow the voice, and the sentence is pasted at the cursor.
-4. Choose "Settings…". With the window in front the menu bar reads Cadent, Edit, Window.
-   Type in "Add app" on App overrides; Cmd+A, Cmd+C, Cmd+V and Cmd+Z do what they do
-   anywhere; Cmd+W closes the window and the mark stays.
-5. Choose "About Cadent…": the settings window opens on About, with the Slint badge.
-6. Choose "Quit". The mark goes; Activity Monitor shows no `cadent` or `cadent-speech`.
-
-**The bundle, with grants of its own.** `~/bench-agentx/package/Cadent Rust.app` must be
-started with a scratch data directory, or it uses `~/Library/Application Support/Cadent
-Rust`: `open --env CADENT_DATA_DIR=$HOME/bench-agentx/data-try "$HOME/bench-agentx/package/
-Cadent Rust.app"`.
-
-7. The mark appears with its exclamation shape, and the menu offers "Open System
-   Settings". Choose it; in Privacy & Security, Accessibility, switch "Cadent Rust" on.
-   Within two seconds the mark changes to its ready shape.
-8. Hold Ctrl+Cmd and speak. macOS asks whether "Cadent Rust" may use the microphone, with
-   the sentence from its `Info.plist`. Before it is answered the tray still opens and Quit
-   still quits; that is the fix no test here could show against the real prompt. Allow,
-   and dictate again: the sentence is pasted.
-9. Rebuilding the bundle makes a new ad-hoc signature, and both grants are asked for again.
-
-**Settings only Mike can change.**
-
-10. System Settings, Accessibility, Display, Increase Contrast, then open Cadent's
-    settings: the window draws in the system's own colours and the Theme row says why.
-11. Reduce Motion, in the same place: the window's animations stop.
-12. VoiceOver (Cmd+F5) on Cadent's settings: each control is read with its name; the
-    sidebar as tabs, "Hotkey mode" as a pop-up button with its value, the meter as
-    "Microphone level".
-
+1. **The status item.** Click the mark in the menu bar. The menu reads: a status line,
+   "Clean up transcripts (AI)", "Pause dictation", "Open System Settings", "Settings…",
+   "History…", "About Cadent…", "Start at login", "Quit".
+2. **Accessibility.** Choose "Open System Settings" and switch "Cadent Rust" on. Within
+   two seconds the mark changes to its ready shape.
+3. **The microphone.** Click into a text editor, hold Ctrl+Cmd and speak. macOS asks
+   whether "Cadent Rust" may use the microphone; before it is answered the menu still opens
+   and Quit still quits. Allow, and dictate again: the pill fades in above the Dock, its
+   bars follow the voice, and the sentence is pasted.
+4. **Notifications.** Quit, and start again with `data-auto` in place of `data-try`; that
+   folder inserts nowhere. Dictate: macOS asks whether "Cadent Rust" may send
+   notifications. Allow, and dictate again: "Cadent — nothing inserted" appears as a
+   notification.
+5. **Start at login.** Choose it in the menu, log out and in: the mark is back. Choose it
+   again to remove the agent.
+6. **Increase Contrast** (System Settings, Accessibility, Display), then "Settings…": the
+   window draws in the system's own colours and the Theme row says why.
+7. **Reduce Motion**, in the same place: the pill appears and goes at once.
+8. **VoiceOver** (Cmd+F5) on the settings window: each control is read with its name, the
+   meter as "Microphone level", and "Removed …" is spoken when a vocabulary term is removed.
+9. **Signing, notarisation, a release, the merge.** Rebuilding the bundle makes a new
+   ad-hoc signature, and macOS asks for steps 2 to 4 again; a Developer ID ends that.
 ## Linux, second slice
 
 The Linux layer brought level with what the resident process now does, and run on a desktop.

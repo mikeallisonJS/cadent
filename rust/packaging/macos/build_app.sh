@@ -25,7 +25,9 @@ for lib in $(otool -L "$LLAMA/llama-server" | awk '/@rpath/{print $1}' | sed 's|
 done
 cp "$REPO/packaging/icons/cadent.icns" "$C/Resources/cadent.icns"
 python3 "$REPO/rust/packaging/notices.py" "$C/Resources/licenses" --target aarch64-apple-darwin \
-  --cargo-arg=--no-default-features --cargo-arg=--features=cadent/metal --llama-server "$LLAMA" | tail -2
+  --cargo-arg=--no-default-features --cargo-arg=--features=cadent/metal --llama-server "$LLAMA" > "$OUT/notices.log" 2>&1 \
+  || { tail -5 "$OUT/notices.log" >&2; echo "the licence texts could not be gathered; no bundle was made" >&2; mv "$APP" "$OUT/failed-$(date +%s).app"; exit 1; }
+tail -2 "$OUT/notices.log"
 MINOS=$(for code in "$C"/MacOS/cadent* "$C"/MacOS/llama-server/*; do otool -l "$code" | awk '/minos/{print $2}'; done | sort -t. -k1,1n -k2,2n | tail -1)
 sed "s/@VERSION@/$VERSION/g; s/@MINOS@/$MINOS/g" "$HERE/Info.plist" > "$C/Info.plist"
 echo "the highest minimum macOS among its binaries: $MINOS"
