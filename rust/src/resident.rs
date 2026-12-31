@@ -57,6 +57,9 @@ enum Event {
     /// and only the Windows menu has this entry so far.
     #[cfg_attr(not(windows), allow(dead_code))]
     About,
+    /// A notification was clicked. Only Windows says so yet.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    NoticeClicked,
     Quit,
 }
 
@@ -170,6 +173,7 @@ fn watch_signals(events: Sender<Event>) {
                     Signal::History => Event::Tray(Command::OpenHistory),
                     Signal::Show => Event::Show,
                     Signal::About => Event::About,
+                    Signal::Notice => Event::NoticeClicked,
                 };
                 if events.send(event).is_err() {
                     return;
@@ -540,6 +544,8 @@ struct App {
     /// and nothing is dictated until the wizard has fetched one.
     setup_owed: bool,
     pill_preview: bool,
+    /// Where a click on the notification now showing leads, if anywhere.
+    notice_leads_to: std::cell::RefCell<Option<String>>,
 }
 
 /// What changed between two readings of `config.json`, by what has to be
@@ -598,7 +604,16 @@ fn megabytes(bytes: u64) -> String {
 
 impl App {
     fn toast(&self, title: &str, body: &str, tone: Tone) {
+        self.notice_leads_to.replace(None);
         self.tray.notify(title, body, tone);
+    }
+
+    /// A notification that leads somewhere: clicking it opens the settings
+    /// window on `pane`. It is the last notification's pane that a click
+    /// opens, so a later one that leads nowhere takes this away.
+    fn toast_leading_to(&self, pane: &str, title: &str, body: &str, tone: Tone) {
+        self.toast(title, body, tone);
+        self.notice_leads_to.replace(Some(pane.to_string()));
     }
 
     fn standing(&self) -> Standing {
@@ -1244,7 +1259,8 @@ impl App {
         };
         self.store.set(&[("app_overrides", self.cfg.overrides_to_raw())]);
         self.windows.tell_all(&ToWindow::Changed);
-        self.toast(
+        self.toast_leading_to(
+            &format!("overrides:{}", learned.process),
             "Cadent — learned",
             &format!(
                 "Pasting into {} from now on (typing failed there).",
@@ -1414,6 +1430,11 @@ impl App {
             Event::Tray(Command::OpenSettings) | Event::Show => self.open_window(Window::Settings, ""),
             Event::Tray(Command::OpenHistory) => self.open_window(Window::History, ""),
             Event::About => self.open_window(Window::Settings, "about"),
+            Event::NoticeClicked => {
+                if let Some(pane) = self.notice_leads_to.take() {
+                    self.open_window(Window::Settings, &pane);
+                }
+            }
             Event::Tray(Command::RunSetup) => self.open_window(Window::Wizard, ""),
             Event::Window(window, message) => self.window_said(window, message),
             Event::Captured(keysym, down) => self
@@ -1735,6 +1756,7 @@ fn run_loop() -> i32 {
         windows,
         setup_owed: false,
         pill_preview: false,
+        notice_leads_to: std::cell::RefCell::new(None),
         policy: Policy::new(cfg.show_overlay),
         data_dir,
         cfg,

@@ -50,6 +50,7 @@ const PILL_TIMER: usize = 1;
 /// icon; a right click or the menu key arrives as `WM_CONTEXTMENU`.
 const NIN_SELECT: u32 = 0x0400;
 const NIN_KEYSELECT: u32 = 0x0401;
+const NIN_BALLOONUSERCLICK: u32 = 0x0405;
 
 const TRAY_ID: u32 = 1;
 const MENU_PAUSE: usize = 1;
@@ -452,6 +453,9 @@ unsafe extern "system" fn on_message(window: HWND, message: u32, wparam: WPARAM,
     match message {
         WM_TRAY => match lparam as u32 & 0xFFFF {
             NIN_SELECT | NIN_KEYSELECT => send_command(Command::TogglePause),
+            NIN_BALLOONUSERCLICK => {
+                super::testing::raise(std::process::id(), "notice");
+            }
             WM_CONTEXTMENU => show_menu(window),
             _ => {}
         },

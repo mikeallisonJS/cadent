@@ -2,7 +2,7 @@
 //! platform's facts, what the resident process last said, and the few things
 //! a window does that reach outside itself.
 
-use cadent::config::Config;
+use cadent::config::{Config, Issue};
 use cadent::facts::{Facts, Session};
 use cadent::link::{Standing, ToResident};
 use cadent::platform::Tier;
@@ -38,6 +38,11 @@ pub struct Ctx {
     pub facts: Facts,
     pub session: Session,
     pub config: Config,
+    /// What `config.json` holds now, when somebody has edited it since it
+    /// was last read. Cadent is still running on `config`.
+    pub on_disk: Option<Config>,
+    /// Values the file holds that could not be used.
+    pub issues: Vec<Issue>,
     /// False when `config.json` is there and is not a JSON object.
     pub readable: bool,
     pub standing: Standing,
@@ -84,6 +89,31 @@ impl Ctx {
         let (store, config) = ConfigStore::open(&self.config_path(), self.default_strategy());
         self.readable = store.readable;
         self.config = config;
+        self.on_disk = None;
+        self.issues = cadent::store::read_raw(&self.config_path())
+            .map(|raw| cadent::config::issues(&Value::Object(raw), self.default_strategy()))
+            .unwrap_or_default();
+    }
+
+    /// Look at the file without taking it up: an edit made outside Cadent is
+    /// shown, and applies when Cadent next reads the file.
+    pub fn peek(&mut self) {
+        let Some(raw) = cadent::store::read_raw(&self.config_path()) else {
+            return;
+        };
+        let raw = Value::Object(raw);
+        let on_disk = cadent::config::parse(&raw);
+        self.issues = cadent::config::issues(&raw, self.default_strategy());
+        self.on_disk = (!cadent::config::differences(&self.config, &on_disk).is_empty()).then_some(on_disk);
+    }
+
+    /// The fields somebody changed in the file outside Cadent, with the
+    /// value each has there.
+    pub fn divergence(&self) -> Vec<(String, String)> {
+        self.on_disk
+            .as_ref()
+            .map(|on_disk| cadent::config::differences(&self.config, on_disk))
+            .unwrap_or_default()
     }
 
     /// Write these fields and nothing else, read the file back, and tell the
@@ -164,6 +194,8 @@ pub mod testing {
             facts: facts::facts(os, &session),
             session,
             config: Config::default(),
+            on_disk: None,
+            issues: Vec::new(),
             readable: true,
             standing: Standing {
                 speech_ready: true,

@@ -301,6 +301,7 @@ where
                 return;
             };
             change(&mut state);
+            state.ctx.peek();
             let mut system = sys::appearance();
             if let Some(scale) = forced_scale {
                 system.text_scale = scale;
@@ -525,6 +526,8 @@ fn main() -> Result<(), slint::PlatformError> {
         facts: facts::facts(Os::current(), &arguments.session),
         session: arguments.session.clone(),
         config: Config::default(),
+        on_disk: None,
+        issues: Vec::new(),
         readable: true,
         standing: Standing {
             speech_ready: false,

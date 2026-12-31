@@ -300,6 +300,72 @@ fn parse_overrides(raw: Option<&Value>) -> Vec<AppOverride> {
     out
 }
 
+/// A value in `config.json` that could not be used, and what is used instead.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Issue {
+    pub field: String,
+    pub file_value: String,
+    pub used: String,
+}
+
+/// A value as a notice shows it: text bare, anything else as JSON writes it.
+fn shown(value: &Value) -> String {
+    match value {
+        Value::String(text) => text.clone(),
+        other => other.to_string(),
+    }
+}
+
+fn same(field: &str, file: &Value, used: &Value) -> bool {
+    if file == used {
+        return true;
+    }
+    if let (Some(a), Some(b)) = (file.as_f64(), used.as_f64()) {
+        return !file.is_boolean() && !used.is_boolean() && a == b;
+    }
+    field == "injection_method"
+        && file
+            .as_str()
+            .is_some_and(|name| Some(canonical_strategy(name)) == used.as_str())
+}
+
+/// Every field the file sets to something Cadent could not use: a name that
+/// is not one of the choices, a chord that does not parse, text where a
+/// number goes. The file is left as it is; the window says so.
+pub fn issues(raw: &Value, platform_default_strategy: &str) -> Vec<Issue> {
+    parse(raw)
+        .to_raw(platform_default_strategy)
+        .iter()
+        .filter(|(field, _)| *field != "app_overrides")
+        .filter_map(|(field, used)| {
+            let file = raw.get(field)?;
+            (!same(field, file, used)).then(|| Issue {
+                field: field.clone(),
+                file_value: shown(file),
+                used: shown(used),
+            })
+        })
+        .collect()
+}
+
+/// The fields in which two configs differ, with the second one's value, as
+/// a notice shows them.
+pub fn differences(running: &Config, on_disk: &Config) -> Vec<(String, String)> {
+    let (running, on_disk) = (running.to_raw("type"), on_disk.to_raw("type"));
+    on_disk
+        .iter()
+        .filter(|(field, value)| running.get(*field) != Some(value))
+        .map(|(field, value)| {
+            let value = if field == "app_overrides" {
+                "a different list".to_string()
+            } else {
+                shown(value)
+            };
+            (field.clone(), value)
+        })
+        .collect()
+}
+
 pub fn parse(raw: &Value) -> Config {
     let mut cfg = Config::default();
     if let Some(v) = string(raw, "hotkey") {
@@ -461,6 +527,63 @@ pub const SEED_EDITING: &str = "Edit this file freely. Cadent preserves your edi
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_value_the_file_holds_that_cannot_be_used_is_reported_with_what_is_used() {
+        let raw = json!({
+            "hotkey_mode": "sometimes",
+            "theme": "sepia",
+            "llm_runtime": "cuda",
+            "min_hold_ms": "soon",
+            "cleanup_hotkey": "<ctrl>+<nonsense>",
+            "paused": "yes",
+            "stt_model": "parakeet-tdt-0.6b-v2",
+            "min_hold_ms_unknown": 4,
+        });
+        let found = issues(&raw, "type");
+        let by_field = |field: &str| found.iter().find(|issue| issue.field == field).cloned();
+        assert_eq!(
+            by_field("hotkey_mode"),
+            Some(Issue {
+                field: "hotkey_mode".into(),
+                file_value: "sometimes".into(),
+                used: "tap_or_hold".into()
+            })
+        );
+        assert_eq!(by_field("theme").unwrap().used, "system");
+        assert_eq!(by_field("llm_runtime").unwrap().used, "auto");
+        assert_eq!(by_field("min_hold_ms").unwrap().used, "200");
+        assert_eq!(by_field("cleanup_hotkey").unwrap().used, "<ctrl>+<shift>+<alt>");
+        assert_eq!(by_field("paused").unwrap().file_value, "yes");
+        assert_eq!(found.len(), 6, "{found:?}");
+    }
+
+    #[test]
+    fn a_file_cadent_wrote_itself_has_nothing_to_report() {
+        let seeded = Value::Object(Config::default().to_raw("type"));
+        assert_eq!(issues(&seeded, "type"), Vec::new());
+        let by_hand = json!({"injection_method": "sendinput", "overlay_anchor_x": 1});
+        assert_eq!(issues(&by_hand, "type"), Vec::new());
+        assert_eq!(issues(&json!({}), "type"), Vec::new());
+    }
+
+    #[test]
+    fn two_configs_differ_in_the_fields_that_changed() {
+        let running = Config::default();
+        let mut on_disk = running.clone();
+        assert!(differences(&running, &on_disk).is_empty());
+        on_disk.hotkey_mode = "hold".into();
+        on_disk.min_hold_ms = 350;
+        on_disk.app_overrides.push(AppOverride::new("x.exe", "type"));
+        assert_eq!(
+            differences(&running, &on_disk),
+            vec![
+                ("hotkey_mode".to_string(), "hold".to_string()),
+                ("min_hold_ms".to_string(), "350".to_string()),
+                ("app_overrides".to_string(), "a different list".to_string()),
+            ]
+        );
+    }
 
     #[test]
     fn reads_the_keys_todays_app_writes() {

@@ -48,6 +48,13 @@ pub fn write_atomically(path: &Path, text: &str) -> std::io::Result<()> {
     std::fs::rename(&temporary, path)
 }
 
+/// The file as it is on disk now, or `None` when it is there and is not a
+/// JSON object. A file that does not exist yet is an empty object.
+pub fn read_raw(path: &Path) -> Option<Map<String, Value>> {
+    let (raw, readable) = read(path);
+    readable.then_some(raw)
+}
+
 fn read(path: &Path) -> (Map<String, Value>, bool) {
     if !path.exists() {
         return (Map::new(), true);

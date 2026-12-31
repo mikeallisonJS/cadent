@@ -43,6 +43,20 @@ pub fn snapped(x: f64, y: f64, snap: bool) -> (f64, f64) {
     )
 }
 
+/// The pane a field of `config.json` is shown on, which is where a notice
+/// about it goes. A field no pane shows is General's.
+pub fn pane_of(field: &str) -> &'static str {
+    match field {
+        "hotkey" | "hotkey_mode" | "cleanup_hotkey" | "min_hold_ms" => "hotkeys",
+        "stt_engine" | "stt_model" | "stt_device" | "cleanup_mode" | "llm_model_path" | "llm_max_tokens"
+        | "llm_runtime" => "speech",
+        "vocab_fuzzy_threshold" | "vocab_fuzzy_threshold_short" => "vocabulary",
+        "app_overrides" | "injection_method" => "overrides",
+        "history_enabled" | "history_retention_days" => "history",
+        _ => "general",
+    }
+}
+
 #[derive(Default)]
 pub struct Settings {
     pub pane: usize,
@@ -128,7 +142,43 @@ impl Settings {
         banners
     }
 
+    /// What this pane has to say about `config.json` itself: a field of its
+    /// own that was edited outside Cadent, or that holds a value Cadent
+    /// could not use. A quiet line in the pane that owns the field, never a
+    /// dialog and never a Reload button.
+    pub fn file_notes(&self, ctx: &Ctx) -> String {
+        let here = |field: &str| pane_of(field) == self.pane_id();
+        let mut notes: Vec<String> = ctx
+            .divergence()
+            .into_iter()
+            .filter(|(field, _)| here(field))
+            .map(|(field, value)| {
+                format!(
+                    "config.json was edited outside Cadent. `{field}` there is `{value}` and will apply next time you start."
+                )
+            })
+            .collect();
+        notes.extend(ctx.issues.iter().filter(|issue| here(&issue.field)).map(|issue| {
+            format!(
+                "config.json sets `{}` to `{}`, which isn't valid. Using `{}`.",
+                issue.field, issue.file_value, issue.used
+            )
+        }));
+        notes.join(" ")
+    }
+
     pub fn items(&self, ctx: &Ctx) -> Vec<Item> {
+        let notes = self.file_notes(ctx);
+        let mut items = if notes.is_empty() {
+            vec![view::blank(), view::blank()]
+        } else {
+            vec![view::notice(&notes, "", Vec::new()), view::space(view::GAP)]
+        };
+        items.extend(self.pane_items(ctx));
+        items
+    }
+
+    fn pane_items(&self, ctx: &Ctx) -> Vec<Item> {
         match self.pane_id() {
             "general" => general::build(ctx),
             "hotkeys" => self.hotkeys.build(ctx),
@@ -582,6 +632,86 @@ mod tests {
         ctx.set(&[("overlay_snap", json!(false))]);
         settings.act(&mut ctx, "map", 0, "0.51,0.98");
         assert_eq!(find(&settings.modal(&ctx).1, "map").x, 0.51);
+    }
+
+    #[test]
+    fn an_edit_made_outside_cadent_is_shown_quietly_in_the_pane_that_owns_the_field() {
+        let (mut ctx, log) = ctx("settings-divergence");
+        let mut settings = Settings::new(&mut ctx, "hotkeys");
+        assert_eq!(settings.file_notes(&ctx), "");
+        let shape = settings.items(&ctx).len();
+        let mut raw = raw_config(&ctx);
+        raw["hotkey_mode"] = json!("hold");
+        raw["theme"] = json!("dark");
+        std::fs::write(ctx.config_path(), raw.to_string()).unwrap();
+        ctx.peek();
+        assert_eq!(
+            settings.file_notes(&ctx),
+            "config.json was edited outside Cadent. `hotkey_mode` there is `hold` and will apply next time you start."
+        );
+        let items = settings.items(&ctx);
+        assert_eq!(items[0].kind, "notice");
+        assert!(items[0].actions.is_empty(), "no Reload button");
+        assert_eq!(items.len(), shape);
+        assert_eq!(
+            find(&items, "hotkey_mode").chosen(),
+            "tap_or_hold",
+            "Cadent is still running on what it read"
+        );
+        settings.act(&mut ctx, "nav", 0, "");
+        assert!(settings.file_notes(&ctx).contains("`theme` there is `dark`"));
+        assert!(log.borrow().told.is_empty(), "looking tells nobody anything");
+        settings.told(&mut ctx, ToWindow::Changed);
+        assert_eq!(
+            settings.file_notes(&ctx),
+            "",
+            "once Cadent has read the file there is nothing to say"
+        );
+        assert_eq!(find(&settings.items(&ctx), "theme").chosen(), "dark");
+    }
+
+    #[test]
+    fn a_value_the_file_holds_that_is_not_valid_is_reported_in_its_own_pane() {
+        let (mut ctx, _) = ctx("settings-sanitize");
+        let mut raw = raw_config(&ctx);
+        raw["hotkey_mode"] = json!("sometimes");
+        raw["history_retention_days"] = json!("a while");
+        std::fs::write(ctx.config_path(), raw.to_string()).unwrap();
+        ctx.reload();
+        let mut settings = Settings::new(&mut ctx, "hotkeys");
+        assert_eq!(
+            settings.file_notes(&ctx),
+            "config.json sets `hotkey_mode` to `sometimes`, which isn't valid. Using `tap_or_hold`."
+        );
+        settings.act(&mut ctx, "nav", 5, "");
+        assert_eq!(
+            settings.file_notes(&ctx),
+            "config.json sets `history_retention_days` to `a while`, which isn't valid. Using `0`."
+        );
+        settings.act(&mut ctx, "nav", 0, "");
+        assert_eq!(settings.file_notes(&ctx), "");
+        settings.act(&mut ctx, "nav", 1, "");
+        settings.act(&mut ctx, "hotkey_mode", 0, "");
+        assert_eq!(
+            settings.file_notes(&ctx),
+            "",
+            "choosing a value puts a valid one in the file"
+        );
+    }
+
+    #[test]
+    fn every_field_has_a_pane_for_its_notice() {
+        for (field, pane) in [
+            ("hotkey", "hotkeys"),
+            ("stt_model", "speech"),
+            ("app_overrides", "overrides"),
+            ("history_retention_days", "history"),
+            ("theme", "general"),
+            ("something_new", "general"),
+        ] {
+            assert_eq!(pane_of(field), pane);
+            assert!(NAV.iter().any(|(id, _, _)| *id == pane));
+        }
     }
 
     #[test]
