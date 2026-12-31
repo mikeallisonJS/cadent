@@ -932,7 +932,7 @@ beside `cadent.exe`. Start it as before:
 & 'C:\Users\djmik\cadent-bench-scratch\rs-win\try\cadent.exe' --data-dir 'C:\Users\djmik\cadent-bench-scratch\rs-win\try\data'
 ```
 
-Right-click its tray icon for "Settings…" and "History…". Starting it a second time with
+Right-click its tray icon for "Settings…", "History…" and "About Cadent…". Starting it a second time with
 the same command opens the settings window too. "Run setup wizard" on the General page
 opens the wizard. Everything it writes is under `try\data`.
 
@@ -943,6 +943,201 @@ licence covers a desktop app at no cost and asks for attribution: an "About Slin
 in the app or a notice where it is distributed. Cadent is MIT. Nothing here adds the
 attribution; it is a decision to make before this ships, and the toolkit note did not
 raise it.
+
+### Fourth slice: the licence, the gaps, and a package
+
+#### `slint`'s licence
+
+Undecided, and Mike's to decide. `docs/research/settings-window-toolkit.md` now sets out the
+three options from the texts in the pinned crate. So that the royalty-free one stays open
+without more work, the settings window has an **About** page carrying `slint`'s own
+`AboutSlint` widget, the Windows tray has "About Cadent…" which opens it, and the package
+ships the three licence texts. The entry is not a `tray::Command`: every tray matches those
+exhaustively, and adding one here would have stopped the macOS tray compiling, so the
+Windows menu raises a named event of the prototype's own. The Linux and macOS trays do not
+have the entry yet.
+
+#### Gaps closed
+
+- **The two notices about `config.json`.** A pane says, in a quiet line with no Reload
+  button, when a field of its own was edited in the file outside Cadent ("`hotkey_mode`
+  there is `hold` and will apply next time you start") and when the file holds a value
+  Cadent could not use ("sets `theme` to `sepia`, which isn't valid. Using `system`").
+  `config::issues` and `config::differences` find them; the window looks at the file once a
+  second. One difference from today: a change made in a window makes the resident process
+  read the whole file again, so an outside edit applies then and not only at the next start.
+- **The "learned" notification leads to its rule.** Clicking it opens App overrides with the
+  rule selected. On Windows; the other trays report no click yet.
+- **The history row on the way from release to text.** Today's app writes the row before it
+  inserts the text, on purpose: `history.py` says a crash in the middle of inserting must
+  never lose a transcript, and the notice after a failed insertion says "the transcript is
+  in History". That order is kept. What cost the time was opening the file for the write,
+  not the write. The file is now opened when the key goes down, held in write-ahead mode
+  with `synchronous = NORMAL`, and closed once the outcome is recorded. Cadent crashing
+  cannot lose the row; the machine losing power in the same instant can lose that one row,
+  where SQLite's default would not. Today's app reads a write-ahead file as it is.
+- **`llama-server` on the CPU.** It kept a second copy of the model in private memory.
+  llama.cpp repacks the weights into a layout of its own by default (`--repack`), which
+  copies them out of the mapped file. The CPU rung now passes `--no-repack`.
+  `--load-mode mmap` alone changed nothing.
+- **The downloader retries.** A dropped connection is tried again within the run, asking
+  only for what is missing, after 1, 2, 4 and 8 seconds; five tries in a row that bring
+  nothing end it. A cancel during a wait is honoured at once, and a failed checksum is not
+  fetched again.
+- **One pill module.** The X11 pill compiled `platform/win32/paint.rs` by path and repeated
+  the Windows pill's layout. The painter is now `src/paint.rs` and the look
+  (`Bars`, `Layout`, the glyphs, the themes, `painted`) is `src/pilldraw.rs`, used by both
+  with the display's scale as an argument. `platform/x11_pill.rs` keeps its window, its
+  fonts and thin wrappers at scale 1.
+
+#### Measured in the fourth slice
+
+| | Before | After |
+|---|---|---|
+| `llama-server` on the CPU, Qwen3 4B, after six cleanups | 2,364 MiB private, 2,515 MiB commit | 681 MiB private, 828 MiB commit |
+| The same, time for a cleanup | 0.88 to 1.61 s over two runs | 0.75 to 1.63 s over two runs; answers identical |
+| `history.add`, the write before insertion | 2.8 ms median, 3.4 ms at worst | 0.03 ms median, 0.65 ms at worst |
+| Release to text less the engine, in the resident process | 2 to 3 ms | 1 ms |
+
+The CPU figure is beside today's 743 MiB on beast. The history figure is beast's NVMe;
+the Linux thread measured 11 to 50 ms for the same write on its machine and is the one to
+say what it is there now.
+
+#### A Windows package, built and not installed
+
+`packaging/windows/build.ps1` assembles the directory of files and compiles
+`packaging/windows/cadent-rust.iss` to an unsigned installer. Nothing was installed, signed
+or published.
+
+`cadent-rust.iss` is `packaging/cadent.iss` with the identity changed and nothing else: the
+same per-user install with no prompt for rights, the same optional login task, the same
+"stop it before replacing files", the same question about data on uninstall. The identity:
+
+| | Today's Cadent | The Rust preview |
+|---|---|---|
+| AppId | `{55891DD6-…}` | `{8C0B6C1E-5A0D-4F57-9C1B-6E2F3D7A41B2}` |
+| Name | Cadent | Cadent (Rust preview) |
+| Install folder | `%LOCALAPPDATA%\Programs\Cadent` | `%LOCALAPPDATA%\Programs\Cadent Rust` |
+| Data folder | `%LOCALAPPDATA%\Cadent` | `%LOCALAPPDATA%\Cadent Rust`, compiled in (`CADENT_DATA_NAME`) |
+| Executable | `Cadent.exe` | `CadentRust.exe` |
+| Login entry | `Cadent` | `Cadent (Rust prototype)` |
+| Single instance | its own | `Local\Cadent-rs-single-instance` |
+
+The executable's name matters: today's installer and uninstaller stop `Cadent.exe` by image
+name, and image names do not tell upper case from lower, so a `cadent.exe` would have been
+killed by them. The preview's uninstaller stops only `CadentRust.exe`; the worker, the
+windows and the cleanup server end with it, and `llama-server.exe` is never named, because
+other people's programs have that name too.
+
+What is in it:
+
+| Part | Files | Unpacked | In the installer |
+|---|---|---|---|
+| Resident process (`CadentRust.exe`) | 1 | 3.0 MiB | 1.2 MiB |
+| Speech worker (`cadent-speech.exe`, with the engine and Vulkan) | 1 | 52.6 MiB | 7.6 MiB |
+| Windows (`cadent-settings.exe`) | 1 | 14.7 MiB | 5.6 MiB |
+| `llama-server` (23 of the release's 53 files, and the C++ runtime) | 26 | 58.4 MiB | 12.2 MiB |
+| Visual C++ runtime beside the executables | 3 | 0.7 MiB | 0.2 MiB |
+| Licences | 578 | 3.2 MiB | under 0.1 MiB |
+| **All of it** | **610** | **132.6 MiB** | **28.4 MiB installer** |
+
+Today's v0.8.0 installer is 107 MB. The per-part installer figures are each part compressed
+alone; the installer compresses them together and adds Setup itself.
+
+What the installer would write, read from the script and not from running it: the 610
+files under `%LOCALAPPDATA%\Programs\Cadent Rust` with its uninstaller; a Start menu
+shortcut, "Cadent (Rust preview)"; its own uninstall entry under the user's registry; and,
+only if the task is ticked, the `Cadent (Rust prototype)` value under the user's `Run` key.
+On first run the app makes `%LOCALAPPDATA%\Cadent Rust`.
+
+**Models.** None ships, as today. The speech model downloads at first run through the
+wizard (475 MB, or 135 MB for the small row), and the cleanup model when cleanup is first
+switched on (2.5 GB for the default row).
+
+The assembled directory was run in place on a scratch data directory: `CadentRust.exe`
+found the worker and the windows beside it, dictated, opened the settings window and left
+nothing running, and the trimmed `llama-server` started.
+
+Found while packaging, and not solved:
+
+- **The speech worker needs the Vulkan loader.** `cadent-speech.exe` imports
+  `vulkan-1.dll`. Graphics drivers install it, so a PC with a working GPU driver has it; a
+  PC or VM without one cannot start the worker at all, CPU rung included. Shipping the
+  loader beside the worker (it is Apache-2.0) or loading it only when the GPU rung is tried
+  would fix it. Neither is done, and beast cannot show the failure.
+- **The licence folder is generous.** `crate_licenses.py` walks `cargo metadata`, which
+  lists a crate when any feature could pull it in, so 326 crates are named where fewer are
+  linked. 16 of them ship no licence file of their own in their source, `accesskit` among
+  them; their licence is named in `CRATES.txt` and their text would have to be added by
+  hand.
+- **The version is 0.0.0** and the mark is today's.
+
+#### What a beta beside the Python app would need (a proposal)
+
+None of this was touched: the release, signing, Store and tag workflows are as they were.
+
+1. **A build job.** `build-installer.yml`'s shape with three steps replaced: build `rust/`
+   with the `vulkan` feature in place of PyInstaller (the runner needs the Vulkan SDK, which
+   `rust.yml` avoids today by building without it); fetch a pinned llama.cpp release and
+   check its hash; run `packaging/windows/build.ps1`.
+2. **Signing as today**, on both sides of Inno Setup: the three executables and the
+   `llama-server` files before, the installer after. `scripts/sign_windows.py` takes paths
+   and would not need changing. Until it is signed the installer gets SmartScreen's warning.
+3. **A version.** The crates say 0.0.0. A beta needs one that the release PR can bump, and
+   a decision on whether it follows the Python app's numbers or has its own line.
+4. **Its own channel.** A pre-release on GitHub and its own R2 path, never the Store
+   submission URL: the Store entry is the Python app's, and this is a different AppId.
+5. **A tag that cannot be mistaken** for the Python app's `v*`, which triggers today's
+   build: `rust-v*`, say, with `tag-release.yml` and `build-installer.yml` left matching
+   only `v*`.
+6. **The Vulkan loader and the licence texts** above, settled first.
+7. **`slint`'s licence decided**, and if it is the royalty-free one, "About Cadent…" in the
+   Linux and macOS trays.
+8. **A way across.** The preview has its own data folder, so a tester starts empty. Whether
+   it should offer to copy `config.json`, the vocabulary, snippets and history from an
+   installed Cadent is a product decision; nothing reads that folder now.
+
+#### Run live on beast, once the foreground was free
+
+The Windows Security prompt that held beast's foreground through the second and third
+slices was gone. `bench/win/live2.ps1` ran the checks it had blocked, into windows it opened
+itself and no others, with the prototype's own chords (Ctrl+Alt+F9, F10 and F8) so that a
+Cadent on Ctrl+Win was not set off. It waits until nobody has touched the machine for two
+minutes, checks that its own window has the focus immediately before each send, and stops
+sending if anybody else touches the machine; three attempts were turned away by that rule
+before one ran through. The clipboard was saved first and put back last.
+
+Ran, and passed (15 checks):
+
+- **Both chords through the real keyboard hook.** Holding Ctrl+Alt+F9 and letting go typed
+  the transcript into the text box; a tap of Ctrl+Alt+F10 turned cleanup on and a second
+  turned it off.
+- **Typing**, including accents, a dash, CJK and an emoji, whole.
+- **Paste with the clipboard restored**: a rule that says paste pasted, and the clipboard
+  held what it held before.
+- **A rule learned from a typing failure**: typing was made to come up short
+  (`CADENT_TEST_TYPING_FAILS`, since the text box itself takes typed keys), the paste
+  landed, the rule was written as learned, and the next dictation pasted at once.
+- **The "learned" notification's click** opens App overrides on that rule. The click was
+  raised as the event the tray raises for one, not made on the notification.
+- **Tab on a live screen**: on the Hotkeys page it visits the sidebar, the dictation
+  hotkey, the mode, the cleanup hotkey, "Tell left from right" and the minimum hold, in
+  that order, and comes round.
+- **Recording a chord end to end**: the button listened, Ctrl+Alt+F8 was pressed, and the
+  chord was written to `config.json` and bound by the resident process without a restart.
+- **The file dialog**: "Choose a file…" opened the system dialog, owned by the settings
+  window; closing it changed nothing.
+- **Copy in the history window** put the dictation on the clipboard.
+
+Still not run live:
+
+- **A notification on screen.** One was sent (cleanup on) with notifications enabled for
+  that run, and none could be found through UI Automation. Whether it showed, with
+  do-not-disturb or notification settings in the way, is not known.
+- **A real typing failure**, in an app that swallows synthetic keys: the failure was the
+  test switch's.
+- **Choosing a file in the dialog**, which would mean input into a system window.
+- A contrast theme, the text-size setting and a screen reader, which stay off limits.
 
 ## macOS
 
