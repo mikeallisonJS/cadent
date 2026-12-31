@@ -42,18 +42,35 @@ const READ_TIMEOUT: Duration = Duration::from_secs(1);
 /// `config.json`: an opaque credential has no place in a hand-edited file.
 pub struct TokenStore {
     path: PathBuf,
+    scope: &'static str,
 }
 
+const SCOPE_KEY: &str = "granted_for";
+/// What an input session asks the desktop for. KDE honours a restore token
+/// only for a session that asks for exactly what the token was granted for.
+pub const KEYBOARD: &str = "keyboard";
+pub const KEYBOARD_AND_CLIPBOARD: &str = "keyboard+clipboard";
+
 impl TokenStore {
-    pub fn new(data_dir: &Path) -> Self {
+    pub fn new(data_dir: &Path, scope: &'static str) -> Self {
         TokenStore {
             path: data_dir.join(TOKENS_FILENAME),
+            scope,
         }
     }
 
     pub fn get(&self) -> Option<String> {
         let text = std::fs::read_to_string(&self.path).ok()?;
         let raw: serde_json::Value = serde_json::from_str(&text).ok()?;
+        if let Some(granted_for) = raw.get(SCOPE_KEY).and_then(|v| v.as_str()) {
+            if granted_for != self.scope {
+                crate::info!(
+                    "portal: the saved grant was for {granted_for} and this run needs {}; the desktop has to be asked again",
+                    self.scope
+                );
+                return None;
+            }
+        }
         raw.get(TOKEN_KEY)?
             .as_str()
             .filter(|s| !s.is_empty())
@@ -73,7 +90,11 @@ impl TokenStore {
                 .truncate(true)
                 .mode(0o600)
                 .open(&tmp)?;
-            file.write_all(serde_json::json!({ TOKEN_KEY: token }).to_string().as_bytes())?;
+            file.write_all(
+                serde_json::json!({ TOKEN_KEY: token, SCOPE_KEY: self.scope })
+                    .to_string()
+                    .as_bytes(),
+            )?;
             std::fs::rename(&tmp, &self.path)
         })();
         if let Err(e) = written {
@@ -183,6 +204,9 @@ impl PortalInput {
                 return;
             };
             let callback = self.state.lock().unwrap().on_shortcut.clone();
+            if std::env::var_os("CADENT_LOG_SHORTCUTS").is_some() {
+                crate::info!("portal: {member} {id}");
+            }
             if let Some(callback) = callback {
                 callback(&id, member == "Activated");
             }
@@ -804,16 +828,20 @@ impl Clipboard for MemoryClipboard {
     }
 }
 
-/// Wayland gives a background client no portal for "which window is focused".
-/// Today's app asks KWin's window-management protocol; the prototype does not,
-/// so per-app overrides never match on these tiers.
+/// The focused app is the compositor's app id where Plasma offers its
+/// window-management protocol to this client, and `unknown` elsewhere: Wayland
+/// has no portal for it. Per-app overrides only match where it is known.
 struct PortalFocusedApp {
     grants: Option<Arc<PortalInput>>,
+    windows: Option<super::plasma_windows::PlasmaWindows>,
 }
 
 impl FocusedApp for PortalFocusedApp {
     fn name(&self) -> String {
-        "unknown".into()
+        self.windows
+            .as_ref()
+            .and_then(|windows| windows.focused_app_id())
+            .unwrap_or_else(|| "unknown".into())
     }
 
     fn permission_granted(&self) -> bool {
@@ -930,7 +958,14 @@ pub fn create(
     let portal_clipboard = (paste == Some(Paste::Portal)).then(|| PortalClipboard::new(portal.clone()));
     let grants = PortalInput::new(
         portal,
-        TokenStore::new(data_dir),
+        TokenStore::new(
+            data_dir,
+            if portal_clipboard.is_some() {
+                KEYBOARD_AND_CLIPBOARD
+            } else {
+                KEYBOARD
+            },
+        ),
         remote_desktop,
         portal_clipboard.clone(),
     );
@@ -945,6 +980,15 @@ pub fn create(
         None => Arc::new(MemoryClipboard::default()),
     };
     let grants = hotkey_available.then_some(grants);
+    let windows = super::plasma_windows::PlasmaWindows::connect();
+    crate::info!(
+        "platform: focused app {}",
+        if windows.is_some() {
+            "from the compositor"
+        } else {
+            "unknown: the compositor does not offer its window list to this client"
+        }
+    );
     Ok(Platform {
         capabilities,
         keyboard: Arc::new(PortalKeyboard {
@@ -953,6 +997,7 @@ pub fn create(
         clipboard,
         focused_app: Arc::new(PortalFocusedApp {
             grants: grants.clone(),
+            windows,
         }),
         hotkey_tap: Arc::new(PortalHotkeyTap {
             grants,
@@ -970,7 +1015,7 @@ pub fn press_keys(combo: &str, hold: Duration) -> i32 {
     let outcome = (|| -> Result<(), String> {
         let portal = Portal::connect()?;
         let scratch = std::env::temp_dir().join(format!("cadent-press-keys-{}", std::process::id()));
-        let input = PortalInput::new(portal, TokenStore::new(&scratch), true, None);
+        let input = PortalInput::new(portal, TokenStore::new(&scratch, KEYBOARD), true, None);
         input.open_input()?;
         let deadline = Instant::now() + Duration::from_secs(60);
         while input.input_session().is_none() {
@@ -1004,5 +1049,30 @@ pub fn press_keys(combo: &str, hold: Duration) -> i32 {
             eprintln!("press-keys: {e}");
             1
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_token_is_offered_only_to_a_session_that_asks_for_what_it_was_granted_for() {
+        let dir = std::env::temp_dir().join(format!("cadent-tokens-{}", std::process::id()));
+        let keyboard = TokenStore::new(&dir, KEYBOARD);
+        assert_eq!(keyboard.get(), None);
+        keyboard.put("abc");
+        assert_eq!(keyboard.get().as_deref(), Some("abc"));
+        assert_eq!(TokenStore::new(&dir, KEYBOARD_AND_CLIPBOARD).get(), None);
+        std::fs::write(
+            dir.join(TOKENS_FILENAME),
+            r#"{"remote_desktop": "from today's app"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            TokenStore::new(&dir, KEYBOARD_AND_CLIPBOARD).get().as_deref(),
+            Some("from today's app")
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

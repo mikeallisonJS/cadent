@@ -116,15 +116,6 @@ impl View {
             setup_owed: false,
         }
     }
-
-    #[cfg(target_os = "linux")]
-    pub(crate) fn pause_label(&self) -> &'static str {
-        if self.paused {
-            "Resume dictation"
-        } else {
-            "Pause dictation"
-        }
-    }
 }
 
 /// Where the tray has no notification of its own yet, the words go to the

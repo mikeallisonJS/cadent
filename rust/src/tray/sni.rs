@@ -2,7 +2,7 @@
 
 use super::{silhouette, Command, View};
 use ksni::blocking::TrayMethods;
-use ksni::menu::{MenuItem, StandardItem};
+use ksni::menu::{CheckmarkItem, MenuItem, StandardItem};
 use std::sync::mpsc::Sender;
 
 /// Panels draw the tray at 22 to 48 pixels; the two smallest rasters are for
@@ -58,70 +58,80 @@ impl ksni::Tray for Item {
     }
 
     fn menu(&self) -> Vec<MenuItem<Self>> {
-        let send = |command: Command| {
-            Box::new(move |item: &mut Item, _token: Option<String>| {
-                let _ = item.commands.send(command);
+        let windows = crate::uihost::window_executable().is_file();
+        entries(&self.view, windows)
+            .into_iter()
+            .map(|entry| match entry {
+                Entry::Status(label) => StandardItem {
+                    label,
+                    enabled: false,
+                    ..Default::default()
+                }
+                .into(),
+                Entry::Separator => MenuItem::Separator,
+                Entry::Action(label, command) => StandardItem {
+                    label: label.into(),
+                    activate: Box::new(move |item: &mut Item, _token: Option<String>| {
+                        let _ = item.commands.send(command);
+                    }),
+                    ..Default::default()
+                }
+                .into(),
+                Entry::Tick(label, checked, command) => CheckmarkItem {
+                    label: label.into(),
+                    checked,
+                    activate: Box::new(move |item: &mut Item, _token: Option<String>| {
+                        let _ = item.commands.send(command);
+                    }),
+                    ..Default::default()
+                }
+                .into(),
             })
-        };
-        let mut items: Vec<MenuItem<Self>> = vec![
-            StandardItem {
-                label: self.view.status.clone(),
-                enabled: false,
-                ..Default::default()
-            }
-            .into(),
-            MenuItem::Separator,
-            StandardItem {
-                label: self.view.pause_label().into(),
-                activate: send(Command::TogglePause),
-                ..Default::default()
-            }
-            .into(),
-        ];
-        items.insert(
-            2,
-            StandardItem {
-                label: if self.view.cleanup {
-                    "Stop cleaning up transcripts (AI)".into()
-                } else {
-                    "Clean up transcripts (AI)".into()
-                },
-                activate: send(Command::ToggleCleanup),
-                ..Default::default()
-            }
-            .into(),
-        );
-        if self.view.downloading {
-            items.push(
-                StandardItem {
-                    label: "Cancel download".into(),
-                    activate: send(Command::CancelDownload),
-                    ..Default::default()
-                }
-                .into(),
-            );
-        }
-        if self.view.permission_owed {
-            items.push(
-                StandardItem {
-                    label: "Ask my desktop".into(),
-                    activate: send(Command::AskPermission),
-                    ..Default::default()
-                }
-                .into(),
-            );
-        }
-        items.push(MenuItem::Separator);
-        items.push(
-            StandardItem {
-                label: "Quit Cadent".into(),
-                activate: send(Command::Quit),
-                ..Default::default()
-            }
-            .into(),
-        );
-        items
+            .collect()
     }
+}
+
+#[derive(Debug, PartialEq)]
+enum Entry {
+    Status(String),
+    Separator,
+    Action(&'static str, Command),
+    Tick(&'static str, bool, Command),
+}
+
+/// Today's menu, in today's order: the status line, the two ticks, the
+/// windows where there is a program to show them, run at login, and Quit.
+/// "Ask my desktop" is the Wayland tiers' own: it is where a portal grant is
+/// asked for while there is no wizard.
+fn entries(view: &View, windows: bool) -> Vec<Entry> {
+    let mut items = vec![Entry::Status(view.status.clone()), Entry::Separator];
+    if view.setup_owed && windows {
+        items.push(Entry::Action("Finish setup…", Command::RunSetup));
+    }
+    items.push(Entry::Tick(
+        "Clean up transcripts (AI)",
+        view.cleanup,
+        Command::ToggleCleanup,
+    ));
+    items.push(Entry::Tick("Pause dictation", view.paused, Command::TogglePause));
+    if view.downloading {
+        items.push(Entry::Action("Cancel download", Command::CancelDownload));
+    }
+    if view.permission_owed {
+        items.push(Entry::Action("Ask my desktop", Command::AskPermission));
+    }
+    if windows {
+        items.push(Entry::Separator);
+        items.push(Entry::Action("Settings…", Command::OpenSettings));
+        items.push(Entry::Action("History…", Command::OpenHistory));
+    }
+    if let Some((label, enabled)) = view.autostart {
+        items.push(Entry::Separator);
+        items.push(Entry::Tick(label, enabled, Command::ToggleAutostart));
+    }
+    items.push(Entry::Separator);
+    items.push(Entry::Action("Quit", Command::Quit));
+    items
 }
 
 pub struct Tray {
@@ -155,6 +165,45 @@ impl Tray {
 mod tests {
     use super::*;
     use crate::tray::Mark;
+
+    #[test]
+    fn the_menu_is_todays_with_its_ticks() {
+        let mut view = View::starting();
+        view.status = "Cadent — ready".into();
+        view.cleanup = true;
+        view.autostart = Some(("Start at login", false));
+        assert_eq!(
+            entries(&view, false),
+            vec![
+                Entry::Status("Cadent — ready".into()),
+                Entry::Separator,
+                Entry::Tick("Clean up transcripts (AI)", true, Command::ToggleCleanup),
+                Entry::Tick("Pause dictation", false, Command::TogglePause),
+                Entry::Separator,
+                Entry::Tick("Start at login", false, Command::ToggleAutostart),
+                Entry::Separator,
+                Entry::Action("Quit", Command::Quit),
+            ]
+        );
+        view.permission_owed = true;
+        view.downloading = true;
+        view.setup_owed = true;
+        let full = entries(&view, true);
+        for label in [
+            "Finish setup…",
+            "Cancel download",
+            "Ask my desktop",
+            "Settings…",
+            "History…",
+        ] {
+            assert!(
+                full.iter()
+                    .any(|e| matches!(e, Entry::Action(l, _) if *l == label)),
+                "{label}"
+            );
+        }
+        assert!(!entries(&view, false).contains(&Entry::Action("Settings…", Command::OpenSettings)));
+    }
 
     #[test]
     fn the_panel_gets_the_three_larger_rasters_in_one_ink() {
