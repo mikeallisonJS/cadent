@@ -1555,9 +1555,9 @@ None of this was done, and no release, signing, notarisation or tag workflow was
   the same team's signature; that needs a build to confirm.
 - **Notarisation and stapling** of the disk image, as today's build does.
 - **Where the code sits.** `llama-server`'s libraries are in `Contents/MacOS/llama-server/`
-  because Cadent looks for the server beside its own executable. Notarisation accepts
-  signed code there; `Contents/Frameworks` is the conventional place and would need the
-  lookup to learn it.
+  because Cadent looks for the server beside its own executable. Whether notarisation
+  accepts signed libraries there was not tried; `Contents/Frameworks` is the conventional
+  place and would need the lookup to learn it.
 - **A stable identity for the grants.** With a Developer ID the Accessibility and
   microphone grants survive an update, which an ad-hoc build's do not.
 - **Start at login** writes this bundle's executable and `--data-dir` into its own agent,
