@@ -5,20 +5,55 @@
 //! on macOS), and nothing open while no dictation is in progress.
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::mpsc::{channel, Sender};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use crate::speech::SAMPLE_RATE;
 
 enum Command {
-    Start,
+    Start(u64),
     Stop(Sender<Vec<f32>>),
+}
+
+/// How long a release waits for a microphone that has not opened yet. An
+/// open that takes longer is one the OS is holding, as macOS does while its
+/// permission prompt is up, and the dictation is given up so that the loop
+/// can go on taking the tray's commands.
+const OPEN_PATIENCE: Duration = Duration::from_millis(1500);
+
+/// Dictations are numbered, so that the thread which opens the microphone
+/// and the loop which gives up on it agree about which one they mean.
+#[derive(Default)]
+struct Progress {
+    asked: AtomicU64,
+    opened: AtomicU64,
+    given_up: AtomicU64,
 }
 
 pub struct Recorder {
     commands: Sender<Command>,
     level: Level,
+    progress: Arc<Progress>,
+}
+
+/// A microphone that is open, until it is asked for what it heard.
+trait Tape {
+    fn finish(self) -> Vec<f32>;
+}
+
+impl Tape for Capture {
+    fn finish(self) -> Vec<f32> {
+        let Capture {
+            _stream,
+            samples,
+            rate,
+        } = self;
+        drop(_stream);
+        let raw = std::mem::take(&mut *samples.lock().unwrap());
+        resample(&raw, rate, SAMPLE_RATE)
+    }
 }
 
 /// The loudness of the most recent buffer, as RMS, for whoever draws a meter.
@@ -168,37 +203,40 @@ impl Recorder {
     }
 
     pub fn new(device: Option<String>, max_seconds: u32) -> Recorder {
-        let (commands, inbox) = channel::<Command>();
         let max_samples = max_seconds as usize * SAMPLE_RATE as usize;
+        Recorder::over(move |level| open(device.as_deref(), max_samples, level))
+    }
+
+    /// A recorder over anything that opens a microphone.
+    fn over<T: Tape + 'static>(open: impl Fn(&Level) -> Result<T, String> + Send + 'static) -> Recorder {
+        let (commands, inbox) = channel::<Command>();
         let level = Level::default();
         let heard = level.clone();
+        let progress = Arc::new(Progress::default());
+        let seen = progress.clone();
         std::thread::Builder::new()
             .name("cadent-audio".into())
             .spawn(move || {
-                let mut capture: Option<Capture> = None;
+                let mut capture: Option<T> = None;
                 for command in inbox {
                     match command {
-                        Command::Start => {
+                        Command::Start(dictation) => {
                             capture = None;
                             heard.set(0.0);
-                            match open(device.as_deref(), max_samples, &heard) {
+                            if seen.given_up.load(Ordering::SeqCst) >= dictation {
+                                continue;
+                            }
+                            match open(&heard) {
                                 Ok(opened) => capture = Some(opened),
                                 Err(err) => crate::warn!("audio: could not open the microphone: {err}"),
                             }
+                            seen.opened.store(dictation, Ordering::SeqCst);
+                            if seen.given_up.load(Ordering::SeqCst) >= dictation {
+                                capture = None;
+                            }
                         }
                         Command::Stop(reply) => {
-                            let samples = match capture.take() {
-                                Some(Capture {
-                                    _stream,
-                                    samples,
-                                    rate,
-                                }) => {
-                                    drop(_stream);
-                                    let raw = std::mem::take(&mut *samples.lock().unwrap());
-                                    resample(&raw, rate, SAMPLE_RATE)
-                                }
-                                None => Vec::new(),
-                            };
+                            let samples = capture.take().map(Tape::finish).unwrap_or_default();
                             heard.set(0.0);
                             let _ = reply.send(samples);
                         }
@@ -206,7 +244,11 @@ impl Recorder {
                 }
             })
             .expect("audio thread");
-        Recorder { commands, level }
+        Recorder {
+            commands,
+            level,
+            progress,
+        }
     }
 
     pub fn level(&self) -> Level {
@@ -214,21 +256,98 @@ impl Recorder {
     }
 
     pub fn start(&self) {
-        let _ = self.commands.send(Command::Start);
+        let dictation = self.progress.asked.fetch_add(1, Ordering::SeqCst) + 1;
+        let _ = self.commands.send(Command::Start(dictation));
     }
 
+    /// What was heard. Empty when the microphone never opened, and empty
+    /// without waiting any longer when it is still being opened after
+    /// `OPEN_PATIENCE`: whatever it hears once it does open is thrown away.
     pub fn stop(&self) -> Vec<f32> {
+        let dictation = self.progress.asked.load(Ordering::SeqCst);
         let (reply, answer) = channel();
         if self.commands.send(Command::Stop(reply)).is_err() {
             return Vec::new();
         }
-        answer.recv().unwrap_or_default()
+        let deadline = Instant::now() + OPEN_PATIENCE;
+        loop {
+            if self.progress.opened.load(Ordering::SeqCst) >= dictation {
+                return answer.recv().unwrap_or_default();
+            }
+            match answer.recv_timeout(Duration::from_millis(20)) {
+                Ok(samples) => return samples,
+                Err(RecvTimeoutError::Disconnected) => return Vec::new(),
+                Err(RecvTimeoutError::Timeout) if Instant::now() < deadline => {}
+                Err(RecvTimeoutError::Timeout) => {
+                    self.progress.given_up.store(dictation, Ordering::SeqCst);
+                    crate::warn!(
+                        "audio: the microphone has not opened after {} ms; this dictation is given up. The system may be waiting for permission.",
+                        OPEN_PATIENCE.as_millis()
+                    );
+                    return Vec::new();
+                }
+            }
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{resample, rms, Level};
+    use super::{resample, rms, Level, Recorder, Tape, OPEN_PATIENCE};
+    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::sync::Arc;
+    use std::time::{Duration, Instant};
+
+    struct Heard(Vec<f32>);
+
+    impl Tape for Heard {
+        fn finish(self) -> Vec<f32> {
+            self.0
+        }
+    }
+
+    #[test]
+    fn a_release_gets_what_an_open_microphone_heard() {
+        let recorder = Recorder::over(|_| Ok(Heard(vec![0.5; 4])));
+        recorder.start();
+        assert_eq!(recorder.stop(), vec![0.5; 4]);
+        assert!(recorder.stop().is_empty(), "nothing is open after a stop");
+    }
+
+    #[test]
+    fn a_microphone_that_will_not_open_does_not_hold_the_loop() {
+        let opens = Arc::new(AtomicU32::new(0));
+        let counted = opens.clone();
+        let recorder = Recorder::over(move |_| {
+            let slow = counted.fetch_add(1, Ordering::SeqCst) == 0;
+            if slow {
+                std::thread::sleep(OPEN_PATIENCE * 3);
+            }
+            Ok(Heard(vec![0.25; 2]))
+        });
+        recorder.start();
+        let released = Instant::now();
+        assert!(recorder.stop().is_empty());
+        let waited = released.elapsed();
+        assert!(waited >= OPEN_PATIENCE && waited < OPEN_PATIENCE + Duration::from_millis(600));
+        recorder.start();
+        assert!(
+            recorder.stop().is_empty(),
+            "a press made while the first open hangs is given up too"
+        );
+        std::thread::sleep(OPEN_PATIENCE * 2);
+        recorder.start();
+        assert_eq!(
+            recorder.stop(),
+            vec![0.25; 2],
+            "once the device answers, dictation works again"
+        );
+        assert_eq!(
+            opens.load(Ordering::SeqCst),
+            2,
+            "the press that was given up never opened it"
+        );
+    }
 
     #[test]
     fn the_level_is_the_rms_of_what_was_last_heard() {

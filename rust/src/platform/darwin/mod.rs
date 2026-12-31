@@ -9,6 +9,7 @@
 mod ffi;
 mod focus;
 mod input;
+pub mod leash;
 mod pasteboard;
 pub mod shell;
 pub mod testing;
@@ -56,7 +57,15 @@ fn block_resident_signals() {
     unsafe {
         let mut set: libc::sigset_t = std::mem::zeroed();
         libc::sigemptyset(&mut set);
-        for signal in [libc::SIGTERM, libc::SIGINT, libc::SIGUSR1, libc::SIGUSR2] {
+        for signal in [
+            libc::SIGTERM,
+            libc::SIGINT,
+            libc::SIGUSR1,
+            libc::SIGUSR2,
+            libc::SIGWINCH,
+            libc::SIGURG,
+            libc::SIGIO,
+        ] {
             libc::sigaddset(&mut set, signal);
         }
         libc::pthread_sigmask(libc::SIG_BLOCK, &set, std::ptr::null_mut());

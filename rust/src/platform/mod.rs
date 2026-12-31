@@ -296,6 +296,19 @@ pub fn host(resident_loop: impl FnOnce() -> i32 + Send + 'static) -> i32 {
     resident_loop()
 }
 
+/// Work a platform does in a copy of the executable, named by its first
+/// argument. `None` when the arguments ask for no such thing.
+pub fn helper(args: &[String]) -> Option<i32> {
+    #[cfg(target_os = "macos")]
+    if let [name, pid] = args {
+        if name == darwin::leash::ARGUMENT {
+            return Some(darwin::leash::hold(pid.parse().unwrap_or(0)));
+        }
+    }
+    let _ = args;
+    None
+}
+
 /// Tie a child's life to this process's and keep the OS from slowing it,
 /// where the platform can do that from outside the child. What comes back
 /// holds the tie; dropping it ends the child. A worker that Cadent wrote
@@ -304,7 +317,9 @@ pub fn host(resident_loop: impl FnOnce() -> i32 + Send + 'static) -> i32 {
 pub fn adopt_child(child: &std::process::Child) -> Option<Box<dyn std::any::Any + Send>> {
     #[cfg(windows)]
     return win32::adopt_child(child);
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    return darwin::leash::adopt(child);
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = child;
         None

@@ -87,6 +87,9 @@ fn take_data_dir(args: &mut Vec<String>) {
 fn main() {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     take_data_dir(&mut args);
+    if let Some(code) = cadent::platform::helper(&args) {
+        std::process::exit(code);
+    }
     let code = match (driver(&args), args.first()) {
         (Some(code), _) => code,
         (None, Some(other)) => {

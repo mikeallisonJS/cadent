@@ -67,15 +67,32 @@ fn block_signals(signals: &[libc::c_int]) -> libc::sigset_t {
     }
 }
 
+/// A signal the system ignores by default is thrown away as it arrives, even
+/// while it is blocked, unless it has a handler. This one is never run: the
+/// signal stays blocked, and `sigwait` takes it.
+#[cfg(unix)]
+extern "C" fn taken_by_sigwait(_signal: libc::c_int) {}
+
 /// SIGTERM and SIGINT end the loop cleanly, so the worker closes its model.
 /// With `CADENT_TEST_SIGNALS` set, SIGUSR1 and SIGUSR2 stand in for the
-/// hotkey going down and up, which is how the bench drives a dictation.
+/// hotkey going down and up, which is how the bench drives a dictation, and
+/// SIGWINCH, SIGURG and SIGIO for the tray's cleanup, pause and login items.
 #[cfg(unix)]
 fn watch_signals(events: Sender<Event>) {
     let test_signals = std::env::var_os("CADENT_TEST_SIGNALS").is_some();
     let mut wanted = vec![libc::SIGTERM, libc::SIGINT];
     if test_signals {
+        let menu_stand_ins = [libc::SIGWINCH, libc::SIGURG, libc::SIGIO];
+        for signal in menu_stand_ins {
+            unsafe {
+                libc::signal(
+                    signal,
+                    taken_by_sigwait as extern "C" fn(libc::c_int) as libc::sighandler_t,
+                )
+            };
+        }
         wanted.extend([libc::SIGUSR1, libc::SIGUSR2]);
+        wanted.extend(menu_stand_ins);
     }
     let set = block_signals(&wanted);
     let _ = std::thread::Builder::new()
@@ -88,6 +105,9 @@ fn watch_signals(events: Sender<Event>) {
             let event = match signal {
                 libc::SIGUSR1 => Event::Chord(Action::Start, Instant::now()),
                 libc::SIGUSR2 => Event::Chord(Action::Stop, Instant::now()),
+                libc::SIGWINCH => Event::Tray(Command::ToggleCleanup),
+                libc::SIGURG => Event::Tray(Command::TogglePause),
+                libc::SIGIO => Event::Tray(Command::ToggleAutostart),
                 _ => Event::Quit,
             };
             if events.send(event).is_err() {

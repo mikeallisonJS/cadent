@@ -9,6 +9,9 @@
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(code) = cadent::platform::helper(&args) {
+        std::process::exit(code);
+    }
     let code = match args.first().map(String::as_str) {
         Some("--worker") => cadent::speech::worker::serve(),
         Some("bench") => cadent::bench::run(&args[1..]),
