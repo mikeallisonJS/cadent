@@ -215,7 +215,7 @@ jobs:
         run: |
           $llama = (Get-ChildItem "$env:RUNNER_TEMP\llama-server" -Recurse -Filter llama-server.exe | Select-Object -First 1).DirectoryName
           rust\packaging\windows\build.ps1 -Out "$env:GITHUB_WORKSPACE\rust-package" `
-            -LlamaServer $llama -Iscc "${{ steps.inno.outputs.iscc }}" -Version 0.0.0
+            -LlamaServer $llama -Iscc "${{ steps.inno.outputs.iscc }}"
 
       - name: Show what the speech worker needs to start (Windows)
         if: matrix.system == 'windows'

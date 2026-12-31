@@ -2,10 +2,12 @@
 # Builds the Rust preview of Cadent with an identity of its own, assembles the directory of files an installer wraps, and, when Inno Setup is given,
 # compiles packaging\windows\cadent-rust.iss to an unsigned installer. It installs nothing, signs nothing and publishes nothing.
 # Run from a shell that can build rust\ with the `vulkan` feature (cargo, the Vulkan SDK, a C++ toolchain).
-param([Parameter(Mandatory)][string]$Out, [string]$LlamaServer = '', [string]$LlamaLicense = '', [string]$Iscc = '', [string]$Version = '0.0.0', [switch]$NoBuild,
+param([Parameter(Mandatory)][string]$Out, [string]$LlamaServer = '', [string]$LlamaLicense = '', [string]$Iscc = '', [string]$Version = '', [switch]$NoBuild,
   [string]$DataName = 'Cadent Rust')
 $ErrorActionPreference = 'Stop'
 $rust = (Resolve-Path "$PSScriptRoot\..\..").Path; $repo = (Resolve-Path "$rust\..").Path
+# One number for the installer, its file name and the About page: the crate's.
+if (-not $Version) { $Version = (Select-String -Path "$rust\Cargo.toml" -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value }
 $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { "$rust\target" }
 if (-not $NoBuild) {
   # The data folder's name is compiled in, so this build can never open an installed Cadent's settings, history or models.

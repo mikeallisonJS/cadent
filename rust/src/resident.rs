@@ -1099,6 +1099,11 @@ impl App {
         // Until the wizard has a model there is nothing to dictate with.
         // Once it has, the hotkey works, so its hotkey page can be tried.
         if self.setup_owed && !self.speech_ready {
+            self.toast(
+                "Cadent — setup isn't finished",
+                "Pick 'Finish setup…' from the tray menu to choose a speech model. Dictation is off until then.",
+                Tone::Information,
+            );
             return;
         }
         if self.cfg.paused {
