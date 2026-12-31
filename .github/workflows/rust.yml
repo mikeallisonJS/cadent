@@ -247,8 +247,10 @@ jobs:
         run: |
           (cd rust && cargo build --release --locked --workspace --no-default-features --features metal)
           rust/packaging/macos/build_app.sh rust/target/release "$RUNNER_TEMP/llama/llama-b13842" \
-            "$GITHUB_WORKSPACE/rust-package/app" 0.0.0
-          python3 scripts/build_dmg.py --version 0.0.0 --app "rust-package/app/Cadent Rust.app" \
+            "$GITHUB_WORKSPACE/rust-package/app"
+          version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' \
+            "rust-package/app/Cadent Rust.app/Contents/Info.plist")
+          python3 scripts/build_dmg.py --version "$version" --app "rust-package/app/Cadent Rust.app" \
             --stage "$RUNNER_TEMP/dmg" --out-dir "$GITHUB_WORKSPACE/rust-package"
           codesign --verify --deep --strict --verbose=2 "rust-package/app/Cadent Rust.app"
 

@@ -1,5 +1,5 @@
 #!/bin/sh
-# usage: build_app.sh <release-dir> <llama-dir> <out-dir> [version]
+# usage: build_app.sh <release-dir> <llama-dir> <out-dir> [version]   the version is rust/Cargo.toml's unless given
 # Lays out "Cadent Rust.app" from binaries that are already built, and signs it ad hoc. It builds nothing, downloads nothing,
 # installs nothing and looks for no signing identity. The licence texts are the shared packaging/notices.py's, which
 # needs cargo on the PATH and fails the build when a linked crate has no text.
@@ -8,8 +8,10 @@
 # The bundle has an identifier, a name and a data folder of its own, so it can sit beside an installed Cadent:
 #   com.mikeallisonjs.cadent-rs, "Cadent Rust", ~/Library/Application Support/Cadent Rust
 set -e
-REL=$1; LLAMA=$2; OUT=$3; VERSION=${4:-0.0.0}
+REL=$1; LLAMA=$2; OUT=$3
 HERE=$(cd "$(dirname "$0")" && pwd); REPO=$(cd "$HERE/../../.." && pwd)
+# One number for the bundle, the disk image's name and the About page: the crate's, unless one is given.
+VERSION=${4:-$(sed -n 's/^version *= *"\(.*\)"/\1/p' "$REPO/rust/Cargo.toml" | head -1)}
 [ -x "$REL/cadent" ] && [ -x "$REL/cadent-speech" ] && [ -x "$REL/cadent-settings" ] || { echo "no built binaries in $REL" >&2; exit 2; }
 [ -x "$LLAMA/llama-server" ] || { echo "no llama-server in $LLAMA" >&2; exit 2; }
 APP="$OUT/Cadent Rust.app"; C="$APP/Contents"
