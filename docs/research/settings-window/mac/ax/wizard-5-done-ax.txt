@@ -1,0 +1,16 @@
+Window (StandardWindow) title="Cadent — Setup" [Raise]
+  Group focusable
+    StaticText value="You're set up" focusable
+    StaticText value="Step 5 of 5" focusable
+    StaticText value="Microphone: System default
+Speech model: Fast and accurate — Parakeet v2
+Hotkey: hold Ctrl+Cmd and speak." focusable
+    StaticText value="" focusable
+    Button title="Back" focusable [Press]
+    Button title="Finish" focusable [Press]
+  Button (CloseButton) [Press]
+  Button (FullScreenButton) help="this button also has an action to zoom the window" [Press,ZoomWindow,ShowMenu]
+    Group
+      Group
+  Button (MinimizeButton) [Press]
+  StaticText value="Cadent — Setup"

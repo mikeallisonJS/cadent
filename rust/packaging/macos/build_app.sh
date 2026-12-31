@@ -1,0 +1,36 @@
+#!/bin/sh
+# usage: build_app.sh <release-dir> <llama-dir> <out-dir> [version]
+# Lays out "Cadent Rust.app" from binaries that are already built, and signs it ad hoc. It builds nothing, downloads nothing,
+# installs nothing and looks for no signing identity.
+#   <release-dir>  cargo's release directory, holding cadent, cadent-speech and cadent-settings
+#   <llama-dir>    llama.cpp's published macOS build, unpacked: llama-server, its libraries and its LICENSE
+# The bundle has an identifier, a name and a data folder of its own, so it can sit beside an installed Cadent:
+#   com.mikeallisonjs.cadent-rs, "Cadent Rust", ~/Library/Application Support/Cadent Rust
+set -e
+REL=$1; LLAMA=$2; OUT=$3; VERSION=${4:-0.0.0}
+HERE=$(cd "$(dirname "$0")" && pwd); REPO=$(cd "$HERE/../../.." && pwd)
+[ -x "$REL/cadent" ] && [ -x "$REL/cadent-speech" ] && [ -x "$REL/cadent-settings" ] || { echo "no built binaries in $REL" >&2; exit 2; }
+[ -x "$LLAMA/llama-server" ] || { echo "no llama-server in $LLAMA" >&2; exit 2; }
+APP="$OUT/Cadent Rust.app"; C="$APP/Contents"
+mkdir -p "$OUT"
+[ ! -e "$APP" ] || mv "$APP" "$OUT/previous-$(date +%s).app"
+mkdir -p "$C/MacOS/llama-server" "$C/Resources/LICENSES"
+cp "$REL/cadent" "$REL/cadent-speech" "$REL/cadent-settings" "$C/MacOS/"
+cp "$LLAMA/llama-server" "$C/MacOS/llama-server/"
+for lib in $(otool -L "$LLAMA/llama-server" | awk '/@rpath/{print $1}' | sed 's|@rpath/||'); do
+  cp -L "$LLAMA/$lib" "$C/MacOS/llama-server/$lib"
+done
+cp "$REPO/packaging/icons/cadent.icns" "$C/Resources/cadent.icns"
+cp "$REPO/LICENSE" "$C/Resources/LICENSES/Cadent-LICENSE.txt"
+cp "$REPO/rust/LICENSES/"* "$C/Resources/LICENSES/"
+cp "$LLAMA/LICENSE" "$C/Resources/LICENSES/llama.cpp-LICENSE.txt"
+MINOS=$(for code in "$C"/MacOS/cadent* "$C"/MacOS/llama-server/*; do otool -l "$code" | awk '/minos/{print $2}'; done | sort -t. -k1,1n -k2,2n | tail -1)
+sed "s/@VERSION@/$VERSION/g; s/@MINOS@/$MINOS/g" "$HERE/Info.plist" > "$C/Info.plist"
+echo "the highest minimum macOS among its binaries: $MINOS"
+plutil -lint "$C/Info.plist" >/dev/null
+for code in "$C"/MacOS/llama-server/*.dylib "$C/MacOS/llama-server/llama-server" "$C/MacOS/cadent-speech" "$C/MacOS/cadent-settings"; do
+  codesign --force --sign - "$code" 2>/dev/null
+done
+codesign --force --sign - "$APP" 2>/dev/null
+codesign --verify --deep --strict "$APP" && echo "signed ad hoc: $APP"
+du -sk "$C/MacOS/cadent" "$C/MacOS/cadent-speech" "$C/MacOS/cadent-settings" "$C/MacOS/llama-server" "$C/Resources" "$APP" | awk '{printf "%8.1f MiB  %s\n", $1/1024, $2 " " $3 " " $4}'

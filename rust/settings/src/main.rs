@@ -495,9 +495,23 @@ fn choose_backend() {
     if std::env::var_os("CADENT_UI_NO_ACTIVATE").is_none() {
         return;
     }
-    let _ = slint::BackendSelector::new()
-        .with_winit_window_attributes_hook(|attributes| attributes.with_active(false))
-        .select();
+    let selector = slint::BackendSelector::new()
+        .with_winit_window_attributes_hook(|attributes| attributes.with_active(false));
+    #[cfg(target_os = "macos")]
+    let selector = selector.with_winit_event_loop_builder(quiet_event_loop());
+    let _ = selector.select();
+}
+
+/// On macOS a window that is not active is not enough: an app comes to the
+/// front as it starts, and brings its window with it. This is the event
+/// loop of an app that starts where it is.
+#[cfg(target_os = "macos")]
+fn quiet_event_loop() -> slint::winit_030::EventLoopBuilder {
+    use slint::winit_030::winit::event_loop::EventLoop;
+    use slint::winit_030::winit::platform::macos::EventLoopBuilderExtMacOS;
+    let mut builder = EventLoop::<slint::winit_030::SlintEvent>::with_user_event();
+    builder.with_activate_ignoring_other_apps(false);
+    builder
 }
 
 fn main() -> Result<(), slint::PlatformError> {

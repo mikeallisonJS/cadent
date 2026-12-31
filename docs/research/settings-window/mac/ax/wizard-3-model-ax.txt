@@ -1,0 +1,20 @@
+Window (StandardWindow) title="Cadent — Setup" [Raise]
+  Group focusable
+    StaticText value="Speech model" focusable
+    StaticText value="Step 3 of 5" focusable
+    StaticText value="Cadent downloads one speech model from Hugging Face. After that it never touches the network to transcribe." focusable
+    StaticText value="Model" focusable
+    StaticText value="Runs on the graphics card where one works, and on the processor where it doesn't." focusable
+    PopUpButton title="Model" help="Runs on the graphics card where one works, and on the processor where it doesn't." value="Recommended, Fast and accurate — Parakeet v2, Accurate everyday dictation, and quick.  ·  475 MB" focusable [Press]
+    Button title="Download model" focusable [Press]
+    StaticText value="A speech model is already installed." focusable
+    StaticText value="" focusable
+    Button title="Back" focusable [Press]
+    Button title="Skip for now" focusable [Press]
+    Button title="Next" focusable [Press]
+  Button (CloseButton) [Press]
+  Button (FullScreenButton) help="this button also has an action to zoom the window" [Press,ZoomWindow,ShowMenu]
+    Group
+      Group
+  Button (MinimizeButton) [Press]
+  StaticText value="Cadent — Setup"

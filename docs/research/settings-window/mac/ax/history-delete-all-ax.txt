@@ -1,0 +1,13 @@
+Window (StandardWindow) title="Cadent — History" [Raise]
+  Group focusable
+    Group (ApplicationGroup) title="Delete all history" focusable
+      StaticText value="Delete all history" focusable
+      StaticText value="Delete every dictation from history? This cannot be undone." focusable
+      Button title="Cancel" focusable [Press]
+      Button title="Delete all" focusable [Press]
+  Button (CloseButton) [Press]
+  Button (FullScreenButton) help="this button also has an action to zoom the window" [Press,ZoomWindow,ShowMenu]
+    Group
+      Group
+  Button (MinimizeButton) [Press]
+  StaticText value="Cadent — History"

@@ -1,0 +1,26 @@
+Window (StandardWindow) title="Cadent — Settings" [Raise]
+  Group focusable
+    TabGroup title="Settings sections" focusable
+      RadioButton (TabButton) title="General" value="False" focusable [Press]
+      RadioButton (TabButton) title="Hotkeys" value="False" focusable [Press]
+      RadioButton (TabButton) title="Speech & cleanup" value="False" focusable [Press]
+      RadioButton (TabButton) title="Vocabulary & snippets" value="False" focusable [Press]
+      RadioButton (TabButton) title="App overrides" value="True" focusable [Press]
+      RadioButton (TabButton) title="History" value="False" focusable [Press]
+      RadioButton (TabButton) title="About" value="False" focusable [Press]
+    StaticText value="App overrides" focusable
+    StaticText value="How Cadent inserts text into each app. Overrides Cadent ships, ones it learned, and ones you wrote all look alike here." focusable
+    List title="App overrides" focusable
+    StaticText value="No app overrides. Cadent pastes into every app." focusable
+    TextField title="Add app" value="" focusable
+    Button title="Add app" focusable [Press]
+    Button title="Remove" focusable disabled [Press]
+    StaticText value="0 app overrides" focusable
+    Button title="Restore built-in overrides" focusable [Press]
+    Button title="Open config.json" focusable [Press]
+  Button (CloseButton) [Press]
+  Button (FullScreenButton) help="this button also has an action to zoom the window" [Press,ZoomWindow,ShowMenu]
+    Group
+      Group
+  Button (MinimizeButton) [Press]
+  StaticText value="Cadent — Settings"

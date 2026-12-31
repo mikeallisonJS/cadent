@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleIdentifier</key>
+	<string>com.mikeallisonjs.cadent-rs</string>
+	<key>CFBundleName</key>
+	<string>Cadent Rust</string>
+	<key>CFBundleDisplayName</key>
+	<string>Cadent Rust</string>
+	<key>CFBundleExecutable</key>
+	<string>cadent</string>
+	<key>CFBundleIconFile</key>
+	<string>cadent</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleShortVersionString</key>
+	<string>@VERSION@</string>
+	<key>CFBundleVersion</key>
+	<string>@VERSION@</string>
+	<key>LSUIElement</key>
+	<true/>
+	<key>LSMinimumSystemVersion</key>
+	<string>@MINOS@</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Cadent transcribes what you dictate while you hold the hotkey. Audio is processed on this Mac and never leaves it.</string>
+	<key>CadentDataFolder</key>
+	<string>Cadent Rust</string>
+</dict>
+</plist>

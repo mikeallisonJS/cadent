@@ -1,0 +1,31 @@
+Window (StandardWindow) title="Cadent — Settings" [Raise]
+  Group focusable
+    TabGroup title="Settings sections" focusable
+      RadioButton (TabButton) title="General" value="False" focusable [Press]
+      RadioButton (TabButton) title="Hotkeys" value="False" focusable [Press]
+      RadioButton (TabButton) title="Speech & cleanup" value="True" focusable [Press]
+      RadioButton (TabButton) title="Vocabulary & snippets" value="False" focusable [Press]
+      RadioButton (TabButton) title="App overrides" value="False" focusable [Press]
+      RadioButton (TabButton) title="History" value="False" focusable [Press]
+      RadioButton (TabButton) title="About" value="False" focusable [Press]
+    StaticText value="Speech & cleanup" focusable
+    StaticText value="SPEECH RECOGNITION" focusable
+    StaticText value="Speech model" focusable
+    StaticText value="Everything runs on this Mac. Nothing is uploaded." focusable
+    StaticText value="Speech engine restarts when you pick a model (~2 s)" focusable
+    PopUpButton title="Speech model" help="Everything runs on this Mac. Nothing is uploaded." value="Recommended, Fast and accurate — Parakeet v2, Accurate everyday dictation, and quick.  ·  475 MB" focusable [Press]
+    StaticText value="AI CLEANUP" focusable
+    StaticText value="Clean up transcripts before inserting them" focusable
+    StaticText value="A local LLM removes filler words and fixes punctuation" focusable
+    CheckBox title="Clean up transcripts before inserting them" help="A local LLM removes filler words and fixes punctuation" value="False" focusable [Press]
+    StaticText value="Cleanup model" focusable
+    StaticText value="Bigger models clean up better and take longer" focusable
+    StaticText value="The cleanup model reloads when you change this (~3 s)" focusable
+    PopUpButton title="Cleanup model" help="Bigger models clean up better and take longer" value="Recommended, Best quality — Qwen3 4B, Best cleanup quality. Adds the most delay.  ·  2.5 GB" focusable [Press]
+    Button title="Show advanced" focusable [Press]
+  Button (CloseButton) [Press]
+  Button (FullScreenButton) help="this button also has an action to zoom the window" [Press,ZoomWindow,ShowMenu]
+    Group
+      Group
+  Button (MinimizeButton) [Press]
+  StaticText value="Cadent — Settings"

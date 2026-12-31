@@ -122,8 +122,11 @@ def main():
     elements = 0
     if args.ax:
         lines = []
-        for each in attribute(AX.AXUIElementCreateApplication(process.pid), "AXWindows") or []:
-            describe(each, 0, lines)
+        for _second_look in range(2):
+            lines = []
+            for each in attribute(AX.AXUIElementCreateApplication(process.pid), "AXWindows") or []:
+                describe(each, 0, lines)
+            time.sleep(0.6)
         elements = len(lines)
         with open(args.ax, "w", encoding="utf-8") as out:
             out.write("\n".join(lines) + "\n")

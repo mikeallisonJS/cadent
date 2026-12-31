@@ -17,6 +17,7 @@ page speech settings speech
 page vocabulary settings vocabulary
 page overrides settings overrides
 page history-pane settings history
+page about settings about
 page move-overlay settings general "overlay_move,0,"
 page history history ""
 page history-detail history "" "rows,0,;rows.open,0,"
@@ -26,3 +27,4 @@ page wizard-2-basics wizard "" "" 1
 page wizard-3-model wizard "" "" 2
 page wizard-4-hotkey wizard "" "" 3
 page wizard-5-done wizard "" "" 4
+page wizard-permission wizard "" "" permission

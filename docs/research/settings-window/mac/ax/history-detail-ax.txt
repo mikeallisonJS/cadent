@@ -1,0 +1,18 @@
+Window (StandardWindow) title="Cadent — History" [Raise]
+  Group focusable
+    Group (ApplicationGroup) title="Dictation 2026-12-30 16:11" focusable
+      StaticText value="Dictation 2026-12-30 16:11" focusable
+      StaticText value="2026-12-30 16:11 · com.carriez.rustdesk · flow mode" focusable
+      StaticText value="Raw transcript" focusable
+      Button title="Copy raw transcript" focusable [Press]
+      TextArea title="Raw transcript" value="okay so like can you send me the the report by noon" focusable
+      StaticText value="Inserted text" focusable
+      Button title="Copy inserted text" focusable [Press]
+      TextArea title="Inserted text" value="Okay, so can you send me the report by noon?" focusable
+      Button title="Close" focusable [Press]
+  Button (CloseButton) [Press]
+  Button (FullScreenButton) help="this button also has an action to zoom the window" [Press,ZoomWindow,ShowMenu]
+    Group
+      Group
+  Button (MinimizeButton) [Press]
+  StaticText value="Cadent — History"

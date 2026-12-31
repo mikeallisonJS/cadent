@@ -1,0 +1,37 @@
+Window (StandardWindow) title="Cadent — Settings" [Raise]
+  Group focusable
+    TabGroup title="Settings sections" focusable
+      RadioButton (TabButton) title="General" value="False" focusable [Press]
+      RadioButton (TabButton) title="Hotkeys" value="True" focusable [Press]
+      RadioButton (TabButton) title="Speech & cleanup" value="False" focusable [Press]
+      RadioButton (TabButton) title="Vocabulary & snippets" value="False" focusable [Press]
+      RadioButton (TabButton) title="App overrides" value="False" focusable [Press]
+      RadioButton (TabButton) title="History" value="False" focusable [Press]
+      RadioButton (TabButton) title="About" value="False" focusable [Press]
+    StaticText value="Hotkeys" focusable
+    StaticText value="Dictation hotkey" focusable
+    StaticText value="Click, then press the keys you'll tap or hold to dictate" focusable
+    StaticText value="The hotkey listener restarts when you change this" focusable
+    Button title="Dictation hotkey: Ctrl+Cmd" help="Click, then press the keys you'll tap or hold to dictate" focusable disabled [Press]
+    StaticText value="Hotkey mode" focusable
+    StaticText value="Held, tapped, or either: a tap latches, a hold releases" focusable
+    StaticText value="The hotkey listener restarts when you change this" focusable
+    PopUpButton title="Hotkey mode" help="Held, tapped, or either: a tap latches, a hold releases" value="Hold to dictate" focusable [Press]
+    StaticText value="Cleanup hotkey" focusable
+    StaticText value="Click, then tap the keys that turn cleanup on or off" focusable
+    StaticText value="The hotkey listener restarts when you change this" focusable
+    Button title="Cleanup hotkey: Ctrl+Shift+Option" help="Click, then tap the keys that turn cleanup on or off" focusable disabled [Press]
+    StaticText value="Tell left from right" focusable
+    StaticText value="Record the side you press — Right Ctrl rather than either Ctrl, Left Cmd rather than either Cmd" focusable
+    CheckBox title="Tell left from right" help="Record the side you press — Right Ctrl rather than either Ctrl, Left Cmd rather than either Cmd" value="False" focusable [Press]
+    StaticText value="Minimum hold" focusable
+    StaticText value="Shorter presses are discarded rather than dictated" focusable
+    StaticText value="The hotkey listener restarts when you change this" focusable
+    Incrementor title="Minimum hold" help="Shorter presses are discarded rather than dictated — in ms" value="200" focusable [Increment,Decrement]
+    StaticText value="Start Cadent to record a hotkey here." focusable
+  Button (CloseButton) [Press]
+  Button (FullScreenButton) help="this button also has an action to zoom the window" [Press,ZoomWindow,ShowMenu]
+    Group
+      Group
+  Button (MinimizeButton) [Press]
+  StaticText value="Cadent — Settings"

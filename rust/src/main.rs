@@ -71,6 +71,10 @@ fn driver(args: &[String]) -> Option<i32> {
             Some(0)
         }
         (Some("permissions"), _) => Some(testing::permissions()),
+        (Some("data-dir"), _) => {
+            println!("{}", cadent::config::data_dir().display());
+            Some(0)
+        }
         (Some("pointer-idle-seconds"), _) => {
             println!("{:.1}", testing::pointer_idle_seconds());
             Some(0)

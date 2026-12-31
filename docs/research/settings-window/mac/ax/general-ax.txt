@@ -1,0 +1,45 @@
+Window (StandardWindow) title="Cadent — Settings" [Raise]
+  Group focusable
+    TabGroup title="Settings sections" focusable
+      RadioButton (TabButton) title="General" value="True" focusable [Press]
+      RadioButton (TabButton) title="Hotkeys" value="False" focusable [Press]
+      RadioButton (TabButton) title="Speech & cleanup" value="False" focusable [Press]
+      RadioButton (TabButton) title="Vocabulary & snippets" value="False" focusable [Press]
+      RadioButton (TabButton) title="App overrides" value="False" focusable [Press]
+      RadioButton (TabButton) title="History" value="False" focusable [Press]
+      RadioButton (TabButton) title="About" value="False" focusable [Press]
+    StaticText value="General" focusable
+    StaticText value="SETUP" focusable
+    StaticText value="Setup" focusable
+    StaticText value="Walk through microphone, model and hotkey again" focusable
+    Button title="Run setup wizard" help="Walk through microphone, model and hotkey again" focusable [Press]
+    StaticText value="BASICS" focusable
+    StaticText value="Start at login" focusable
+    StaticText value="Run Cadent when you sign in" focusable
+    CheckBox title="Start at login" help="Run Cadent when you sign in" value="False" focusable [Press]
+    StaticText value="Microphone" focusable
+    StaticText value="Which input device dictation records from" focusable
+    StaticText value="Capture retargets to the new device on the next dictation" focusable
+    PopUpButton title="Microphone" help="Which input device dictation records from" value="System default" focusable [Press]
+    StaticText value="Say something to check it" focusable
+    StaticText value="The bars follow your voice" focusable
+    Unknown focusable
+    StaticText value="Theme" focusable
+    StaticText value="Follows your Mac's Appearance setting" focusable
+    PopUpButton title="Theme" help="Follows your Mac's Appearance setting" value="Follow system" focusable [Press]
+    StaticText value="OVERLAY" focusable
+    StaticText value="Show overlay while dictating" focusable
+    StaticText value="Failures still appear, so a failed dictation is never silent" focusable
+    CheckBox title="Show overlay while dictating" help="Failures still appear, so a failed dictation is never silent" value="True" focusable [Press]
+    StaticText value="Snap to guides" focusable
+    StaticText value="Soft-snap to the centre and the bottom margin when moving it" focusable
+    CheckBox title="Snap to guides" help="Soft-snap to the centre and the bottom margin when moving it" value="True" focusable [Press]
+    StaticText value="Overlay position" focusable
+    StaticText value="Drag a stand-in pill; the real one stays click-through" focusable
+    Button title="Move overlay…" help="Drag a stand-in pill; the real one stays click-through" focusable [Press]
+  Button (CloseButton) [Press]
+  Button (FullScreenButton) help="this button also has an action to zoom the window" [Press,ZoomWindow,ShowMenu]
+    Group
+      Group
+  Button (MinimizeButton) [Press]
+  StaticText value="Cadent — Settings"

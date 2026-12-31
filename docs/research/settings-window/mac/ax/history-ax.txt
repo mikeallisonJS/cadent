@@ -1,0 +1,28 @@
+Window (StandardWindow) title="Cadent — History" [Raise]
+  Group focusable
+    TextField title="Search dictations" value="" focusable
+    Button title="Copy raw" focusable disabled [Press]
+    Button title="Copy cleaned" focusable disabled [Press]
+    Button title="Delete" focusable disabled [Press]
+    Button title="Delete all…" focusable [Press]
+    List title="Dictations" focusable
+      StaticText value="2026-12-30 16:11, com.carriez.rustdesk, flow, Okay, so can you send me the report by noon?" focusable [Pick,Press]
+      StaticText value="2026-12-30 16:10, com.carriez.rustdesk, flow, So I think we should ship it on Friday." focusable [Pick,Press]
+      StaticText value="2026-12-30 16:10, com.carriez.rustdesk, flow, Start with two cups of flour and a teaspoon of salt. Add water slowly while mixing. Let it rest for an hour. After that,…" focusable [Pick,Press]
+      StaticText value="2026-12-30 16:10, com.carriez.rustdesk, flow, Okay, draft a reply to Tom and say that I read the proposal and agree with most of it, but the timeline in section two i…" focusable [Pick,Press]
+      StaticText value="2026-12-30 16:10, com.carriez.rustdesk, flow, Note to self: The garage called and said the car needs new brake pads and a filter and it will be ready Thursday afterno…" focusable [Pick,Press]
+      StaticText value="2026-12-30 16:10, com.carriez.rustdesk, flow, For the quarterly review, I want to cover three things: first, the numbers, which are up about eight percent; then the h…" focusable [Pick,Press]
+      StaticText value="2026-12-30 16:10, com.carriez.rustdesk, flow, Okay, so here is what I want to say to the customer: first of all, thank them for their patience, then explain that the …" focusable [Pick,Press]
+      StaticText value="2026-12-30 16:10, com.carriez.rustdesk, flow, I think the best option is to keep the old database for now and migrate the users in batches so that nothing breaks on M…" focusable [Pick,Press]
+      StaticText value="2026-12-30 16:10, com.carriez.rustdesk, flow, Can you let the team know that the standup is cancelled tomorrow and instead we will do a written update in the channel …" focusable [Pick,Press]
+      StaticText value="2026-12-30 16:10, com.carriez.rustdesk, flow, I talked to Sarah and she said that the budget is fine, but we need to cut the travel line by ten percent before Friday." focusable [Pick,Press]
+      StaticText value="2026-12-30 16:10, com.carriez.rustdesk, flow, The plan is to finish the draft today and then tomorrow send it to legal and wait for their comments." focusable [Pick,Press]
+      StaticText value="2026-12-30 16:10, com.carriez.rustdesk, flow, So I was thinking that we could move the release to next week because the parser bug is still open and I want to test it…" focusable [Pick,Press]
+      StaticText value="2026-12-30 16:10, com.carriez.rustdesk, flow, I need to book a flight to Denver next week." focusable [Pick,Press]
+      StaticText value="2026-12-30 16:10, com.carriez.rustdesk, flow, the meeting moved to three o'clock" focusable [Pick,Press]
+  Button (CloseButton) [Press]
+  Button (FullScreenButton) help="this button also has an action to zoom the window" [Press,ZoomWindow,ShowMenu]
+    Group
+      Group
+  Button (MinimizeButton) [Press]
+  StaticText value="Cadent — History"

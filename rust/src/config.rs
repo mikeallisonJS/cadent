@@ -15,6 +15,36 @@ fn set(name: &str) -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
+/// The value of `CadentDataFolder` in an `Info.plist`, when it names a plain
+/// folder.
+pub fn data_folder_named_in(info_plist: &str) -> Option<String> {
+    let after_key = info_plist.split("<key>CadentDataFolder</key>").nth(1)?;
+    let value = after_key
+        .split("<string>")
+        .nth(1)?
+        .split("</string>")
+        .next()?
+        .trim();
+    (!value.is_empty() && !value.contains(['/', '<', '&']) && value != "." && value != "..")
+        .then(|| value.to_string())
+}
+
+/// An app bundle may name its own folder under Application Support, so that a
+/// build with another bundle identifier never opens the installed app's
+/// files. An executable outside a bundle, and a bundle that names nothing,
+/// use today's folder.
+fn bundle_data_folder() -> Option<String> {
+    if !cfg!(target_os = "macos") {
+        return None;
+    }
+    let executable = std::env::current_exe().ok()?.canonicalize().ok()?;
+    let contents = executable
+        .parent()
+        .filter(|dir| dir.ends_with("MacOS"))?
+        .parent()?;
+    data_folder_named_in(&std::fs::read_to_string(contents.join("Info.plist")).ok()?)
+}
+
 /// Where today's Cadent keeps its files, or `CADENT_DATA_DIR` when that is set.
 pub fn data_dir() -> PathBuf {
     if let Some(dir) = set("CADENT_DATA_DIR") {
@@ -23,9 +53,13 @@ pub fn data_dir() -> PathBuf {
     let base = if cfg!(windows) {
         set("LOCALAPPDATA").unwrap_or_else(|| set("USERPROFILE").unwrap_or_default().join("AppData/Local"))
     } else if cfg!(target_os = "macos") {
-        set("HOME")
+        let support = set("HOME")
             .unwrap_or_default()
-            .join("Library/Application Support")
+            .join("Library/Application Support");
+        if let Some(folder) = bundle_data_folder() {
+            return support.join(folder);
+        }
+        support
     } else {
         set("XDG_DATA_HOME").unwrap_or_else(|| set("HOME").unwrap_or_default().join(".local/share"))
     };
@@ -465,6 +499,20 @@ mod tests {
         assert!(parsed.app_overrides.is_empty());
         let absent = parse(&serde_json::json!({}));
         assert_eq!(absent.app_overrides.len(), if cfg!(windows) { 9 } else { 0 });
+    }
+
+    #[test]
+    fn a_bundle_names_its_data_folder_in_its_info_plist() {
+        let plist = "<dict>\n\t<key>CFBundleName</key>\n\t<string>Cadent Rust</string>\n\t<key>CadentDataFolder</key>\n\t<string>Cadent Rust</string>\n</dict>";
+        assert_eq!(data_folder_named_in(plist).as_deref(), Some("Cadent Rust"));
+        assert_eq!(
+            data_folder_named_in("<key>CFBundleName</key><string>Cadent</string>"),
+            None
+        );
+        for unsafe_name in ["../Cadent", "a/b", "", ".."] {
+            let plist = format!("<key>CadentDataFolder</key><string>{unsafe_name}</string>");
+            assert_eq!(data_folder_named_in(&plist), None, "{unsafe_name:?}");
+        }
     }
 
     #[test]
