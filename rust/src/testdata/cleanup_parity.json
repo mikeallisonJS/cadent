@@ -1799,6 +1799,12 @@ false,
 "I think we should definitely absolutely certainly ship it on Friday morning early.",
 false,
 0.0
+],
+[
+"And so, my fellow Americans, ask not what your country can do for you, ask what you can do for your country.",
+"And so my fellow Americans, ask what you can do for your country.",
+true,
+0.7428571428571429
 ]
 ],
 "sequence": [

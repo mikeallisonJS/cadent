@@ -267,6 +267,52 @@ also at the top of `rust/README.md`.
 Never met for real, though each is tested with the condition forced: an app that swallows
 typed keys, an elevated window, a second display.
 
+## A cleanup that drops a clause, which both guards accept
+
+Found by the Linux thread and reproduced on beast. It is not a difference between the two
+guards: they are the same rule and give the same answer. It is a case today's rule lets
+through, and whether that rule should change is Mike's to decide. Nothing was changed.
+
+**The clip.** `jfk.wav`, 11 seconds. Both apps hear:
+
+> And so, my fellow Americans, ask not what your country can do for you, ask what you can
+> do for your country.
+
+**With the smallest cleanup model** (Llama 3.2 1B, Q4_K_M, 808 MB), on the processor:
+
+| | What cleanup generated | What was inserted |
+|---|---|---|
+| The Rust app, through llama.cpp's `llama-server` b13842 | "And so, my fellow Americans, ask what you can do for your country." (66 characters; a clause gone) | the shorter text, four runs of four |
+| Today's app's `Cleaner`, on `llama-cpp-python` 0.3.38 | the sentence unchanged, three runs of three | the sentence unchanged |
+
+On q the same run gave 65 characters, without the first comma.
+
+**What each guard says to the shorter text.** Today's `diff_guard_ok`, called on the two
+strings: accepted. No new word; the word sequences are 0.743 alike, where the rule
+rejects below 0.5; 13 words are left of 22, a ratio of 0.591, where the rule rejects
+below 0.4. The Rust guard is that rule ported, and is held to it on 301 pairs that
+today's code answered, this one now among them
+(`cleanup::tests::it_agrees_with_todays_app`). So today's app would insert the shorter
+text too, if its model wrote it.
+
+**Why only one of them wrote it.** Not the prompt and not the sampling. The system
+prompt, the transcript tags, the token limit and temperature 0 are the same, and the two
+runtimes build the same prompt text from the model's own template apart from the
+begin-of-text marker, which `llama-server` adds when it tokenises. Fed today's prompt as
+plain text, `llama-server` still wrote the shorter sentence. What differs is the build
+of llama.cpp underneath, which is the difference the table's "Same words as today's
+cleanup" row already names. One sentence and one model show that it can happen; they do
+not show how often, or that today's runtime never does it on another sentence.
+
+**What a stricter rule would have to be**, for whoever decides: this output keeps every
+word it uses and loses nine in the middle, so only a floor on how much may be deleted
+catches it, and today's floor is 40% of the words kept. Fillers and false starts are
+deleted on purpose, which is why the floor is low.
+
+To repeat it: `rust/bench/win/guard.ps1` for the Rust app, and
+`python rust/bench/today_guard.py <model>` for today's code, in an environment with the
+`cleanup` extra; neither starts today's app.
+
 ## Bringing settings over from today's Cadent
 
 The preview package keeps its own data folder (`%LOCALAPPDATA%\Cadent Rust`), so a tester

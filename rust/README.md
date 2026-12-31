@@ -1393,6 +1393,26 @@ the frame changes, `advance` on each tick, drawing at `opacity()` and `width()` 
 `Layout::at_width`, with the platform's reduce-motion setting passed as `animate`.
 Everything else arrives through shared code.
 
+### After the sixth slice: two things found on Linux, looked at on Windows
+
+- **A cleanup that dropped a clause.** Reproduced on beast with the same model on the
+  processor: `jfk.wav` came out 66 characters long where 108 were heard, four runs of four
+  (`bench/win/guard.ps1`). Today's guard, called on the two strings, accepts it as well,
+  and the Rust guard is the same rule, now held to it on this pair too. Today's own
+  runtime, given the same model and sentence, wrote the sentence unchanged. Nothing was
+  changed; the case, both outputs and the numbers are in `docs/research/rust-parity.md`
+  for Mike to decide whether today's rule should be stricter.
+- **The focus ring.** The Linux thread gave `Ring` its control's size. Captured on Windows
+  before and after that change, by Tab into the settings window, in light and dark
+  (`bench/win/ring.ps1`): before it, Windows too drew the ring as a dot in the middle of a
+  button and a combo box, and as nothing visible round a text field; after it, a whole
+  ring round each. The sidebar's ring, which names its own size, is the same pixel for
+  pixel. So the change fixed Windows as well, and nothing more was needed. The earlier
+  Windows captures never showed it because every one was taken with the window not
+  active, where nothing has the keyboard. The pictures are
+  `docs/research/settings-window/focus-ring-before-after-light.png`, `-dark.png` and
+  `focus-ring-now.png`.
+
 ## macOS
 
 The third platform layer, behind the same traits: the same resident process does the
