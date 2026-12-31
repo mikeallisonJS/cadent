@@ -141,20 +141,17 @@ pub unsafe extern "system" fn on_notice(notification: u32, info: *mut Info) -> *
 mod tests {
     use super::*;
 
+    type Result = unsafe extern "system" fn() -> i32;
+    type Lookup = unsafe extern "system" fn() -> *const c_void;
+
     #[test]
     fn a_missing_function_says_vulkan_could_not_be_initialised() {
-        let create: unsafe extern "system" fn() -> i32 =
-            unsafe { std::mem::transmute(stand_in("vkCreateInstance")) };
+        let create = unsafe { std::mem::transmute::<*const c_void, Result>(stand_in("vkCreateInstance")) };
         assert_eq!(unsafe { create() }, VK_ERROR_INITIALIZATION_FAILED);
-        let lookup: unsafe extern "system" fn() -> *const c_void =
-            unsafe { std::mem::transmute(stand_in("vkGetInstanceProcAddr")) };
-        assert!(unsafe { lookup() }.is_null());
-        assert!(unsafe {
-            std::mem::transmute::<_, unsafe extern "system" fn() -> *const c_void>(stand_in(
-                "vkGetDeviceProcAddr",
-            ))()
+        for name in ["vkGetInstanceProcAddr", "vkGetDeviceProcAddr"] {
+            let lookup = unsafe { std::mem::transmute::<*const c_void, Lookup>(stand_in(name)) };
+            assert!(unsafe { lookup() }.is_null(), "{name}");
         }
-        .is_null());
     }
 
     #[test]
