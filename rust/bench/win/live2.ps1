@@ -39,7 +39,8 @@ function Set-Config([hashtable]$fields) { $cfg = @{ hotkey = '<ctrl>+<alt>+f9'; 
     llm_model_path = "$dir\models\llm\none.gguf"; app_overrides = @() }; foreach ($k in $fields.Keys) { $cfg[$k] = $fields[$k] }; $cfg | ConvertTo-Json -Depth 5 | Set-Content "$dir\config.json" -Encoding UTF8 }
 function Start-Resident([hashtable]$more = @{}) {
   $vars = @{ CADENT_DATA_DIR = $dir; CADENT_NO_TOASTS = '1'; CADENT_TEST_SIGNALS = '1'; CADENT_FAKE_MIC = $Clip; CADENT_LOG_TEXT = '1'; CADENT_ONLY_APP = 'cadent.exe'; CADENT_TEST_INJECTED_KEYS = '1'
-    CADENT_SETTINGS = "$bin\cadent-settings.exe"; CADENT_UI_NO_MIC = '1'; CADENT_UI_AT = '60,60' } + $more
+    CADENT_SETTINGS = "$bin\cadent-settings.exe"; CADENT_UI_NO_MIC = '1'; CADENT_UI_AT = '60,60' }
+  foreach ($k in $more.Keys) { $vars[$k] = $more[$k] }
   foreach ($k in @($vars.Keys)) { if ($null -eq $vars[$k]) { $vars.Remove($k) } }
   foreach ($k in $vars.Keys) { Set-Item "env:$k" $vars[$k] }
   $script:log = "$dir\cadent-rs.log"; Remove-Item $script:log -ErrorAction SilentlyContinue

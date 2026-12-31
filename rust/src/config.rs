@@ -9,6 +9,15 @@ use std::path::{Path, PathBuf};
 
 pub const APP_NAME: &str = "Cadent";
 
+/// The folder Cadent keeps its data in, under the user's local data. It is
+/// today's app's own folder unless the build says otherwise: a packaged
+/// preview is built with `CADENT_DATA_NAME` set, so that it sits beside an
+/// installed Cadent and never opens that app's settings, history or models.
+pub const DATA_NAME: &str = match option_env!("CADENT_DATA_NAME") {
+    Some(name) => name,
+    None => APP_NAME,
+};
+
 fn set(name: &str) -> Option<PathBuf> {
     std::env::var_os(name)
         .filter(|v| !v.is_empty())
@@ -63,7 +72,7 @@ pub fn data_dir() -> PathBuf {
     } else {
         set("XDG_DATA_HOME").unwrap_or_else(|| set("HOME").unwrap_or_default().join(".local/share"))
     };
-    base.join(APP_NAME)
+    base.join(DATA_NAME)
 }
 
 #[derive(Debug, Clone, PartialEq)]
