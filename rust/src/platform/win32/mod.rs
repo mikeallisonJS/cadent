@@ -11,7 +11,6 @@ mod clipboard;
 mod focus;
 mod input;
 mod overlay;
-mod paint;
 pub mod shell;
 pub mod testing;
 

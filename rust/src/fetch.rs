@@ -69,10 +69,63 @@ fn hex(bytes: &[u8]) -> String {
 const CHUNK: usize = 1 << 16;
 const REPORT_EVERY: Duration = Duration::from_millis(250);
 
-/// Download `url` to `dest`. Bytes already in the `.part` file are kept and
-/// the server is asked for the rest; a server that sends the whole file
-/// anyway is taken at its word and the part is started again.
+/// How often a download that stops making progress is tried again, and how
+/// long it waits first. The wait doubles each time.
+#[derive(Debug, Clone, Copy)]
+pub struct Retry {
+    pub attempts: u32,
+    pub pause: Duration,
+}
+
+/// Five tries in a row with nothing arriving, after 1, 2, 4 and 8 seconds.
+/// A try that brings bytes starts the count again, so a line that keeps
+/// dropping still finishes the file.
+pub const RETRY: Retry = Retry {
+    attempts: 5,
+    pause: Duration::from_secs(1),
+};
+
+/// Download `url` to `dest`, carrying on by itself when the connection
+/// drops: what has arrived is kept and the server is asked for the rest.
+/// It gives up when `retry.attempts` tries in a row bring nothing, when the
+/// file fails its checksum, or when it is cancelled.
 pub fn fetch(
+    url: &str,
+    sha256: &str,
+    size: u64,
+    dest: &Path,
+    cancelled: &AtomicBool,
+    report: &mut dyn FnMut(Progress),
+    retry: Retry,
+) -> Result<(), Failure> {
+    let arrived = |dest: &Path| std::fs::metadata(part_path(dest)).map(|m| m.len()).unwrap_or(0);
+    let mut barren = 0u32;
+    loop {
+        let before = arrived(dest);
+        let failure = match fetch_once(url, sha256, size, dest, cancelled, report) {
+            Err(Failure::Other(failure)) => failure,
+            settled => return settled,
+        };
+        barren = if arrived(dest) > before { 0 } else { barren + 1 };
+        if barren >= retry.attempts.max(1) {
+            return Err(Failure::Other(failure));
+        }
+        crate::warn!("download: {failure}; trying again");
+        let wait = retry.pause * 2u32.pow((barren.max(1) - 1).min(6));
+        let until = Instant::now() + wait;
+        while Instant::now() < until {
+            if cancelled.load(Ordering::Relaxed) {
+                return Err(Failure::Cancelled);
+            }
+            std::thread::sleep(Duration::from_millis(50).min(wait));
+        }
+    }
+}
+
+/// One try at downloading `url` to `dest`. Bytes already in the `.part` file
+/// are kept and the server is asked for the rest; a server that sends the
+/// whole file anyway is taken at its word and the part is started again.
+pub fn fetch_once(
     url: &str,
     sha256: &str,
     size: u64,
@@ -199,10 +252,11 @@ pub fn run(args: &[String]) -> i32 {
     crate::platform::keep_full_speed();
     let never = AtomicBool::new(false);
     let mut out = std::io::stdout();
-    let outcome = fetch(url, sha256, size, Path::new(dest), &never, &mut |p| {
+    let mut progress = |p: Progress| {
         let _ = writeln!(out, "{} {}", p.done, p.total);
         let _ = out.flush();
-    });
+    };
+    let outcome = fetch(url, sha256, size, Path::new(dest), &never, &mut progress, RETRY);
     match outcome {
         Ok(()) => 0,
         Err(failure) => {
@@ -370,7 +424,7 @@ mod tests {
 
     fn get(server: &Server, dest: &Path, sha: &str, size: u64) -> (Result<(), Failure>, Vec<Progress>) {
         let mut readings = Vec::new();
-        let outcome = fetch(&server.url, sha, size, dest, &AtomicBool::new(false), &mut |p| {
+        let outcome = fetch_once(&server.url, sha, size, dest, &AtomicBool::new(false), &mut |p| {
             readings.push(p)
         });
         (outcome, readings)
@@ -453,6 +507,7 @@ mod tests {
             &dest,
             &AtomicBool::new(false),
             &mut |_| {},
+            RETRY,
         );
         assert_eq!(outcome, Ok(()));
         assert!(dest.exists());
@@ -468,6 +523,7 @@ mod tests {
             &dest,
             &AtomicBool::new(true),
             &mut |_| {},
+            RETRY,
         );
         assert_eq!(outcome, Err(Failure::Cancelled));
         assert_eq!(
@@ -478,5 +534,98 @@ mod tests {
             .percent(),
             100
         );
+    }
+
+    const QUICK: Retry = Retry {
+        attempts: 3,
+        pause: Duration::from_millis(5),
+    };
+
+    #[test]
+    fn a_connection_that_keeps_dropping_still_finishes_the_file_in_one_run() {
+        let bytes = content();
+        let dest = scratch("retry");
+        let flaky = serve(bytes.clone(), true, Some(100_000));
+        let outcome = fetch(
+            &flaky.url,
+            &checksum(&bytes),
+            bytes.len() as u64,
+            &dest,
+            &AtomicBool::new(false),
+            &mut |_| {},
+            QUICK,
+        );
+        assert_eq!(outcome, Ok(()));
+        assert_eq!(std::fs::read(&dest).unwrap(), bytes);
+        assert_eq!(
+            *flaky.ranges.lock().unwrap(),
+            vec![None, Some(100_000), Some(200_000)],
+            "each try asks only for what is missing"
+        );
+    }
+
+    #[test]
+    fn a_server_that_sends_nothing_is_given_up_on_after_a_few_tries() {
+        let bytes = content();
+        let dest = scratch("barren");
+        let dead = serve(bytes.clone(), true, Some(0));
+        let outcome = fetch(
+            &dead.url,
+            &checksum(&bytes),
+            bytes.len() as u64,
+            &dest,
+            &AtomicBool::new(false),
+            &mut |_| {},
+            QUICK,
+        );
+        assert!(matches!(outcome, Err(Failure::Other(_))), "{outcome:?}");
+        assert_eq!(dead.ranges.lock().unwrap().len(), 3);
+        assert!(!dest.exists());
+    }
+
+    #[test]
+    fn a_file_that_fails_its_checksum_is_not_fetched_again() {
+        let bytes = content();
+        let dest = scratch("corrupt-once");
+        let server = serve(bytes.clone(), true, None);
+        let outcome = fetch(
+            &server.url,
+            &"0".repeat(64),
+            bytes.len() as u64,
+            &dest,
+            &AtomicBool::new(false),
+            &mut |_| {},
+            QUICK,
+        );
+        assert!(matches!(outcome, Err(Failure::Corrupt(_))), "{outcome:?}");
+        assert_eq!(server.ranges.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_cancel_while_waiting_to_try_again_stops_at_once() {
+        let bytes = content();
+        let dest = scratch("cancel-wait");
+        let dead = serve(bytes.clone(), true, Some(0));
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let flag = cancelled.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(150));
+            flag.store(true, Ordering::Relaxed);
+        });
+        let started = Instant::now();
+        let outcome = fetch(
+            &dead.url,
+            &checksum(&bytes),
+            bytes.len() as u64,
+            &dest,
+            &cancelled,
+            &mut |_| {},
+            Retry {
+                attempts: 5,
+                pause: Duration::from_secs(30),
+            },
+        );
+        assert_eq!(outcome, Err(Failure::Cancelled));
+        assert!(started.elapsed() < Duration::from_secs(5));
     }
 }

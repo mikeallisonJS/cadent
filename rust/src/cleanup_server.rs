@@ -104,7 +104,13 @@ pub fn server_arguments(request: &LoadRequest, landing: Landing, port: u16, key:
     .collect();
     match landing {
         Landing::Gpu => arguments.extend(["--gpu-layers".to_string(), EVERY_LAYER.to_string()]),
-        Landing::Cpu => arguments.extend(["--gpu-layers", "0", "--device", "none"].map(String::from)),
+        // On the CPU the engine would otherwise rewrite the weights into a
+        // layout of its own, in memory of its own: a second copy of the
+        // model beside the mapped file. On beast that is 2,364 MiB private
+        // against 681, for no speed that could be measured.
+        Landing::Cpu => {
+            arguments.extend(["--gpu-layers", "0", "--device", "none", "--no-repack"].map(String::from))
+        }
     }
     arguments
 }
@@ -645,6 +651,10 @@ mod tests {
         let cpu = server_arguments(&request("cpu"), Landing::Cpu, 1, "k");
         let pairs: Vec<(&str, &str)> = cpu.windows(2).map(|w| (w[0].as_str(), w[1].as_str())).collect();
         assert!(pairs.contains(&("--gpu-layers", "0")) && pairs.contains(&("--device", "none")));
+        assert!(
+            cpu.contains(&"--no-repack".to_string()),
+            "the CPU rung maps the model and keeps no second copy of it"
+        );
     }
 
     #[test]

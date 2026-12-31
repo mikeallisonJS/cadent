@@ -119,6 +119,20 @@ pub struct Pipeline {
 }
 
 impl Pipeline {
+    /// The key has gone down: get ready for what follows letting go of it.
+    pub fn prepare(&self) {
+        if let Some(history) = &self.history {
+            history.warm();
+        }
+    }
+
+    /// The dictation is over, however it ended: let go of what `prepare` took.
+    pub fn rest(&self) {
+        if let Some(history) = &self.history {
+            history.rest();
+        }
+    }
+
     /// `cleanup` is whether cleanup is on for this dictation; `on_cleanup`
     /// is called when the work passes from speech to cleanup.
     pub fn process(&self, audio: &[f32], cleanup: bool, on_cleanup: &dyn Fn()) -> Report {

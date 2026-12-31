@@ -21,7 +21,11 @@ pub mod link;
 pub mod log;
 pub mod metaphone;
 pub mod models;
+#[cfg(any(windows, target_os = "linux"))]
+mod paint;
 pub mod pill;
+#[cfg(any(windows, target_os = "linux"))]
+mod pilldraw;
 pub mod pipeline;
 pub mod platform;
 pub mod recorder;

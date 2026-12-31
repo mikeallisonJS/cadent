@@ -1080,6 +1080,7 @@ impl App {
         }
         self.microphone.start();
         self.engine.prepare();
+        self.pipeline.prepare();
         self.recording_until =
             Some(Instant::now() + Duration::from_secs(self.cfg.max_utterance_seconds as u64));
         self.show_pill(State::Recording, "");
@@ -1089,6 +1090,7 @@ impl App {
     fn discard(&mut self) {
         if self.recording_until.take().is_some() {
             let _ = self.microphone.stop();
+            self.pipeline.rest();
             self.show_pill(State::Cancelled, "");
         }
     }
@@ -1136,6 +1138,7 @@ impl App {
     }
 
     fn report(&mut self, report: Report, released: Instant) {
+        self.pipeline.rest();
         let release_to_text = report
             .text_ready
             .map(|at| at.saturating_duration_since(released).as_millis());

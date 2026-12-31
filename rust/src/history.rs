@@ -9,6 +9,7 @@
 
 use rusqlite::{params, Connection};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const SCHEMA: &str = "
@@ -34,6 +35,9 @@ fn now() -> f64 {
 
 pub struct History {
     path: PathBuf,
+    /// The file, held open from the key going down until the dictation's
+    /// outcome is recorded, and closed the rest of the time.
+    held: Mutex<Option<Connection>>,
 }
 
 impl History {
@@ -42,6 +46,7 @@ impl History {
     pub fn open(path: &Path) -> Result<History, String> {
         let history = History {
             path: path.to_path_buf(),
+            held: Mutex::new(None),
         };
         let conn = history.connect()?;
         conn.execute_batch(SCHEMA).map_err(|e| e.to_string())?;
@@ -63,41 +68,79 @@ impl History {
         if let Some(parent) = self.path.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
-        Connection::open(&self.path).map_err(|e| e.to_string())
+        let conn = Connection::open(&self.path).map_err(|e| e.to_string())?;
+        // The row is written before the text is inserted, so that a crash in
+        // the middle of inserting never loses a transcript. That write is on
+        // the way from letting go of the key to the text, and in SQLite's
+        // default mode it waits for the disk twice. In write-ahead mode with
+        // `synchronous = NORMAL` it is an append that the OS has before the
+        // call returns: Cadent crashing cannot lose it, and the file cannot
+        // be corrupted. Only the machine losing power in the same moment can
+        // lose that last row. Today's app reads a write-ahead file as it is.
+        let _ = conn.pragma_update(None, "journal_mode", "WAL");
+        let _ = conn.pragma_update(None, "synchronous", "NORMAL");
+        Ok(conn)
+    }
+
+    /// Open the file now, so that the row written between speech and
+    /// insertion does not also pay for opening it. Called when the key goes
+    /// down, which is seconds before there is anything to write.
+    pub fn warm(&self) {
+        let mut held = self.held.lock().unwrap();
+        if held.is_none() {
+            *held = self.connect().ok();
+        }
+    }
+
+    /// Close the file. Nothing of SQLite stays in memory while Cadent idles.
+    pub fn rest(&self) {
+        *self.held.lock().unwrap() = None;
+    }
+
+    /// Use the file that is held open, or open it for this one use.
+    fn with<R>(&self, work: impl FnOnce(&Connection) -> rusqlite::Result<R>) -> Result<R, String> {
+        let held = self.held.lock().unwrap();
+        match held.as_ref() {
+            Some(conn) => work(conn),
+            None => work(&self.connect()?),
+        }
+        .map_err(|e| e.to_string())
     }
 
     /// Record a transcript before it is inserted. `mode` is `flow` when
     /// cleanup is on and `raw` when it is not.
     pub fn add(&self, raw: &str, duration_s: f64, app_name: &str, mode: &str) -> Result<i64, String> {
-        let conn = self.connect()?;
-        conn.execute(
-            "INSERT INTO dictations (ts, raw_text, cleaned_text, duration_s, app_name, mode, outcome) \
-             VALUES (?, ?, NULL, ?, ?, ?, 'pending')",
-            params![now(), raw, duration_s, app_name, mode],
-        )
-        .map_err(|e| e.to_string())?;
-        Ok(conn.last_insert_rowid())
+        self.with(|conn| {
+            conn.execute(
+                "INSERT INTO dictations (ts, raw_text, cleaned_text, duration_s, app_name, mode, outcome) \
+                 VALUES (?, ?, NULL, ?, ?, ?, 'pending')",
+                params![now(), raw, duration_s, app_name, mode],
+            )?;
+            Ok(conn.last_insert_rowid())
+        })
     }
 
     /// What was inserted, when a snippet, the vocabulary or cleanup changed it.
     pub fn set_cleaned(&self, row: i64, cleaned: &str) -> Result<(), String> {
-        self.connect()?
-            .execute(
+        self.with(|conn| {
+            conn.execute(
                 "UPDATE dictations SET cleaned_text = ? WHERE id = ?",
                 params![cleaned, row],
             )
             .map(drop)
-            .map_err(|e| e.to_string())
+        })
     }
 
     pub fn set_outcome(&self, row: i64, outcome: &str) -> Result<(), String> {
-        self.connect()?
-            .execute(
+        let recorded = self.with(|conn| {
+            conn.execute(
                 "UPDATE dictations SET outcome = ? WHERE id = ?",
                 params![outcome, row],
             )
             .map(drop)
-            .map_err(|e| e.to_string())
+        });
+        self.rest();
+        recorded
     }
 
     /// Enforce the retention setting. Zero keeps everything.
@@ -307,6 +350,41 @@ mod tests {
     }
 
     #[test]
+    fn the_file_is_in_write_ahead_mode_and_a_second_handle_sees_every_row_at_once() {
+        let path = scratch("wal");
+        let writer = History::open(&path).unwrap();
+        let reader = History::open(&path).unwrap();
+        writer.add("first", 1.0, "a.exe", "raw").unwrap();
+        assert_eq!(reader.search("", 10).unwrap().len(), 1);
+        let conn = Connection::open(&path).unwrap();
+        let mode: String = conn
+            .query_row("PRAGMA journal_mode", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(mode.to_lowercase(), "wal");
+    }
+
+    #[test]
+    fn the_file_is_held_from_key_down_to_the_outcome_and_closed_after() {
+        let path = scratch("held");
+        let history = History::open(&path).unwrap();
+        assert!(history.held.lock().unwrap().is_none());
+        history.warm();
+        assert!(history.held.lock().unwrap().is_some());
+        let row = history.add("text", 1.0, "a.exe", "raw").unwrap();
+        history.set_cleaned(row, "Text.").unwrap();
+        assert!(history.held.lock().unwrap().is_some());
+        history.set_outcome(row, "inserted").unwrap();
+        assert!(history.held.lock().unwrap().is_none());
+        let stored = history.search("", 10).unwrap();
+        assert_eq!(
+            (stored[0].inserted(), stored[0].outcome.as_str()),
+            ("Text.", "inserted")
+        );
+        let cold = history.add("without a warm-up", 1.0, "a.exe", "raw").unwrap();
+        assert!(cold > row, "a write with the file closed opens it for itself");
+    }
+
+    #[test]
     fn the_window_reads_newest_first_filters_deletes_and_purges() {
         let path = scratch("search");
         let history = History::open(&path).unwrap();
@@ -336,5 +414,48 @@ mod tests {
         assert_eq!(history.search("fox", 100).unwrap().len(), 1);
         history.purge().unwrap();
         assert!(history.search("", 100).unwrap().is_empty());
+    }
+
+    /// `cargo test --release history_write_cost -- --ignored --nocapture`:
+    /// what the row written before insertion costs, on this disk.
+    #[test]
+    #[ignore = "a measurement, not a check"]
+    fn history_write_cost() {
+        for warm in [false, true] {
+            history_write_cost_when(warm);
+        }
+    }
+
+    fn history_write_cost_when(warm: bool) {
+        let path = scratch(if warm { "cost-warm" } else { "cost-cold" });
+        let history = History::open(&path).unwrap();
+        let mut costs: Vec<f64> = (0..60)
+            .map(|n| {
+                if warm {
+                    history.warm();
+                } else {
+                    history.rest();
+                }
+                let started = std::time::Instant::now();
+                history
+                    .add(&format!("the quick brown fox {n}"), 2.0, "code.exe", "raw")
+                    .unwrap();
+                started.elapsed().as_secs_f64() * 1000.0
+            })
+            .collect();
+        costs.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        println!(
+            "history.add, file {}, over {} rows: min {:.2} ms, median {:.2} ms, p95 {:.2} ms, max {:.2} ms",
+            if warm {
+                "already open"
+            } else {
+                "opened for the write"
+            },
+            costs.len(),
+            costs[0],
+            costs[costs.len() / 2],
+            costs[costs.len() * 95 / 100],
+            costs[costs.len() - 1]
+        );
     }
 }
