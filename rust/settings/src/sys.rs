@@ -2,8 +2,8 @@
 //! time, the system's contrast, text size and animation settings, showing a
 //! file, asking for one, and how big the screen and the memory are.
 //!
-//! Windows is filled in. Elsewhere each of these has a plain answer that
-//! keeps the windows working, and the platform's own thread fills it in.
+//! Each OS has a half of its own below. Where a desktop does not say, the
+//! answer is a plain one that keeps the windows working.
 
 use std::path::{Path, PathBuf};
 
@@ -328,17 +328,172 @@ mod mac {
     }
 }
 
+/// Linux, asked through the desktop's Settings portal on one connection the
+/// window makes the first time it asks, and that the portal then keeps
+/// fresh. The connection is made on a thread of its own, because a desktop
+/// whose portal is slow to start must not hold the window back: the first
+/// look waits a moment for it and goes on with the plain answers, and a
+/// later look has the desktop's.
+#[cfg(target_os = "linux")]
+mod linux {
+    use super::*;
+    use cadent::platform::desktop_settings::{
+        DesktopSettings, Snapshot, KDE_BUTTON_COLORS, KDE_SELECTION_COLORS, KDE_WINDOW_COLORS,
+    };
+    use std::sync::{mpsc, OnceLock};
+    use std::time::Duration;
+
+    const FIRST_ANSWER_WAIT: Duration = Duration::from_millis(300);
+    const PORTAL_START_WAIT: Duration = Duration::from_secs(15);
+
+    /// What a contrast setting draws with on a desktop that publishes no
+    /// colours of its own, as GNOME does not: black on white, or the
+    /// reverse where the desktop asks apps to be dark.
+    pub const CONTRAST_ON_LIGHT: SystemColors = SystemColors {
+        window: 0xffffff,
+        window_text: 0x000000,
+        highlight: 0x00397a,
+        highlight_text: 0xffffff,
+        hotlight: 0x0000c8,
+        gray_text: 0x4d4d4d,
+        button_face: 0xffffff,
+        button_text: 0x000000,
+    };
+    pub const CONTRAST_ON_DARK: SystemColors = SystemColors {
+        window: 0x000000,
+        window_text: 0xffffff,
+        highlight: 0x9cd8ff,
+        highlight_text: 0x000000,
+        hotlight: 0xffff00,
+        gray_text: 0xc0c0c0,
+        button_face: 0x000000,
+        button_text: 0xffffff,
+    };
+
+    /// The connection, once the attempt to make it has ended: `None` inside
+    /// is a session with no bus to ask.
+    static DESKTOP: OnceLock<Option<DesktopSettings>> = OnceLock::new();
+
+    fn connect_once() {
+        static ASKED: OnceLock<()> = OnceLock::new();
+        ASKED.get_or_init(|| {
+            let (answered, answer) = mpsc::channel();
+            let _ = std::thread::Builder::new()
+                .name("cadent-desktop-settings".into())
+                .spawn(move || {
+                    let found = DesktopSettings::connect()
+                        .map_err(|e| cadent::info!("no desktop settings: {e}"))
+                        .ok();
+                    let _ = DESKTOP.set(found);
+                    let _ = answered.send(());
+                });
+            let _ = answer.recv_timeout(FIRST_ANSWER_WAIT);
+        });
+    }
+
+    fn desktop() -> Option<&'static DesktopSettings> {
+        connect_once();
+        DESKTOP.get().and_then(Option::as_ref)
+    }
+
+    /// The connection, waited for. Only for a thread that may wait.
+    fn desktop_within(patience: Duration) -> Option<&'static DesktopSettings> {
+        connect_once();
+        let deadline = std::time::Instant::now() + patience;
+        while DESKTOP.get().is_none() && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        DESKTOP.get().and_then(Option::as_ref)
+    }
+
+    /// Plasma publishes its colour scheme, so a contrast scheme there is
+    /// drawn in its own colours. Any it leaves out come from the fixed set.
+    fn contrast(snapshot: &Snapshot) -> SystemColors {
+        let plain = if snapshot.light() == Some(false) {
+            CONTRAST_ON_DARK
+        } else {
+            CONTRAST_ON_LIGHT
+        };
+        let plasma =
+            |group: &str, key: &str, otherwise: u32| snapshot.kde_color(group, key).unwrap_or(otherwise);
+        SystemColors {
+            window: plasma(KDE_WINDOW_COLORS, "BackgroundNormal", plain.window),
+            window_text: plasma(KDE_WINDOW_COLORS, "ForegroundNormal", plain.window_text),
+            highlight: plasma(KDE_SELECTION_COLORS, "BackgroundNormal", plain.highlight),
+            highlight_text: plasma(KDE_SELECTION_COLORS, "ForegroundNormal", plain.highlight_text),
+            hotlight: plasma(KDE_WINDOW_COLORS, "ForegroundLink", plain.hotlight),
+            gray_text: plasma(KDE_WINDOW_COLORS, "ForegroundInactive", plain.gray_text),
+            button_face: plasma(KDE_BUTTON_COLORS, "BackgroundNormal", plain.button_face),
+            button_text: plasma(KDE_BUTTON_COLORS, "ForegroundNormal", plain.button_text),
+        }
+    }
+
+    pub fn looks(snapshot: &Snapshot) -> Appearance {
+        Appearance {
+            light: snapshot.light(),
+            contrast: snapshot.high_contrast().then(|| contrast(snapshot)),
+            text_scale: (snapshot.text_scale() as f32).clamp(1.0, 2.25),
+            animations: snapshot.animations(),
+        }
+    }
+
+    pub fn appearance() -> Appearance {
+        desktop()
+            .map(|desktop| looks(&desktop.snapshot()))
+            .unwrap_or_default()
+    }
+
+    /// `MemTotal:       32786120 kB`, as `/proc/meminfo` has it.
+    pub fn ram_gb_in(meminfo: &str) -> Option<f64> {
+        let line = meminfo.lines().find_map(|line| line.strip_prefix("MemTotal:"))?;
+        let kibibytes: f64 = line.trim().strip_suffix("kB")?.trim().parse().ok()?;
+        (kibibytes > 0.0).then_some(kibibytes * 1024.0 / 1e9)
+    }
+
+    pub fn ram_gb() -> Option<f64> {
+        ram_gb_in(&std::fs::read_to_string("/proc/meminfo").ok()?)
+    }
+
+    /// The asking is done on a thread of its own, since a portal that is
+    /// only now being started can take seconds to answer its first caller.
+    pub fn choose_gguf_later(start: &Path, on_chosen: impl FnOnce(PathBuf) + Send + 'static) {
+        let start = start.to_path_buf();
+        let _ = std::thread::Builder::new()
+            .name("cadent-file-dialog".into())
+            .spawn(move || {
+                let Some(desktop) = desktop_within(PORTAL_START_WAIT) else {
+                    cadent::info!("no file dialog: the desktop's portal was not reached");
+                    return;
+                };
+                let asked = desktop.choose_file(
+                    "Choose a cleanup model",
+                    "GGUF models",
+                    "*.gguf",
+                    &start,
+                    on_chosen,
+                );
+                if let Err(e) = asked {
+                    cadent::info!("no file dialog: {e}");
+                }
+            });
+    }
+}
+
 pub fn appearance() -> Appearance {
     #[cfg(windows)]
     return windows::appearance();
     #[cfg(target_os = "macos")]
     return mac::appearance();
-    #[cfg(not(any(windows, target_os = "macos")))]
+    #[cfg(target_os = "linux")]
+    return linux::appearance();
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
     Appearance::default()
 }
 
 /// Width over height of the screen's work area, or a common screen's where
-/// the platform has not said.
+/// the platform has not said. Linux does not say: Wayland tells a client
+/// nothing of the work area, and the map this shapes is only shown where
+/// there is an overlay to move, which on Linux is X11.
 pub fn work_area_aspect() -> f64 {
     #[cfg(windows)]
     if let Some(aspect) = windows::work_area_aspect() {
@@ -356,7 +511,9 @@ pub fn ram_gb() -> Option<f64> {
     return windows::ram_gb();
     #[cfg(target_os = "macos")]
     return mac::ram_gb();
-    #[cfg(not(any(windows, target_os = "macos")))]
+    #[cfg(target_os = "linux")]
+    return linux::ram_gb();
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
     None
 }
 
@@ -407,8 +564,10 @@ pub fn open_licences() {
     let _ = std::process::Command::new("xdg-open").arg(&folder).spawn();
 }
 
-/// Ask for a GGUF file. `None` when the user backs out, and where the
-/// platform's own file dialog has not been wired in yet.
+/// Ask for a GGUF file, in a dialog that holds the window until it is
+/// answered. `None` when the user backs out, and where the platform has no
+/// such dialog.
+#[cfg(not(target_os = "linux"))]
 pub fn choose_gguf(start: &Path) -> Option<PathBuf> {
     #[cfg(windows)]
     return windows::choose_gguf(start);
@@ -419,6 +578,16 @@ pub fn choose_gguf(start: &Path) -> Option<PathBuf> {
         let _ = start;
         None
     }
+}
+
+/// Ask for a GGUF file in the desktop's own dialog, which on Linux belongs
+/// to another process and cannot be waited for: a window that stops
+/// answering its compositor while a dialog is open is taken for hung. This
+/// returns at once, and `on_chosen` runs on another thread if a file is
+/// chosen.
+#[cfg(target_os = "linux")]
+pub fn choose_gguf_later(start: &Path, on_chosen: impl FnOnce(PathBuf) + Send + 'static) {
+    linux::choose_gguf_later(start, on_chosen);
 }
 
 #[cfg(test)]
@@ -449,6 +618,124 @@ mod tests {
         assert!(!is_cadent_file(&data.join("run.bat"), data));
         assert!(!is_cadent_file(Path::new("/elsewhere/config.json"), data));
         assert!(!is_cadent_file(&data.join("sub").join("config.json"), data));
+    }
+
+    #[cfg(target_os = "linux")]
+    mod on_linux {
+        use super::super::linux::{looks, ram_gb_in, CONTRAST_ON_DARK, CONTRAST_ON_LIGHT};
+        use super::super::*;
+        use crate::theme::contrast_ratio;
+        use cadent::platform::desktop_settings::{
+            Plain, Snapshot, APPEARANCE, GNOME_INTERFACE, KDE_GLOBALS, KDE_SELECTION_COLORS,
+            KDE_WINDOW_COLORS,
+        };
+
+        fn snapshot(entries: &[(&str, &str, Plain)]) -> Snapshot {
+            let mut snapshot = Snapshot::default();
+            for (namespace, key, value) in entries {
+                snapshot.set(namespace, key, value.clone());
+            }
+            snapshot
+        }
+
+        #[test]
+        fn a_desktop_that_says_nothing_gets_the_plain_look() {
+            assert_eq!(looks(&Snapshot::default()), Appearance::default());
+        }
+
+        #[test]
+        fn the_desktops_scheme_text_size_and_motion_reach_the_window() {
+            let gnome = looks(&snapshot(&[
+                (APPEARANCE, "color-scheme", Plain::Number(2.0)),
+                (APPEARANCE, "reduced-motion", Plain::Number(1.0)),
+                (GNOME_INTERFACE, "text-scaling-factor", Plain::Number(1.5)),
+            ]));
+            assert_eq!(gnome.light, Some(true));
+            assert_eq!(gnome.text_scale, 1.5);
+            assert!(!gnome.animations);
+            assert_eq!(gnome.contrast, None);
+            let huge = looks(&snapshot(&[(
+                GNOME_INTERFACE,
+                "text-scaling-factor",
+                Plain::Number(3.0),
+            )]));
+            assert_eq!(huge.text_scale, 2.25);
+            let plasma = looks(&snapshot(&[
+                (APPEARANCE, "color-scheme", Plain::Number(1.0)),
+                (KDE_GLOBALS, "AnimationDurationFactor", Plain::Text("0".into())),
+            ]));
+            assert_eq!(plasma.light, Some(false));
+            assert!(!plasma.animations);
+        }
+
+        #[test]
+        fn contrast_without_colours_is_black_and_white_the_way_round_the_desktop_asks() {
+            let contrast = |scheme: f64| {
+                looks(&snapshot(&[
+                    (APPEARANCE, "contrast", Plain::Number(1.0)),
+                    (APPEARANCE, "color-scheme", Plain::Number(scheme)),
+                ]))
+                .contrast
+            };
+            assert_eq!(contrast(0.0), Some(CONTRAST_ON_LIGHT));
+            assert_eq!(contrast(2.0), Some(CONTRAST_ON_LIGHT));
+            assert_eq!(contrast(1.0), Some(CONTRAST_ON_DARK));
+        }
+
+        #[test]
+        fn contrast_on_plasma_is_drawn_in_plasmas_own_colours() {
+            let colors = looks(&snapshot(&[
+                (APPEARANCE, "contrast", Plain::Number(1.0)),
+                (APPEARANCE, "color-scheme", Plain::Number(1.0)),
+                (
+                    KDE_WINDOW_COLORS,
+                    "BackgroundNormal",
+                    Plain::Text("10,10,10".into()),
+                ),
+                (
+                    KDE_WINDOW_COLORS,
+                    "ForegroundNormal",
+                    Plain::Text("255,255,0".into()),
+                ),
+                (
+                    KDE_SELECTION_COLORS,
+                    "BackgroundNormal",
+                    Plain::Text("#00ff00".into()),
+                ),
+            ]))
+            .contrast
+            .unwrap();
+            assert_eq!(colors.window, 0x0A0A0A);
+            assert_eq!(colors.window_text, 0xFFFF00);
+            assert_eq!(colors.highlight, 0x00FF00);
+            assert_eq!(colors.highlight_text, CONTRAST_ON_DARK.highlight_text);
+            assert_eq!(colors.button_face, CONTRAST_ON_DARK.button_face);
+        }
+
+        #[test]
+        fn the_fixed_contrast_colours_read_against_each_other() {
+            for colors in [CONTRAST_ON_LIGHT, CONTRAST_ON_DARK] {
+                for (ink, paper) in [
+                    (colors.window_text, colors.window),
+                    (colors.highlight_text, colors.highlight),
+                    (colors.hotlight, colors.window),
+                    (colors.gray_text, colors.window),
+                    (colors.button_text, colors.button_face),
+                    (colors.highlight, colors.window),
+                ] {
+                    assert!(contrast_ratio(ink, paper) >= 7.0, "{ink:06x} on {paper:06x}");
+                }
+            }
+        }
+
+        #[test]
+        fn memory_is_read_from_the_kernels_own_line() {
+            let gb = ram_gb_in("MemFree:  12 kB\nMemTotal:       32786120 kB\nMemAvailable: 1 kB\n").unwrap();
+            assert!((gb - 33.573).abs() < 0.001, "{gb}");
+            assert_eq!(ram_gb_in("MemTotal: lots kB\n"), None);
+            assert_eq!(ram_gb_in(""), None);
+            assert!(ram_gb().is_some_and(|gb| gb > 0.1));
+        }
     }
 
     #[test]

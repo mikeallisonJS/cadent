@@ -1,0 +1,46 @@
+# Maintainer: Mike Allison
+#
+# cadent-rs-preview-bin: repacks the Rust preview's tarball (cadent-rs-<version>-x86_64.tar.zst, made by
+# rust/packaging/linux/build.sh). A prototype's package under a prototype's names: it installs to
+# /opt/cadent-rs, its command is cadent-rs and its desktop id is com.mikeallisonjs.cadent-rs, so it neither
+# conflicts with nor provides `cadent`, and both can be installed. It is not on aur.archlinux.org.
+#
+# Build it beside the tarball: `makepkg` (no -i, no -s). The source is a local file until there is a release
+# to download; then it becomes the release's URL with its checksum, as packaging/aur/PKGBUILD has it.
+
+pkgname=cadent-rs-preview-bin
+pkgver=0.0.0
+pkgrel=1
+pkgdesc='Local push-to-talk dictation that types into any app (Rust preview)'
+arch=('x86_64')
+url='https://github.com/mikeallisonJS/cadent'
+license=('MIT')
+# alsa-lib is the host's on purpose: it loads plugins against the host's configuration. The windows find
+# fonts through fontconfig and draw them with freetype, and read the keyboard through libxkbcommon. The speech
+# worker is linked against the Vulkan loader and will not start without it, on the CPU either; llama-server
+# is linked against OpenSSL 3 and OpenMP (gcc-libs).
+depends=('glibc' 'gcc-libs' 'alsa-lib' 'fontconfig' 'freetype2' 'libxkbcommon' 'openssl' 'vulkan-icd-loader')
+optdepends=('pipewire-alsa: route the microphone through PipeWire'
+            'xdg-desktop-portal: the hotkey, pasting and the file dialog on Wayland'
+            'at-spi2-core: screen readers'
+            'libxkbcommon-x11: the windows on X11'
+            'wayland: the windows on Wayland')
+options=('!strip' '!debug')
+source=("cadent-rs-$pkgver-x86_64.tar.zst")
+sha256sums=('SKIP')
+noextract=("cadent-rs-$pkgver-x86_64.tar.zst")
+
+prepare() {
+  mkdir -p "$srcdir/cadent-rs"
+  bsdtar -xf "$srcdir/cadent-rs-$pkgver-x86_64.tar.zst" -C "$srcdir/cadent-rs" --strip-components=1
+}
+
+package() {
+  install -dm755 "$pkgdir/opt/cadent-rs"
+  cp -a "$srcdir/cadent-rs/." "$pkgdir/opt/cadent-rs/"
+  rm -r "$pkgdir/opt/cadent-rs/share"
+  install -dm755 "$pkgdir/usr/bin"
+  ln -s /opt/cadent-rs/cadent-rs "$pkgdir/usr/bin/cadent-rs"
+  cp -a "$srcdir/cadent-rs/share" "$pkgdir/usr/"
+  install -Dm644 "$srcdir/cadent-rs/licenses/Cadent-LICENSE.txt" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

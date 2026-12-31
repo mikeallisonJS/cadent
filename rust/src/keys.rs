@@ -88,6 +88,31 @@ pub fn is_modifier_only(combo: &str) -> bool {
         .all(|p| modifier_group(p).is_some())
 }
 
+/// Whether Linux keeps this chord for itself. Ctrl+Alt with one of F1 to F12,
+/// and without Shift, switches to another console: the keymap turns it into
+/// a console-switch key before any app hears it, under the X server and
+/// under every Wayland compositor. KWin binds such a chord when asked and
+/// never fires it.
+pub fn switches_console(combo: &str) -> bool {
+    let lowered = combo.to_lowercase();
+    let parts: Vec<&str> = lowered
+        .split('+')
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .collect();
+    let held = |left: u32| {
+        parts
+            .iter()
+            .filter_map(|part| modifier_group(part))
+            .any(|group| group.contains(&left) || group.contains(&(left + 1)))
+    };
+    let console_key = parts
+        .iter()
+        .filter_map(|part| function_key(part))
+        .any(|key| (XK_F1..XK_F1 + 12).contains(&key));
+    console_key && held(XK_CONTROL_L) && held(XK_ALT_L) && !held(XK_SHIFT_L)
+}
+
 /// The keysyms a chord stands for, in press order: the left-hand key of each slot.
 pub fn keys_for(combo: &str) -> Result<Vec<u32>, String> {
     Ok(parse_combo(combo)?
@@ -291,6 +316,32 @@ pub fn keysym_for_char(c: char) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ctrl_alt_and_a_console_key_is_linuxs_own_chord() {
+        for kept in [
+            "<ctrl>+<alt>+f1",
+            "<ctrl>+<alt>+f12",
+            "<lctrl>+<ralt>+f9",
+            "<alt>+<ctrl>+F3",
+            "<ctrl>+<alt>+<cmd>+f2",
+        ] {
+            assert!(switches_console(kept), "{kept}");
+        }
+        for free in [
+            "<ctrl>+<alt>+f13",
+            "<ctrl>+<shift>+<alt>+f1",
+            "<ctrl>+f9",
+            "<alt>+f4",
+            "<ctrl>+<alt>+f",
+            "<ctrl>+<alt>",
+            "<ctrl>+<cmd>+space",
+            "f9",
+            "",
+        ] {
+            assert!(!switches_console(free), "{free}");
+        }
+    }
 
     #[test]
     fn a_bare_modifier_matches_either_side() {

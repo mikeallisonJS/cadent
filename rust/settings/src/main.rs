@@ -108,7 +108,23 @@ impl Shell for Outside {
         sys::open(path, &self.data_dir);
     }
 
+    /// On Linux the answer comes later, as the use of the window that
+    /// names a file, so this asks and says nothing was chosen yet.
     fn choose_file(&mut self, start: &Path) -> Option<PathBuf> {
+        #[cfg(target_os = "linux")]
+        {
+            sys::choose_gguf_later(start, |file| {
+                let _ = slint::invoke_from_event_loop(move || {
+                    LATER.with(|later| {
+                        if let Some(act) = &*later.borrow() {
+                            act(settings::CHOSEN_FILE, 0, &file.to_string_lossy());
+                        }
+                    });
+                });
+            });
+            None
+        }
+        #[cfg(not(target_os = "linux"))]
         sys::choose_gguf(start)
     }
 
@@ -246,9 +262,27 @@ thread_local! {
     static NEWS: RefCell<Option<News>> = const { RefCell::new(None) };
 }
 
+#[cfg(target_os = "linux")]
+thread_local! {
+    /// How an answer that could not be waited for reaches the window: the
+    /// file dialog's, which arrives on another thread.
+    static LATER: RefCell<Option<Act>> = const { RefCell::new(None) };
+}
+
 /// Bring the window to the front, as far as the OS lets a program do that.
+/// A Wayland compositor lets a program ask and decides for itself: KWin
+/// marks the window as wanting attention where it will not hand it the
+/// keyboard.
 fn raise<W: ComponentHandle>(ui: &W) {
     let _ = ui.window().show();
+    #[cfg(target_os = "linux")]
+    {
+        use slint::winit_030::WinitWindowAccessor;
+        ui.window().with_winit_window(|window| {
+            window.set_minimized(false);
+            window.focus_window();
+        });
+    }
     #[cfg(windows)]
     {
         use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -334,6 +368,8 @@ where
         })
     };
     wire(&ui, act.clone());
+    #[cfg(target_os = "linux")]
+    LATER.with(|later| *later.borrow_mut() = Some(act.clone()));
 
     if let Ok(script) = std::env::var("CADENT_UI_DO") {
         for line in script.split(';').filter(|line| !line.trim().is_empty()) {
@@ -432,6 +468,22 @@ where
             }
         },
     );
+    #[cfg(target_os = "linux")]
+    {
+        let (weak, noted) = (ui.as_weak(), Rc::new(slint::Timer::default()));
+        let stop = noted.clone();
+        noted.start(
+            slint::TimerMode::Repeated,
+            Duration::from_millis(100),
+            move || {
+                let server = weak.upgrade().and_then(|ui| display_server(ui.window()));
+                if let Some(server) = server {
+                    cadent::info!("window: on {server}, drawn in software");
+                    stop.stop();
+                }
+            },
+        );
+    }
     if let Some(seconds) = std::env::var("CADENT_UI_QUIT_AFTER")
         .ok()
         .and_then(|value| value.parse::<u64>().ok())
@@ -543,21 +595,50 @@ fn save_snapshot(window: &slint::Window, file: &std::path::Path) {
     }
 }
 
+/// Which display server the toolkit put the window on, for the log: the
+/// same build is a Wayland client or an X one by what the session offers.
+/// `None` until the window exists.
+#[cfg(target_os = "linux")]
+fn display_server(window: &slint::Window) -> Option<&'static str> {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    let handle = window.window_handle();
+    match handle.window_handle().ok()?.as_raw() {
+        RawWindowHandle::Wayland(_) => Some("Wayland"),
+        RawWindowHandle::Xlib(_) | RawWindowHandle::Xcb(_) => Some("X11"),
+        _ => Some("a display server the toolkit did not name"),
+    }
+}
+
 fn shared(text: &str) -> SharedString {
     SharedString::from(text)
 }
 
 /// For a test that must not take the keyboard from whoever is at the
 /// machine: with `CADENT_UI_NO_ACTIVATE` set, a window opens without
-/// becoming the active one.
+/// becoming the active one. On Linux every window is also given Cadent's
+/// desktop id as its X11 class, which is what a launcher entry's
+/// `StartupWMClass` is matched against; the Wayland app id is set beside it.
 fn choose_backend() {
     let quiet = std::env::var_os("CADENT_UI_NO_ACTIVATE").is_some();
-    if !quiet && !cfg!(target_os = "macos") {
+    if !quiet && !cfg!(any(target_os = "macos", target_os = "linux")) {
         return;
     }
     let selector = slint::BackendSelector::new();
-    let selector = if quiet {
-        selector.with_winit_window_attributes_hook(|attributes| attributes.with_active(false))
+    let selector = if quiet || cfg!(target_os = "linux") {
+        selector.with_winit_window_attributes_hook(move |attributes| {
+            let attributes = if quiet {
+                attributes.with_active(false)
+            } else {
+                attributes
+            };
+            #[cfg(target_os = "linux")]
+            let attributes = {
+                use slint::winit_030::winit::platform::x11::WindowAttributesExtX11;
+                let id = cadent::platform::portal::app_id();
+                attributes.with_name(id.clone(), id)
+            };
+            attributes
+        })
     } else {
         selector
     };
@@ -586,6 +667,8 @@ fn mac_event_loop(quiet: bool) -> slint::winit_030::EventLoopBuilder {
 fn main() -> Result<(), slint::PlatformError> {
     let arguments = arguments();
     choose_backend();
+    #[cfg(target_os = "linux")]
+    let _ = slint::set_xdg_app_id(cadent::platform::portal::app_id());
     let data_dir = cadent::config::data_dir();
     let _ = std::fs::create_dir_all(&data_dir);
     cadent::log::init(&data_dir.join("cadent-settings.log"));

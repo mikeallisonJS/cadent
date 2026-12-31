@@ -23,7 +23,15 @@ pub const REMOTE_DESKTOP: &str = "org.freedesktop.portal.RemoteDesktop";
 pub const CLIPBOARD: &str = "org.freedesktop.portal.Clipboard";
 pub const SETTINGS: &str = "org.freedesktop.portal.Settings";
 pub const SESSION_IFACE: &str = "org.freedesktop.portal.Session";
-pub const APP_ID: &str = "com.mikeallisonjs.cadent";
+pub const TODAYS_APP_ID: &str = "com.mikeallisonjs.cadent";
+/// The desktop id Cadent answers to (ADR 0009): its launcher entry's name,
+/// its windows' app id, and who the portal records a grant for. A packaged
+/// preview is built with `CADENT_APP_ID` set, so that it sits beside an
+/// installed Cadent with an entry, grants and shortcuts of its own.
+pub const APP_ID: &str = match option_env!("CADENT_APP_ID") {
+    Some(id) => id,
+    None => TODAYS_APP_ID,
+};
 const COLOR_SCHEME_LIGHT: u32 = 2;
 
 pub type Options<'a> = HashMap<&'a str, Value<'a>>;
@@ -32,6 +40,12 @@ pub type SignalHandler = Box<dyn Fn(&str, &str, &str, &Message) + Send + Sync>;
 
 fn err<E: std::fmt::Display>(e: E) -> String {
     e.to_string()
+}
+
+/// The id this process goes by: the build's, unless `CADENT_APP_ID` in the
+/// environment names another, as a test driver's does.
+pub fn app_id() -> String {
+    std::env::var("CADENT_APP_ID").unwrap_or_else(|_| APP_ID.to_string())
 }
 
 pub struct Portal {
@@ -83,7 +97,7 @@ impl Portal {
     /// Cadent's and not an anonymous client's (ADR 0009). Older portals have
     /// no registry; then the session's cgroup decides.
     fn register_identity(&self) {
-        let app_id = std::env::var("CADENT_APP_ID").unwrap_or_else(|_| APP_ID.to_string());
+        let app_id = app_id();
         if app_id.is_empty() {
             return;
         }

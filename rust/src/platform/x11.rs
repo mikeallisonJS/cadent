@@ -517,13 +517,14 @@ impl Clipboard for X11Clipboard {
     }
 }
 
-/// Identity from `WM_CLASS` of the active window, else "unknown". Today's app
-/// resolves that through the desktop files to a desktop id (ADR 0009); the
-/// prototype stops at the class name.
+/// Identity from `WM_CLASS` of the active window, resolved through the
+/// desktop files to a desktop id (ADR 0009). A window no desktop file
+/// answers for is named by its class, and no window at all is "unknown".
 pub struct X11FocusedApp {
     conn: Mutex<RustConnection>,
     root: u32,
     active_window: u32,
+    index: super::desktop_files::DesktopIndex,
 }
 
 impl X11FocusedApp {
@@ -540,6 +541,7 @@ impl X11FocusedApp {
             conn: Mutex::new(conn),
             root,
             active_window,
+            index: super::desktop_files::DesktopIndex::from_environment(),
         })
     }
 
@@ -556,8 +558,17 @@ impl X11FocusedApp {
             .ok()?
             .reply()
             .ok()?;
-        let name = class.value.split(|b| *b == 0).rfind(|part| !part.is_empty())?;
-        Some(String::from_utf8_lossy(name).to_lowercase())
+        drop(conn);
+        let parts: Vec<String> = class
+            .value
+            .split(|b| *b == 0)
+            .filter(|part| !part.is_empty())
+            .map(|part| String::from_utf8_lossy(part).into_owned())
+            .collect();
+        let pair: Vec<&str> = parts.iter().map(String::as_str).collect();
+        self.index
+            .resolve(&pair)
+            .or_else(|| parts.last().map(|class| class.to_lowercase()))
     }
 }
 
@@ -568,6 +579,11 @@ impl FocusedApp for X11FocusedApp {
 
     fn permission_granted(&self) -> bool {
         true
+    }
+
+    /// Installed applications, not running ones, as today's app offers.
+    fn running_apps(&self) -> Vec<(String, String)> {
+        self.index.installed()
     }
 }
 

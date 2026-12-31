@@ -834,6 +834,7 @@ impl Clipboard for MemoryClipboard {
 struct PortalFocusedApp {
     grants: Option<Arc<PortalInput>>,
     windows: Option<super::plasma_windows::PlasmaWindows>,
+    index: super::desktop_files::DesktopIndex,
 }
 
 impl FocusedApp for PortalFocusedApp {
@@ -846,6 +847,12 @@ impl FocusedApp for PortalFocusedApp {
 
     fn permission_granted(&self) -> bool {
         self.grants.as_ref().map(|g| g.granted()).unwrap_or(true)
+    }
+
+    /// Installed applications, not running ones: the list is plain XDG
+    /// lookup, so every tier has it, whatever the compositor tells.
+    fn running_apps(&self) -> Vec<(String, String)> {
+        self.index.installed()
     }
 }
 
@@ -998,6 +1005,7 @@ pub fn create(
         focused_app: Arc::new(PortalFocusedApp {
             grants: grants.clone(),
             windows,
+            index: super::desktop_files::DesktopIndex::from_environment(),
         }),
         hotkey_tap: Arc::new(PortalHotkeyTap {
             grants,

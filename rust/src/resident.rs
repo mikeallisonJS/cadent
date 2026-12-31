@@ -49,8 +49,7 @@ enum Event {
     Window(Window, Option<ToResident>),
     /// A key from the tap, while a window has asked to hear them.
     Captured(u32, bool),
-    /// Cadent was started a second time. Linux has no way to say so yet.
-    #[cfg_attr(target_os = "linux", allow(dead_code))]
+    /// Cadent was started a second time.
     Show,
     /// "About Cadent…" in the tray: the settings window on its About page.
     /// Not a tray command, because every tray matches those exhaustively
@@ -849,7 +848,17 @@ impl App {
             .rebind(&self.cfg, &self.caps)
             .and_then(|()| self.hotkey_tap.rebind(&combo));
         match outcome {
-            Ok(()) => crate::info!("hotkey: now {combo} ({})", self.cfg.hotkey_mode),
+            Ok(()) => {
+                crate::info!("hotkey: now {combo} ({})", self.cfg.hotkey_mode);
+                let hears_every_key = self.caps.tier == Tier::Whole;
+                let never = [&self.cfg.hotkey, &self.cfg.cleanup_hotkey]
+                    .into_iter()
+                    .find_map(|chord| platform::chord_never_fires(chord));
+                if let (true, Some(reason)) = (hears_every_key, never) {
+                    crate::warn!("hotkey: {reason}");
+                    self.toast("Cadent", reason, Tone::Warning);
+                }
+            }
             Err(e) => {
                 crate::warn!("hotkey: {e}; keeping {}", before.hotkey);
                 self.toast(
@@ -1541,6 +1550,12 @@ fn run_loop() -> i32 {
     platform::keep_full_speed();
     let (events, inbox) = channel::<Event>();
     watch_signals(events.clone());
+    platform::on_second_launch({
+        let events = events.clone();
+        move || {
+            let _ = events.send(Event::Show);
+        }
+    });
 
     let platform = match platform::create(&data_dir) {
         Ok(platform) => platform,
@@ -1599,6 +1614,11 @@ fn run_loop() -> i32 {
             "hotkey: {:?} cannot be bound here; using {combo:?} for this run",
             cfg.hotkey
         );
+    }
+    for chord in [&cfg.hotkey, &cfg.cleanup_hotkey] {
+        if let (Tier::Whole, Some(reason)) = (caps.tier, platform::chord_never_fires(chord)) {
+            crate::warn!("hotkey: config.json names {chord:?}. {reason}");
+        }
     }
     platform.hotkey_tap.watch_also(
         "cleanup",

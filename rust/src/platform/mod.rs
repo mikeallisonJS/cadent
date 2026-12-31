@@ -16,6 +16,10 @@ pub mod darwin;
 #[cfg(target_os = "linux")]
 pub mod datacontrol;
 #[cfg(target_os = "linux")]
+pub mod desktop_files;
+#[cfg(target_os = "linux")]
+pub mod desktop_settings;
+#[cfg(target_os = "linux")]
 pub mod linux;
 #[cfg(target_os = "linux")]
 pub mod plasma_windows;
@@ -160,8 +164,20 @@ pub fn raise_running() -> bool {
     return win32::testing::raise_show();
     #[cfg(target_os = "macos")]
     return darwin::login::raise_running();
-    #[cfg(not(any(windows, target_os = "macos")))]
+    #[cfg(target_os = "linux")]
+    return linux::raise_running();
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
     false
+}
+
+/// Hear a second launch asking for the settings window, where that does not
+/// arrive as a signal: Linux listens on a socket beside its lock. Called
+/// once, by the Cadent that won `single_instance`.
+pub fn on_second_launch(asked: impl Fn() + Send + 'static) {
+    #[cfg(target_os = "linux")]
+    linux::serve_second_launch(asked);
+    #[cfg(not(target_os = "linux"))]
+    let _ = asked;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -276,11 +292,26 @@ pub fn capabilities_for(tier: Tier, hotkey_available: bool, paste: Option<Paste>
     }
 }
 
+/// A chord the desktop would take and never fire: one with no key to name,
+/// or one Linux keeps for switching consoles.
+fn desktop_cannot_bind(combo: &str) -> bool {
+    crate::keys::is_modifier_only(combo) || crate::keys::switches_console(combo)
+}
+
+/// Why a chord the config names will never fire on this OS, however it is
+/// listened for. The tier that hears every key keeps such a chord and says
+/// so; the tiers where the desktop owns the binding use their default.
+pub fn chord_never_fires(combo: &str) -> Option<&'static str> {
+    (cfg!(target_os = "linux") && crate::keys::switches_console(combo))
+        .then_some(crate::facts::CONSOLE_CHORD_NOTE)
+}
+
 /// The chord this run binds. Where the desktop owns the shortcut it needs a
 /// key to name, so a modifier-only chord gives way to the tier's default for
-/// the run; the config file is left as it is.
+/// the run, and so does one Linux keeps for itself; the config file is left
+/// as it is.
 pub fn runnable_combo(combo: &str, caps: &Capabilities) -> String {
-    if caps.chords_need_key && crate::keys::is_modifier_only(combo) {
+    if caps.chords_need_key && desktop_cannot_bind(combo) {
         WAYLAND_DEFAULT_COMBO.to_string()
     } else {
         combo.to_string()
@@ -291,7 +322,7 @@ pub fn runnable_combo(combo: &str, caps: &Capabilities) -> String {
 /// the shipped `<ctrl>+<shift>+<alt>` names no key, so where the desktop
 /// owns the shortcut the tier's default stands in for the run.
 pub fn runnable_cleanup_combo(combo: &str, caps: &Capabilities) -> String {
-    if caps.chords_need_key && crate::keys::is_modifier_only(combo) {
+    if caps.chords_need_key && desktop_cannot_bind(combo) {
         WAYLAND_DEFAULT_CLEANUP_COMBO.to_string()
     } else {
         combo.to_string()
@@ -381,6 +412,7 @@ pub fn create(data_dir: &std::path::Path) -> Result<Platform, String> {
     let env: HashMap<String, String> = std::env::vars().collect();
     let session = detect_session(&env);
     let tier = session.tier();
+    linux::ensure_launcher();
     crate::info!("platform: tier {tier:?}, desktops {:?}", session.desktops);
     let gnome = session.desktops.iter().any(|d| d == "gnome");
     let portal = portal::Portal::connect();
@@ -466,7 +498,7 @@ mod tests {
         let portal = capabilities_for(Tier::Portal, true, Some(Paste::DataControl));
         let whole = capabilities_for(Tier::Whole, true, None);
         assert_eq!(runnable_combo("<ctrl>+<cmd>", &portal), WAYLAND_DEFAULT_COMBO);
-        assert_eq!(runnable_combo("<ctrl>+<alt>+f9", &portal), "<ctrl>+<alt>+f9");
+        assert_eq!(runnable_combo("<ctrl>+<shift>+f9", &portal), "<ctrl>+<shift>+f9");
         assert_eq!(runnable_combo("<ctrl>+<cmd>", &whole), "<ctrl>+<cmd>");
         assert_eq!(
             runnable_cleanup_combo("<ctrl>+<shift>+<alt>", &portal),
@@ -477,8 +509,25 @@ mod tests {
             "<ctrl>+<shift>+<alt>"
         );
         assert_eq!(
-            runnable_cleanup_combo("<ctrl>+<alt>+f10", &portal),
-            "<ctrl>+<alt>+f10"
+            runnable_cleanup_combo("<ctrl>+<shift>+f10", &portal),
+            "<ctrl>+<shift>+f10"
         );
+    }
+
+    #[test]
+    fn a_chord_linux_keeps_for_consoles_gives_way_too_and_is_said_where_it_cannot() {
+        let portal = capabilities_for(Tier::Portal, true, Some(Paste::DataControl));
+        let whole = capabilities_for(Tier::Whole, true, None);
+        assert_eq!(runnable_combo("<ctrl>+<alt>+f9", &portal), WAYLAND_DEFAULT_COMBO);
+        assert_eq!(
+            runnable_cleanup_combo("<ctrl>+<alt>+f10", &portal),
+            WAYLAND_DEFAULT_CLEANUP_COMBO
+        );
+        assert_eq!(runnable_combo("<ctrl>+<alt>+f9", &whole), "<ctrl>+<alt>+f9");
+        assert_eq!(
+            chord_never_fires("<ctrl>+<alt>+f9").is_some(),
+            cfg!(target_os = "linux")
+        );
+        assert_eq!(chord_never_fires("<ctrl>+<shift>+f9"), None);
     }
 }

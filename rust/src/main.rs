@@ -12,6 +12,18 @@ fn driver(args: &[String]) -> Option<i32> {
             pid(),
             args.get(2).map(String::as_str).unwrap_or(""),
         )),
+        Some("desktop-entry") => {
+            let executable = args.get(1).map(String::as_str).unwrap_or("cadent");
+            print!(
+                "{}",
+                platform::linux::launcher_text(
+                    executable,
+                    platform::portal::APP_ID,
+                    platform::linux::LAUNCHER_NAME
+                )
+            );
+            Some(0)
+        }
         Some("press-keys") => Some(platform::portal_input::press_keys(
             args.get(1)
                 .map(String::as_str)

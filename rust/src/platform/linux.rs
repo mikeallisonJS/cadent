@@ -1,19 +1,27 @@
 //! What Linux needs that is neither X11 nor Wayland: a leash for a child
-//! Cadent did not write, the single-instance lock, run at login, the core
-//! count, desktop notifications, and the signals the bench drives a run with.
+//! Cadent did not write, the single-instance lock and the socket a second
+//! launch knocks on, run at login, the core count, desktop notifications,
+//! and the signals the bench drives a run with.
 //!
-//! The names are a prototype's own. The lock is `cadent-rs.lock` and the
-//! login entry `com.mikeallisonjs.cadent.rs-prototype.desktop`, where today's
-//! app has `cadent.lock` and `com.mikeallisonjs.cadent.desktop`, so the two
-//! neither shut each other out nor overwrite each other's entry.
+//! The names are a prototype's own. The lock is `cadent-rs.lock`, the socket
+//! `cadent-rs.sock` and the login entry
+//! `com.mikeallisonjs.cadent.rs-prototype.desktop`, where today's app has
+//! `cadent.lock`, `cadent.sock` and `com.mikeallisonjs.cadent.desktop`, so
+//! the two neither shut each other out, answer each other's knock, nor
+//! overwrite each other's entry.
 
 use super::Autostart;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::os::fd::AsRawFd;
-use std::path::PathBuf;
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::time::Duration;
 
 pub const LOCK_NAME: &str = "cadent-rs.lock";
+pub const SOCKET_NAME: &str = "cadent-rs.sock";
+const KNOCK: &[u8] = b"settings\n";
+const KNOCK_WAIT: Duration = Duration::from_secs(1);
 pub const ENTRY_NAME: &str = "com.mikeallisonjs.cadent.rs-prototype.desktop";
 const ENTRY_TITLE: &str = "Cadent (Rust prototype)";
 const LEASH: &str = "leash";
@@ -118,6 +126,59 @@ pub fn claim_single_instance() -> bool {
     claimed
 }
 
+fn socket_path() -> PathBuf {
+    crate::config::data_dir().join(SOCKET_NAME)
+}
+
+/// Ask the Cadent that holds the lock to show its settings window, which is
+/// what lets a desktop with no tray reach Settings by starting Cadent again.
+/// False when nothing answered.
+pub fn raise_running() -> bool {
+    knock(&socket_path())
+}
+
+fn knock(socket: &Path) -> bool {
+    UnixStream::connect(socket)
+        .and_then(|mut stream| {
+            stream.set_write_timeout(Some(KNOCK_WAIT))?;
+            stream.write_all(KNOCK)
+        })
+        .is_ok()
+}
+
+/// Listen for that knock. Only the holder of the lock calls this, so a
+/// socket file already there is a dead Cadent's and is replaced.
+pub fn serve_second_launch(asked: impl Fn() + Send + 'static) {
+    listen(&socket_path(), asked);
+}
+
+fn listen(socket: &Path, asked: impl Fn() + Send + 'static) -> bool {
+    let _ = std::fs::remove_file(socket);
+    let listener = match UnixListener::bind(socket) {
+        Ok(listener) => listener,
+        Err(e) => {
+            crate::warn!("cannot listen for a second launch: {e}");
+            return false;
+        }
+    };
+    std::thread::Builder::new()
+        .name("cadent-second-launch".into())
+        .spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(stream) = stream else {
+                    return;
+                };
+                let _ = stream.set_read_timeout(Some(KNOCK_WAIT));
+                let mut said = Vec::new();
+                let _ = stream.take(KNOCK.len() as u64).read_to_end(&mut said);
+                if said == KNOCK {
+                    asked();
+                }
+            }
+        })
+        .is_ok()
+}
+
 fn config_home() -> PathBuf {
     std::env::var_os("XDG_CONFIG_HOME")
         .filter(|v| !v.is_empty())
@@ -156,6 +217,125 @@ pub fn entry_text(executable: &str, data_dir: Option<&str>) -> String {
     )
 }
 
+/// What a launcher calls this build. A packaged preview is built with
+/// `CADENT_APP_NAME` set, beside its `CADENT_APP_ID`.
+pub const LAUNCHER_NAME: &str = match option_env!("CADENT_APP_NAME") {
+    Some(name) => name,
+    None => "Cadent",
+};
+const ICONS: [(u32, &[u8]); 3] = [
+    (48, include_bytes!("../../../packaging/icons/png/cadent-48.png")),
+    (128, include_bytes!("../../../packaging/icons/png/cadent-128.png")),
+    (256, include_bytes!("../../../packaging/icons/png/cadent-256.png")),
+];
+
+/// The launcher entry for `executable` (ADR 0009, ADR 0011). The one id is
+/// the file's name, `Icon=` and `StartupWMClass=`. The last line is what
+/// makes KWin offer this executable its window-management protocol, which
+/// is how Cadent learns the focused app on Plasma; KWin finds the entry by
+/// the path in `Exec=`.
+pub fn launcher_text(executable: &str, app_id: &str, name: &str) -> String {
+    format!(
+        "[Desktop Entry]\nType=Application\nName={name}\nComment=Local push-to-talk dictation\nExec={}\nIcon={app_id}\nTerminal=false\nCategories=Utility;AudioVideo;\nStartupWMClass={app_id}\nX-KDE-Wayland-Interfaces=org_kde_plasma_window_management\n",
+        quoted(executable)
+    )
+}
+
+/// The path a launcher or a login should start: the AppImage's own file
+/// where there is one, because inside an AppImage the executable is at a
+/// mount point that is gone when the process is.
+pub fn launch_path(appimage: Option<&str>, executable: &str) -> String {
+    match appimage.filter(|path| !path.is_empty()) {
+        Some(path) => std::path::absolute(path)
+            .map(|path| path.to_string_lossy().into_owned())
+            .unwrap_or_else(|_| path.to_string()),
+        None => executable.to_string(),
+    }
+}
+
+fn this_launch_path() -> String {
+    let executable = std::env::current_exe()
+        .map(|path| path.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    launch_path(std::env::var("APPIMAGE").ok().as_deref(), &executable)
+}
+
+fn data_home(env: &super::desktop_files::Env) -> PathBuf {
+    match env.get("XDG_DATA_HOME").filter(|dir| !dir.is_empty()) {
+        Some(dir) => PathBuf::from(dir),
+        None => PathBuf::from(env.get("HOME").map(String::as_str).unwrap_or("")).join(".local/share"),
+    }
+}
+
+/// A desktop file of this id in a system-wide directory: a package manager
+/// put it there, and it stays the one that counts.
+fn system_entry_exists(env: &super::desktop_files::Env, app_id: &str) -> bool {
+    let home = data_home(env);
+    env.get("XDG_DATA_DIRS")
+        .map(String::as_str)
+        .filter(|dirs| !dirs.is_empty())
+        .unwrap_or("/usr/local/share:/usr/share")
+        .split(':')
+        .filter(|dir| !dir.is_empty() && Path::new(dir) != home)
+        .any(|dir| {
+            Path::new(dir)
+                .join("applications")
+                .join(format!("{app_id}.desktop"))
+                .is_file()
+        })
+}
+
+/// A tarball and an AppImage have no install step, so on its first run
+/// Cadent writes its own launcher entry and icons under `$XDG_DATA_HOME`,
+/// and leaves both alone where a package installed an entry system-wide
+/// (ADR 0011). Returns whether anything was written.
+pub fn write_launcher(env: &super::desktop_files::Env, app_id: &str, name: &str, executable: &str) -> bool {
+    if system_entry_exists(env, app_id) {
+        return false;
+    }
+    let home = data_home(env);
+    let entry = home.join("applications").join(format!("{app_id}.desktop"));
+    let text = launcher_text(executable, app_id, name);
+    let mut wrote = false;
+    if std::fs::read_to_string(&entry).ok().as_deref() != Some(text.as_str()) {
+        let written = entry
+            .parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|()| std::fs::write(&entry, &text));
+        match written {
+            Ok(()) => wrote = true,
+            Err(e) => crate::warn!("could not write the launcher entry: {e}"),
+        }
+    }
+    for (size, png) in ICONS {
+        let icon = home
+            .join(format!("icons/hicolor/{size}x{size}/apps"))
+            .join(format!("{app_id}.png"));
+        if !icon.is_file() {
+            let _ = icon
+                .parent()
+                .map_or(Ok(()), std::fs::create_dir_all)
+                .and_then(|()| std::fs::write(&icon, png));
+            wrote = true;
+        }
+    }
+    wrote
+}
+
+/// Write this build's launcher entry, where the build has an identity of
+/// its own. One that goes by today's id writes nothing: today's Cadent
+/// keeps that entry pointed at itself, and the two would take turns.
+pub fn ensure_launcher() {
+    use super::portal::{APP_ID, TODAYS_APP_ID};
+    if APP_ID == TODAYS_APP_ID {
+        return;
+    }
+    let env: super::desktop_files::Env = std::env::vars().collect();
+    if write_launcher(&env, APP_ID, LAUNCHER_NAME, &this_launch_path()) {
+        crate::info!("launcher: wrote the entry for {APP_ID}");
+    }
+}
+
 /// Start at login through an XDG autostart entry (ADR 0011). `TryExec=` is
 /// what makes a deleted or moved copy disable itself at login.
 pub struct XdgAutostart {
@@ -165,9 +345,7 @@ pub struct XdgAutostart {
 
 impl XdgAutostart {
     pub fn for_this_app() -> XdgAutostart {
-        let executable = std::env::current_exe()
-            .map(|p| p.to_string_lossy().into_owned())
-            .unwrap_or_default();
+        let executable = this_launch_path();
         let data_dir = std::env::var("CADENT_DATA_DIR").ok();
         XdgAutostart::at(config_home().join("autostart"), &executable, data_dir.as_deref())
     }
@@ -260,7 +438,8 @@ pub fn notify(title: &str, body: &str, urgent: bool) {
                 let bus = zbus::Connection::session().await?;
                 let mut hints: std::collections::HashMap<&str, zbus::Variant> =
                     std::collections::HashMap::new();
-                hints.insert("desktop-entry", zbus::Variant::from(super::portal::APP_ID));
+                let app_id = super::portal::app_id();
+                hints.insert("desktop-entry", zbus::Variant::from(app_id.as_str()));
                 hints.insert("urgency", zbus::Variant::from(if urgent { 2u8 } else { 1u8 }));
                 bus.call_method(
                     Some("org.freedesktop.Notifications"),
@@ -270,7 +449,7 @@ pub fn notify(title: &str, body: &str, urgent: bool) {
                     &(
                         "Cadent",
                         0u32,
-                        super::portal::APP_ID,
+                        app_id.as_str(),
                         title.as_str(),
                         body.as_str(),
                         Vec::<&str>::new(),
@@ -325,6 +504,71 @@ mod tests {
     }
 
     #[test]
+    fn the_launcher_entry_carries_one_id_and_asks_kwin_for_the_window_list() {
+        let text = launcher_text(
+            "/opt/cadent rs/cadent-rs",
+            "org.example.cadent-rs",
+            "Cadent (Rust preview)",
+        );
+        for line in [
+            "[Desktop Entry]",
+            "Name=Cadent (Rust preview)",
+            "Exec=\"/opt/cadent rs/cadent-rs\"",
+            "Icon=org.example.cadent-rs",
+            "StartupWMClass=org.example.cadent-rs",
+            "X-KDE-Wayland-Interfaces=org_kde_plasma_window_management",
+        ] {
+            assert!(text.lines().any(|found| found == line), "{line}\n{text}");
+        }
+    }
+
+    #[test]
+    fn an_appimage_is_started_by_its_own_file_and_anything_else_by_its_executable() {
+        assert_eq!(
+            launch_path(Some("/home/me/Cadent.AppImage"), "/tmp/.mount_x/usr/bin/cadent"),
+            "/home/me/Cadent.AppImage"
+        );
+        assert_eq!(launch_path(None, "/opt/cadent/cadent"), "/opt/cadent/cadent");
+        assert_eq!(launch_path(Some(""), "/opt/cadent/cadent"), "/opt/cadent/cadent");
+    }
+
+    #[test]
+    fn the_first_run_writes_a_launcher_once_and_never_over_a_packages() {
+        let root = std::env::temp_dir().join(format!("cadent-launcher-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (home, system) = (root.join("home"), root.join("system"));
+        let env: super::super::desktop_files::Env = [
+            ("XDG_DATA_HOME", home.to_string_lossy().into_owned()),
+            ("XDG_DATA_DIRS", system.to_string_lossy().into_owned()),
+        ]
+        .into_iter()
+        .map(|(key, value)| (key.to_string(), value))
+        .collect();
+        let id = "org.example.cadent-rs";
+        let entry = home.join("applications").join(format!("{id}.desktop"));
+        assert!(write_launcher(&env, id, "Cadent", "/opt/a/cadent"));
+        assert!(std::fs::read_to_string(&entry)
+            .unwrap()
+            .contains("\nExec=/opt/a/cadent\n"));
+        for size in [48, 128, 256] {
+            assert!(home
+                .join(format!("icons/hicolor/{size}x{size}/apps/{id}.png"))
+                .is_file());
+        }
+        assert!(!write_launcher(&env, id, "Cadent", "/opt/a/cadent"));
+        assert!(write_launcher(&env, id, "Cadent", "/opt/b/cadent"));
+        assert!(std::fs::read_to_string(&entry)
+            .unwrap()
+            .contains("\nExec=/opt/b/cadent\n"));
+        std::fs::remove_file(&entry).unwrap();
+        std::fs::create_dir_all(system.join("applications")).unwrap();
+        std::fs::write(system.join("applications").join(format!("{id}.desktop")), "").unwrap();
+        assert!(!write_launcher(&env, id, "Cadent", "/opt/a/cadent"));
+        assert!(!entry.exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn the_tick_writes_the_entry_and_takes_it_out_again() {
         let dir = std::env::temp_dir().join(format!("cadent-autostart-{}", std::process::id()));
         let entry = XdgAutostart::at(dir.clone(), "/opt/cadent/cadent", Some("/data"));
@@ -347,6 +591,27 @@ mod tests {
     fn the_entry_is_not_todays() {
         assert_ne!(ENTRY_NAME, "com.mikeallisonjs.cadent.desktop");
         assert_ne!(LOCK_NAME, "cadent.lock");
+        assert_ne!(SOCKET_NAME, "cadent.sock");
+    }
+
+    #[test]
+    fn a_second_launch_knocks_and_the_first_hears_only_that() {
+        let dir = std::env::temp_dir().join(format!("cadent-knock-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let socket = dir.join(SOCKET_NAME);
+        assert!(!knock(&socket), "nobody is listening yet");
+        std::fs::write(&socket, "left by a Cadent that died").unwrap();
+        let (heard, hearing) = std::sync::mpsc::channel();
+        assert!(listen(&socket, move || {
+            let _ = heard.send(());
+        }));
+        let mut stranger = UnixStream::connect(&socket).unwrap();
+        stranger.write_all(b"quit\n").unwrap();
+        drop(stranger);
+        assert!(knock(&socket));
+        assert!(hearing.recv_timeout(Duration::from_secs(5)).is_ok());
+        assert!(hearing.recv_timeout(Duration::from_millis(200)).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

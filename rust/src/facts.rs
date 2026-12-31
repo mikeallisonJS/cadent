@@ -61,6 +61,8 @@ pub const HOTKEY_OWNED_NOTE: &str =
     "Your desktop owns this shortcut. Cadent asked for the chord below; change it in your desktop's shortcut settings, not here.";
 pub const HOTKEY_UNAVAILABLE_NOTE: &str =
     "Your desktop doesn't let apps listen for a global shortcut, so Cadent's hotkey is off in this session.";
+pub const CONSOLE_CHORD_NOTE: &str =
+    "Linux keeps Ctrl+Alt with F1 to F12 for switching consoles, so that chord never reaches Cadent. Choose another.";
 pub const NO_PASTE_NOTE: &str = "Pasting isn't available in this session, so Cadent types into every app.";
 
 pub const DEFAULT_COMBO: &str = "<ctrl>+<cmd>";

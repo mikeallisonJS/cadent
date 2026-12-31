@@ -15,6 +15,10 @@ use serde_json::json;
 pub const UNREADABLE_CONFIG: &str = "config.json couldn't be read, so Cadent started with default settings. Changes you make now won't survive a restart.";
 pub const MOVE_MESSAGE: &str = "Drag the pill to where you want it, then choose Done.";
 const SPEECH_MODEL: &str = "speech model";
+/// The use of the window that names a cleanup model's file. It comes from a
+/// file dialog whose answer could not be waited for, which on Linux is
+/// every one, and so it may arrive on any pane.
+pub const CHOSEN_FILE: &str = "llm_model_file";
 
 /// `(id, title, the group it starts)`.
 pub const NAV: [(&str, &str, &str); 7] = [
@@ -293,6 +297,11 @@ impl Settings {
                     self.stop_moving(ctx);
                 } else {
                     self.hotkeys.cancel(ctx);
+                }
+            }
+            CHOSEN_FILE => {
+                if !text.is_empty() {
+                    ctx.set(&[("llm_model_path", json!(text))]);
                 }
             }
             "undo" => match self.pane_id() {
@@ -697,6 +706,24 @@ mod tests {
             "",
             "choosing a value puts a valid one in the file"
         );
+    }
+
+    #[test]
+    fn a_file_chosen_late_is_taken_on_whatever_pane_is_showing() {
+        let (mut ctx, log) = ctx("settings-late-file");
+        let mut settings = Settings::new(&mut ctx, "speech");
+        let before = ctx.config.llm_model_path.clone();
+        settings.act(&mut ctx, "nav", 0, "");
+        settings.act(&mut ctx, CHOSEN_FILE, 0, "");
+        assert_eq!(ctx.config.llm_model_path, before);
+        assert!(log.borrow().told.is_empty());
+        settings.act(&mut ctx, CHOSEN_FILE, 0, "/home/me/models/mine.gguf");
+        assert_eq!(ctx.config.llm_model_path, "/home/me/models/mine.gguf");
+        assert_eq!(
+            raw_config(&ctx)["llm_model_path"],
+            json!("/home/me/models/mine.gguf")
+        );
+        assert_eq!(log.borrow().told.len(), 1);
     }
 
     #[test]

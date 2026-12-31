@@ -9,6 +9,7 @@ crate's own.
 | For | Licence it states | Files | Fetched from |
 |---|---|---|---|
 | `accesskit`, `accesskit_consumer`, `accesskit_windows`, `accesskit_winit` | MIT OR Apache-2.0 (`accesskit_winit`: Apache-2.0) | `LICENSE-MIT`, `LICENSE-APACHE` | `github.com/AccessKit/accesskit`, branch `main` |
+| `accesskit_unix`, `accesskit_atspi_common`, which only the Linux build links | MIT OR Apache-2.0 | `LICENSE-MIT`, `LICENSE-APACHE` | The same repository, by their `Cargo.toml`. Not fetched again: copied from the `accesskit` folder beside them |
 | `clipboard-win` | BSL-1.0 | `LICENSE` | `github.com/DoumanAsh/clipboard-win`, branch `master` |
 | `dasp_sample` | MIT OR Apache-2.0 | `LICENSE-MIT`, `LICENSE-APACHE` | `github.com/RustAudio/dasp`, branch `master` |
 | `lyon_algorithms`, `lyon_extra`, `lyon_geom`, `lyon_path` | MIT OR Apache-2.0 | `LICENSE-MIT`, `LICENSE-APACHE` | `github.com/nical/lyon`, branch `main` |

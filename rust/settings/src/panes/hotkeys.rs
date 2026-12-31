@@ -7,7 +7,7 @@
 
 use crate::ctx::Ctx;
 use crate::view::{self, row, Choice, Item, Page};
-use cadent::facts::describe_combo;
+use cadent::facts::{describe_combo, Os, CONSOLE_CHORD_NOTE};
 use cadent::link::ToResident;
 use cadent::recorder::Recorder;
 use serde_json::json;
@@ -61,11 +61,19 @@ impl Hotkeys {
         }
     }
 
+    /// A chord that never reaches an app on this OS, so recording it is
+    /// refused and a stored one is pointed out.
+    fn kept_by_the_os(ctx: &Ctx, chord: &str) -> bool {
+        ctx.facts.os == Os::Linux && cadent::keys::switches_console(chord)
+    }
+
     /// The chord this run listens for: the stored one, unless the desktop
     /// needs a key and the stored one has none.
     fn runnable(ctx: &Ctx, field: &str) -> String {
         let stored = Hotkeys::stored(ctx, field);
-        if ctx.facts.chords_need_key && cadent::keys::is_modifier_only(&stored) {
+        if ctx.facts.chords_need_key
+            && (cadent::keys::is_modifier_only(&stored) || cadent::keys::switches_console(&stored))
+        {
             if field == "hotkey" {
                 ctx.facts.default_combo.to_string()
             } else {
@@ -169,6 +177,14 @@ impl Hotkeys {
             view::text(NOT_RUNNING, "hint"),
         );
         page.maybe(!self.problem.is_empty(), view::text(&self.problem, "danger"));
+        let never_fires = facts.hotkey_note.is_none()
+            && ["hotkey", "cleanup_hotkey"]
+                .iter()
+                .any(|field| Hotkeys::kept_by_the_os(ctx, &Hotkeys::stored(ctx, field)));
+        page.maybe(
+            never_fires && self.problem.is_empty(),
+            view::text(CONSOLE_CHORD_NOTE, "danger"),
+        );
         page.items
     }
 
@@ -201,6 +217,9 @@ impl Hotkeys {
         self.recording = None;
         ctx.shell.tell(ToResident::Capture { on: false });
         match answer {
+            Ok(chord) if Hotkeys::kept_by_the_os(ctx, &chord) => {
+                self.problem = CONSOLE_CHORD_NOTE.to_string()
+            }
             Ok(chord) => {
                 if chord != Hotkeys::stored(ctx, field) {
                     ctx.set(&[(field, json!(chord))]);
@@ -475,6 +494,51 @@ mod tests {
         pane.act(&mut ctx, "hotkey", 0, "");
         assert!(!pane.recording());
         assert!(log.borrow().told.is_empty());
+    }
+
+    #[test]
+    fn a_chord_linux_keeps_for_consoles_is_refused_there_and_recorded_elsewhere() {
+        let keys = [XK_CONTROL_L, XK_ALT_L, XK_F1 + 8];
+        let (mut linux, log) = ctx_on("hotkeys-console-linux", Os::Linux, Session::whole());
+        let mut pane = Hotkeys::default();
+        pane.act(&mut linux, "hotkey", 0, "");
+        press(&mut pane, &mut linux, &keys);
+        assert!(!pane.recording());
+        assert!(words(&pane.build(&linux)).contains(CONSOLE_CHORD_NOTE));
+        assert_eq!(linux.config.hotkey, "<ctrl>+<cmd>");
+        assert!(!log.borrow().told.contains(&ToResident::Changed));
+        pane.act(&mut linux, "hotkey", 0, "");
+        assert!(!words(&pane.build(&linux)).contains(CONSOLE_CHORD_NOTE));
+
+        let (mut windows, _) = ctx("hotkeys-console-windows");
+        let mut pane = Hotkeys::default();
+        pane.act(&mut windows, "hotkey", 0, "");
+        press(&mut pane, &mut windows, &keys);
+        assert_eq!(windows.config.hotkey, "<ctrl>+<alt>+f9");
+        assert!(!words(&pane.build(&windows)).contains(CONSOLE_CHORD_NOTE));
+    }
+
+    #[test]
+    fn a_stored_console_chord_is_pointed_out_or_gives_way_by_tier() {
+        let (mut whole, _) = ctx_on("hotkeys-console-stored", Os::Linux, Session::whole());
+        whole.set(&[("cleanup_hotkey", json!("<ctrl>+<alt>+f2"))]);
+        let pane = Hotkeys::default();
+        assert!(words(&pane.build(&whole)).contains(CONSOLE_CHORD_NOTE));
+
+        let session = Session {
+            tier: Tier::Portal,
+            hotkey_available: true,
+            paste_available: true,
+            desktop_name: None,
+            names_focused_app: true,
+            tray_available: true,
+        };
+        let (mut portal, _) = ctx_on("hotkeys-console-portal", Os::Linux, session);
+        portal.set(&[("hotkey", json!("<ctrl>+<alt>+f9"))]);
+        let items = pane.build(&portal);
+        assert_eq!(find(&items, "hotkey").value, "Ctrl+Super+Space");
+        assert!(words(&items).contains(CONFIG_NOTE));
+        assert!(!words(&items).contains(CONSOLE_CHORD_NOTE));
     }
 
     #[test]
