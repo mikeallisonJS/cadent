@@ -464,7 +464,12 @@ unsafe extern "system" fn on_message(window: HWND, message: u32, wparam: WPARAM,
         | WM_DISPLAYCHANGE => draw_tray(window, false),
         WM_HIDE_TRAY => remove_tray(window),
         WM_PILL => draw_pill(window),
-        WM_TIMER if wparam == PILL_TIMER => OVERLAY.with_borrow_mut(|overlay| overlay.tick()),
+        WM_TIMER if wparam == PILL_TIMER => OVERLAY.with_borrow_mut(|overlay| {
+            overlay.tick();
+            if !overlay.animated() {
+                KillTimer(window, PILL_TIMER);
+            }
+        }),
         WM_NOTICE => show_notices(window),
         WM_CLOSE | WM_ENDSESSION => send_command(Command::Quit),
         _ if Some(message) == taskbar_created => draw_tray(window, true),

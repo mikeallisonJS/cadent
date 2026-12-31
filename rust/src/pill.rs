@@ -180,6 +180,175 @@ impl Policy {
     }
 }
 
+/// Today's pill fades in over 100 ms and out over 180, and takes 150 to
+/// change width. Recording appears at once: the pill must be there by the
+/// time the first word is spoken.
+pub const FADE_IN_MS: f32 = 100.0;
+pub const FADE_OUT_MS: f32 = 180.0;
+pub const WIDTH_MS: f32 = 150.0;
+
+/// How opaque and how wide the pill is at this moment, on its way to where
+/// it was last sent. A platform's pill calls `show` or `hide` when the frame
+/// changes and `advance` on every tick of its timer, and draws at `opacity`
+/// and `width`. With the system's animations off nothing is ever on its way:
+/// every change lands at once.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Motion {
+    opacity: f32,
+    shown: bool,
+    width: f32,
+    width_from: f32,
+    width_to: f32,
+    /// How far through the width change, 0 to 1.
+    width_at: f32,
+}
+
+impl Default for Motion {
+    fn default() -> Motion {
+        Motion {
+            opacity: 0.0,
+            shown: false,
+            width: 0.0,
+            width_from: 0.0,
+            width_to: 0.0,
+            width_at: 1.0,
+        }
+    }
+}
+
+impl Motion {
+    /// Send the pill to `width`, visible. `fade` is false for the states
+    /// that appear at once; `animate` is the system's setting.
+    pub fn show(&mut self, width: f32, fade: bool, animate: bool) {
+        let from_nothing = self.opacity == 0.0;
+        self.shown = true;
+        if !fade || !animate {
+            self.opacity = 1.0;
+        }
+        if from_nothing || !animate {
+            (self.width, self.width_from, self.width_to, self.width_at) = (width, width, width, 1.0);
+            return;
+        }
+        if self.width_to == width {
+            return;
+        }
+        self.width_from = self.width;
+        self.width_to = width;
+        self.width_at = 0.0;
+    }
+
+    pub fn hide(&mut self, animate: bool) {
+        self.shown = false;
+        if !animate {
+            self.opacity = 0.0;
+        }
+    }
+
+    pub fn advance(&mut self, elapsed_ms: f32) {
+        if self.shown {
+            self.opacity = (self.opacity + elapsed_ms / FADE_IN_MS).min(1.0);
+        } else {
+            self.opacity = (self.opacity - elapsed_ms / FADE_OUT_MS).max(0.0);
+        }
+        if self.width_at < 1.0 {
+            self.width_at = (self.width_at + elapsed_ms / WIDTH_MS).min(1.0);
+            self.width = self.width_from + (self.width_to - self.width_from) * self.width_at;
+        }
+    }
+
+    pub fn opacity(&self) -> f32 {
+        self.opacity
+    }
+
+    pub fn width(&self) -> f32 {
+        self.width
+    }
+
+    /// Whether another tick would change anything.
+    pub fn moving(&self) -> bool {
+        self.width_at < 1.0 || self.opacity != if self.shown { 1.0 } else { 0.0 }
+    }
+
+    /// Hidden, and finished fading.
+    pub fn gone(&self) -> bool {
+        !self.shown && self.opacity == 0.0
+    }
+}
+
+#[cfg(test)]
+mod motion_tests {
+    use super::*;
+
+    #[test]
+    fn the_pill_fades_in_over_a_tenth_of_a_second_and_out_over_nearly_two() {
+        let mut motion = Motion::default();
+        assert!(motion.gone() && !motion.moving());
+        motion.show(132.0, true, true);
+        assert_eq!((motion.opacity(), motion.width()), (0.0, 132.0));
+        motion.advance(50.0);
+        assert_eq!(motion.opacity(), 0.5);
+        assert!(motion.moving());
+        motion.advance(80.0);
+        assert_eq!(motion.opacity(), 1.0);
+        assert!(!motion.moving());
+        motion.hide(true);
+        motion.advance(90.0);
+        assert_eq!(motion.opacity(), 0.5);
+        assert!(!motion.gone());
+        motion.advance(100.0);
+        assert!(motion.gone() && !motion.moving());
+    }
+
+    #[test]
+    fn recording_is_there_at_once_and_still_fades_away() {
+        let mut motion = Motion::default();
+        motion.show(132.0, false, true);
+        assert_eq!(motion.opacity(), 1.0);
+        assert!(!motion.moving());
+        motion.hide(true);
+        assert!(motion.moving());
+    }
+
+    #[test]
+    fn a_change_of_width_takes_150_ms_and_the_first_width_takes_none() {
+        let mut motion = Motion::default();
+        motion.show(132.0, true, true);
+        motion.advance(200.0);
+        motion.show(232.0, true, true);
+        assert_eq!(motion.width(), 132.0);
+        motion.advance(75.0);
+        assert_eq!(motion.width(), 182.0);
+        motion.show(232.0, true, true);
+        motion.advance(75.0);
+        assert_eq!(motion.width(), 232.0);
+        assert!(!motion.moving());
+    }
+
+    #[test]
+    fn a_frame_that_arrives_while_the_pill_is_leaving_brings_it_back_from_where_it_was() {
+        let mut motion = Motion::default();
+        motion.show(132.0, false, true);
+        motion.hide(true);
+        motion.advance(90.0);
+        motion.show(132.0, true, true);
+        assert_eq!(motion.opacity(), 0.5);
+        motion.advance(50.0);
+        assert_eq!(motion.opacity(), 1.0);
+    }
+
+    #[test]
+    fn with_the_systems_animations_off_everything_lands_at_once() {
+        let mut motion = Motion::default();
+        motion.show(132.0, true, false);
+        assert_eq!((motion.opacity(), motion.width()), (1.0, 132.0));
+        motion.show(232.0, true, false);
+        assert_eq!(motion.width(), 232.0);
+        assert!(!motion.moving());
+        motion.hide(false);
+        assert!(motion.gone() && !motion.moving());
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

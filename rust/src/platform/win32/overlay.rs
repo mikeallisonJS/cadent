@@ -6,11 +6,13 @@
 //! It goes on the display of the window being dictated into, or failing that
 //! the one under the pointer, at the place `config.json` names or else above
 //! the taskbar. The meter moves at 30 frames a second while the pill is up
-//! and nothing runs while it is not.
+//! and nothing runs while it is not. It fades in and out and changes width
+//! as today's does (`pill::Motion`), unless "Show animations in Windows" is
+//! off, when every change lands at once.
 
 use super::wide;
 use crate::audio::Level;
-use crate::pill::{Frame, LabelStyle, Meter, State};
+use crate::pill::{Frame, LabelStyle, Meter, Motion, State};
 use crate::pilldraw::{self, label_room, layout, painted, Bars, Label, DARK, LIGHT};
 use std::time::Instant;
 use windows_sys::Win32::Foundation::{HWND, POINT, RECT, SIZE};
@@ -24,9 +26,10 @@ use windows_sys::Win32::Graphics::Gdi::{
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, GetCursorPos, GetForegroundWindow, SetWindowPos, ShowWindow, UpdateLayeredWindow,
-    HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_HIDE, SW_SHOWNOACTIVATE, ULW_ALPHA,
-    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+    CreateWindowExW, GetCursorPos, GetForegroundWindow, SetWindowPos, ShowWindow, SystemParametersInfoW,
+    UpdateLayeredWindow, HWND_TOPMOST, SPI_GETCLIENTAREAANIMATION, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SW_HIDE, SW_SHOWNOACTIVATE, ULW_ALPHA, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_EX_TRANSPARENT, WS_POPUP,
 };
 
 const FONT_PX: f32 = 13.33;
@@ -176,6 +179,20 @@ struct Placed {
     scale: f32,
 }
 
+/// "Show animations in Windows", which today's pill follows too.
+fn animations_enabled() -> bool {
+    let mut enabled: i32 = 1;
+    let asked = unsafe {
+        SystemParametersInfoW(
+            SPI_GETCLIENTAREAANIMATION,
+            0,
+            &mut enabled as *mut i32 as *mut core::ffi::c_void,
+            0,
+        )
+    };
+    asked == 0 || enabled != 0
+}
+
 /// The pill's window and everything it is showing.
 pub(crate) struct Overlay {
     window: HWND,
@@ -184,6 +201,9 @@ pub(crate) struct Overlay {
     label: Option<Label>,
     placed: Option<Placed>,
     last_tick: Instant,
+    motion: Motion,
+    /// The pill was told to hide and is fading; `frame` is still what it shows.
+    leaving: bool,
     pub anchor: Option<(f64, f64)>,
     pub level: Option<Level>,
     pub light: bool,
@@ -198,6 +218,8 @@ impl Overlay {
             label: None,
             placed: None,
             last_tick: Instant::now(),
+            motion: Motion::default(),
+            leaving: false,
             anchor: None,
             level: None,
             light: false,
@@ -227,9 +249,16 @@ impl Overlay {
         self.window
     }
 
-    /// Whether the frame on show has something that moves.
+    /// Whether the pill has something that moves: a meter, or itself.
     pub(crate) fn animated(&self) -> bool {
-        self.frame.meter.is_some()
+        self.leaving || self.motion.moving() || self.frame.meter.is_some()
+    }
+
+    unsafe fn gone(&mut self) {
+        self.frame = Frame::hidden();
+        self.placed = None;
+        self.leaving = false;
+        ShowWindow(self.window, SW_HIDE);
     }
 
     /// Show a frame, or hide the pill. The display is chosen when the pill
@@ -239,12 +268,21 @@ impl Overlay {
         if window.is_null() {
             return;
         }
+        let animate = animations_enabled();
         if frame.state == State::Hidden {
-            self.frame = frame;
-            self.placed = None;
-            ShowWindow(window, SW_HIDE);
+            if self.frame.state == State::Hidden {
+                return;
+            }
+            self.motion.hide(animate);
+            if self.motion.gone() {
+                self.gone();
+            } else {
+                self.leaving = true;
+                self.last_tick = Instant::now();
+            }
             return;
         }
+        self.leaving = false;
         if self.placed.is_none() {
             let (work, scale) = work_area_and_scale(target_display());
             self.placed = Some(Placed { work, scale });
@@ -262,6 +300,9 @@ impl Overlay {
                 frame.label_style != LabelStyle::Muted,
             )
         });
+        let label_width = self.label.as_ref().map(|l| l.width as f32).unwrap_or(0.0);
+        let width = layout(&frame, label_width, scale).width as f32;
+        self.motion.show(width, frame.state != State::Recording, animate);
         self.frame = frame;
         self.last_tick = Instant::now();
         self.draw();
@@ -277,16 +318,26 @@ impl Overlay {
         );
     }
 
-    /// One frame of the meter.
+    /// One frame: of the meter, and of the pill coming, going or changing
+    /// width.
     pub(crate) unsafe fn tick(&mut self) {
-        let Some(mode) = self.frame.meter else {
-            return;
-        };
         let now = Instant::now();
-        let elapsed = now.duration_since(self.last_tick).as_secs_f32() * 1000.0;
+        let elapsed = (now.duration_since(self.last_tick).as_secs_f32() * 1000.0).max(1.0);
         self.last_tick = now;
-        let heard = self.level.as_ref().map(Level::get).unwrap_or(0.0);
-        self.bars.advance(mode, heard, elapsed.max(1.0));
+        let was_moving = self.motion.moving();
+        self.motion.advance(elapsed);
+        if self.leaving && self.motion.gone() {
+            self.gone();
+            return;
+        }
+        match self.frame.meter {
+            Some(mode) if !self.leaving => {
+                let heard = self.level.as_ref().map(Level::get).unwrap_or(0.0);
+                self.bars.advance(mode, heard, elapsed);
+            }
+            _ if !was_moving => return,
+            _ => {}
+        }
         self.draw();
     }
 
@@ -296,7 +347,7 @@ impl Overlay {
         };
         let theme = if self.light { &LIGHT } else { &DARK };
         let label_width = self.label.as_ref().map(|l| l.width as f32).unwrap_or(0.0);
-        let plan = layout(&self.frame, label_width, placed.scale);
+        let plan = layout(&self.frame, label_width, placed.scale).at_width(self.motion.width());
         let pixels = painted(
             &self.frame,
             &self.bars,
@@ -324,7 +375,7 @@ impl Overlay {
             let blend = BLENDFUNCTION {
                 BlendOp: AC_SRC_OVER as u8,
                 BlendFlags: 0,
-                SourceConstantAlpha: 255,
+                SourceConstantAlpha: (self.motion.opacity() * 255.0).round() as u8,
                 AlphaFormat: AC_SRC_ALPHA as u8,
             };
             UpdateLayeredWindow(

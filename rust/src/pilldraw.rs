@@ -120,6 +120,23 @@ pub(crate) struct Layout {
     pub label_x: Option<f32>,
 }
 
+#[cfg_attr(not(windows), allow(dead_code))]
+impl Layout {
+    /// The same parts in a capsule of another width, still centred: the pill
+    /// on its way from one width to the next.
+    pub(crate) fn at_width(&self, width: f32) -> Layout {
+        let width = width.round() as i32;
+        let shift = (width - self.width) as f32 / 2.0;
+        Layout {
+            width,
+            height: self.height,
+            glyph_x: self.glyph_x.map(|x| x + shift),
+            meter_x: self.meter_x.map(|x| x + shift),
+            label_x: self.label_x.map(|x| x + shift),
+        }
+    }
+}
+
 /// How wide a label may be before it is cut short.
 pub(crate) fn label_room(frame: &Frame, scale: f32) -> f32 {
     let mut room = MAX_WIDTH - 2.0 * PAD;
