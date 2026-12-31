@@ -18,6 +18,18 @@ pub const LEAD: &str = "How Cadent inserts text into each app. Overrides Cadent 
 pub const LEARNED_NOTE: &str = "Added automatically after typing failed in this app.";
 pub const EMPTY_STATE: &str =
     "No app overrides. Cadent types into every app, and adds one automatically if typing fails.";
+
+/// macOS pastes by default and never learns a rule by itself (ADR 0001), so
+/// today's sentence, which is Windows', is not true there.
+pub const MAC_EMPTY_STATE: &str = "No app overrides. Cadent pastes into every app.";
+
+fn empty_state(os: Os) -> &'static str {
+    if os == Os::Mac {
+        MAC_EMPTY_STATE
+    } else {
+        EMPTY_STATE
+    }
+}
 pub const NOTEPAD_SETTLE_NOTE: &str = "A cold Notepad can take over 150 ms to process a paste; restoring the clipboard before then pastes the wrong thing.";
 pub const SESSION_NOTE: &str = "Overrides and auto-learn don't apply in this session.";
 pub const NOTIFY_NOTE: &str = "Nothing is inserted into this app. The transcript still lands in History.";
@@ -196,7 +208,7 @@ impl Overrides {
             selected,
             7,
         ));
-        page.maybe(rules.is_empty(), view::text(EMPTY_STATE, "hint"));
+        page.maybe(rules.is_empty(), view::text(empty_state(facts.os), "hint"));
         let undo_text = self.undo.as_ref().map(|(text, _)| text.as_str()).unwrap_or("");
         page.maybe(
             self.undo.is_some(),

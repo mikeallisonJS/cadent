@@ -440,6 +440,20 @@ where
         std::mem::forget(quit);
     }
 
+    if let Some(file) = std::env::var_os("CADENT_UI_SNAPSHOT").filter(|file| !file.is_empty()) {
+        let (weak, snapshot) = (ui.as_weak(), slint::Timer::default());
+        snapshot.start(
+            slint::TimerMode::SingleShot,
+            Duration::from_millis(700),
+            move || {
+                if let Some(ui) = weak.upgrade() {
+                    save_snapshot(ui.window(), std::path::Path::new(&file));
+                }
+            },
+        );
+        std::mem::forget(snapshot);
+    }
+
     if let Some((x, y)) = std::env::var("CADENT_UI_AT").ok().and_then(|at| {
         let (x, y) = at.split_once(',')?;
         Some((x.trim().parse::<i32>().ok()?, y.trim().parse::<i32>().ok()?))
@@ -450,6 +464,24 @@ where
     slint::run_event_loop()?;
     drop((meter_timer, watch_timer, shown_timer));
     Ok(())
+}
+
+/// For a capture where the screen cannot be read, as under a lock screen:
+/// with `CADENT_UI_SNAPSHOT` naming a file, the window writes down its own
+/// pixels, as the renderer drew them, a moment after it opens.
+fn save_snapshot(window: &slint::Window, file: &std::path::Path) {
+    let Ok(pixels) = window.take_snapshot() else {
+        return;
+    };
+    let Ok(out) = std::fs::File::create(file) else {
+        return;
+    };
+    let mut encoder = png::Encoder::new(std::io::BufWriter::new(out), pixels.width(), pixels.height());
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    if let Ok(mut writer) = encoder.write_header() {
+        let _ = writer.write_image_data(pixels.as_bytes());
+    }
 }
 
 fn shared(text: &str) -> SharedString {
@@ -566,11 +598,14 @@ fn main() -> Result<(), slint::PlatformError> {
         Window::Wizard => {
             let ui = WizardWindow::new()?;
             let mut screen = wizard::Wizard::new(&ctx);
-            if let Some(page) = std::env::var("CADENT_UI_STEP")
-                .ok()
-                .and_then(|value| value.parse::<usize>().ok())
-            {
-                screen.jump(page);
+            match std::env::var("CADENT_UI_STEP").ok().as_deref() {
+                Some("permission") => screen.jump_to_permission(),
+                Some(page) => {
+                    if let Ok(page) = page.parse::<usize>() {
+                        screen.jump(page);
+                    }
+                }
+                None => {}
             }
             let items = bridge::Items::default();
             ui.set_items(items.model());

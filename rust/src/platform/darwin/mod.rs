@@ -68,6 +68,9 @@ fn block_resident_signals() {
             libc::SIGWINCH,
             libc::SIGURG,
             libc::SIGIO,
+            libc::SIGVTALRM,
+            libc::SIGPROF,
+            libc::SIGXCPU,
             login::SHOW_SIGNAL,
         ] {
             libc::sigaddset(&mut set, signal);

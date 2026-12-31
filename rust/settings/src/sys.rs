@@ -235,10 +235,105 @@ mod windows {
     }
 }
 
+/// macOS, asked through AppKit, which the window's own toolkit has loaded
+/// already. There is no system text size an app can read: Qt's device pixel
+/// ratio covers display scaling in today's app, and the window's scale
+/// factor covers it here.
+#[cfg(target_os = "macos")]
+mod mac {
+    use super::*;
+    use objc2::MainThreadMarker;
+    use objc2_app_kit::{NSColor, NSColorSpace, NSOpenPanel, NSScreen, NSWorkspace};
+    use objc2_foundation::{NSArray, NSString, NSUserDefaults, NSURL};
+
+    /// One of the system's colours as `0xRRGGBB`, in the appearance the
+    /// app is drawing with.
+    fn rgb(color: &NSColor) -> Option<u32> {
+        let srgb = color.colorUsingColorSpace(&NSColorSpace::sRGBColorSpace())?;
+        let part = |value: f64| (value.clamp(0.0, 1.0) * 255.0).round() as u32;
+        Some(part(srgb.redComponent()) << 16 | part(srgb.greenComponent()) << 8 | part(srgb.blueComponent()))
+    }
+
+    /// With Increase Contrast on, the window draws in the system's own
+    /// colours, as today's app does when Qt reports a contrast preference.
+    fn contrast() -> Option<SystemColors> {
+        if !NSWorkspace::sharedWorkspace().accessibilityDisplayShouldIncreaseContrast() {
+            return None;
+        }
+        Some(SystemColors {
+            window: rgb(&NSColor::windowBackgroundColor())?,
+            window_text: rgb(&NSColor::labelColor())?,
+            highlight: rgb(&NSColor::selectedContentBackgroundColor())?,
+            highlight_text: rgb(&NSColor::alternateSelectedControlTextColor())?,
+            hotlight: rgb(&NSColor::linkColor())?,
+            gray_text: rgb(&NSColor::disabledControlTextColor())?,
+            button_face: rgb(&NSColor::controlColor())?,
+            button_text: rgb(&NSColor::controlTextColor())?,
+        })
+    }
+
+    pub fn appearance() -> Appearance {
+        let style =
+            NSUserDefaults::standardUserDefaults().stringForKey(&NSString::from_str("AppleInterfaceStyle"));
+        Appearance {
+            light: Some(!style.is_some_and(|style| style.to_string() == "Dark")),
+            contrast: contrast(),
+            text_scale: 1.0,
+            animations: !NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion(),
+        }
+    }
+
+    pub fn work_area_aspect() -> Option<f64> {
+        let area = NSScreen::mainScreen(MainThreadMarker::new()?)?.visibleFrame();
+        (area.size.width > 0.0 && area.size.height > 0.0).then_some(area.size.width / area.size.height)
+    }
+
+    pub fn ram_gb() -> Option<f64> {
+        let mut bytes: u64 = 0;
+        let mut size = std::mem::size_of::<u64>();
+        let read = unsafe {
+            libc::sysctlbyname(
+                c"hw.memsize".as_ptr(),
+                &mut bytes as *mut u64 as *mut libc::c_void,
+                &mut size,
+                std::ptr::null_mut(),
+                0,
+            )
+        };
+        (read == 0 && bytes > 0).then_some(bytes as f64 / 1e9)
+    }
+
+    /// The system's own open panel, limited to GGUF files.
+    pub fn choose_gguf(start: &Path) -> Option<PathBuf> {
+        let panel = NSOpenPanel::openPanel(MainThreadMarker::new()?);
+        panel.setCanChooseFiles(true);
+        panel.setAllowsMultipleSelection(false);
+        #[allow(deprecated)]
+        panel.setAllowedFileTypes(Some(&NSArray::from_slice(&[&*NSString::from_str("gguf")])));
+        let folder = if start.is_dir() {
+            Some(start)
+        } else {
+            start.parent()
+        };
+        if let Some(folder) = folder.filter(|folder| folder.is_dir()) {
+            panel.setDirectoryURL(Some(&NSURL::fileURLWithPath(&NSString::from_str(
+                &folder.to_string_lossy(),
+            ))));
+        }
+        const CHOSEN: isize = 1;
+        if panel.runModal() != CHOSEN {
+            return None;
+        }
+        Some(PathBuf::from(panel.URL()?.path()?.to_string()))
+    }
+}
+
 pub fn appearance() -> Appearance {
     #[cfg(windows)]
     return windows::appearance();
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    return mac::appearance();
+    #[cfg(not(any(windows, target_os = "macos")))]
     Appearance::default()
 }
 
@@ -249,13 +344,19 @@ pub fn work_area_aspect() -> f64 {
     if let Some(aspect) = windows::work_area_aspect() {
         return aspect;
     }
+    #[cfg(target_os = "macos")]
+    if let Some(aspect) = mac::work_area_aspect() {
+        return aspect;
+    }
     16.0 / 9.0
 }
 
 pub fn ram_gb() -> Option<f64> {
     #[cfg(windows)]
     return windows::ram_gb();
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    return mac::ram_gb();
+    #[cfg(not(any(windows, target_os = "macos")))]
     None
 }
 
@@ -305,7 +406,9 @@ pub fn open_licences() {
 pub fn choose_gguf(start: &Path) -> Option<PathBuf> {
     #[cfg(windows)]
     return windows::choose_gguf(start);
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    return mac::choose_gguf(start);
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = start;
         None

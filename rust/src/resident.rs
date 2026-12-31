@@ -82,7 +82,8 @@ extern "C" fn taken_by_sigwait(_signal: libc::c_int) {}
 /// SIGTERM and SIGINT end the loop cleanly, so the worker closes its model.
 /// With `CADENT_TEST_SIGNALS` set, SIGUSR1 and SIGUSR2 stand in for the
 /// hotkey going down and up, which is how the bench drives a dictation, and
-/// SIGWINCH, SIGURG and SIGIO for the tray's cleanup, pause and login items.
+/// SIGWINCH, SIGURG and SIGIO for the tray's cleanup, pause and login items,
+/// and SIGXCPU, SIGVTALRM and SIGPROF for its settings, history and setup.
 #[cfg(unix)]
 fn watch_signals(events: Sender<Event>) {
     let test_signals = std::env::var_os("CADENT_TEST_SIGNALS").is_some();
@@ -99,7 +100,14 @@ fn watch_signals(events: Sender<Event>) {
         wanted.push(show);
     }
     if test_signals {
-        let menu_stand_ins = [libc::SIGWINCH, libc::SIGURG, libc::SIGIO];
+        let menu_stand_ins = [
+            libc::SIGWINCH,
+            libc::SIGURG,
+            libc::SIGIO,
+            libc::SIGVTALRM,
+            libc::SIGPROF,
+            libc::SIGXCPU,
+        ];
         for signal in menu_stand_ins {
             unsafe {
                 libc::signal(
@@ -125,6 +133,9 @@ fn watch_signals(events: Sender<Event>) {
                 libc::SIGWINCH => Event::Tray(Command::ToggleCleanup),
                 libc::SIGURG => Event::Tray(Command::TogglePause),
                 libc::SIGIO => Event::Tray(Command::ToggleAutostart),
+                libc::SIGXCPU => Event::Tray(Command::OpenSettings),
+                libc::SIGVTALRM => Event::Tray(Command::OpenHistory),
+                libc::SIGPROF => Event::Tray(Command::RunSetup),
                 #[cfg(target_os = "macos")]
                 platform::darwin::login::SHOW_SIGNAL => Event::Show,
                 _ => Event::Quit,

@@ -12,6 +12,17 @@ fn shared(text: &str) -> SharedString {
     SharedString::from(text)
 }
 
+/// Today's copy calls the machine "this PC" on every OS. On a Mac the
+/// window says "this Mac". Only Cadent's own words pass through here, never
+/// a value the user typed.
+fn worded(text: &str) -> SharedString {
+    if cfg!(target_os = "macos") && text.contains("this PC") {
+        SharedString::from(text.replace("this PC", "this Mac"))
+    } else {
+        SharedString::from(text)
+    }
+}
+
 fn list<T: Clone + 'static>(values: Vec<T>) -> ModelRc<T> {
     ModelRc::new(VecModel::from(values))
 }
@@ -20,9 +31,9 @@ pub fn item(from: &view::Item) -> Item {
     Item {
         kind: shared(&from.kind),
         id: shared(&from.id),
-        title: shared(&from.title),
-        desc: shared(&from.desc),
-        hint: shared(&from.hint),
+        title: worded(&from.title),
+        desc: worded(&from.desc),
+        hint: worded(&from.hint),
         control: shared(&from.control),
         tone: shared(&from.tone),
         value: shared(&from.value),
@@ -43,11 +54,11 @@ pub fn item(from: &view::Item) -> Item {
                 .map(|choice| Choice {
                     value: shared(&choice.value),
                     title: shared(&choice.title),
-                    subtitle: shared(&choice.subtitle),
-                    chip: shared(&choice.chip),
+                    subtitle: worded(&choice.subtitle),
+                    chip: worded(&choice.chip),
                     warn: choice.warn,
                     enabled: choice.enabled,
-                    spoken: shared(&choice.spoken()),
+                    spoken: worded(&choice.spoken()),
                 })
                 .collect(),
         ),

@@ -121,9 +121,37 @@ impl Wizard {
         self.steps()[self.index]
     }
 
+    /// A window is told how the grant stands a moment after it opens, not
+    /// before. If it turns out to be missing, the permission page joins the
+    /// pages then, and whoever is already past its place stays on the page
+    /// they were reading.
+    fn learn_the_grant(&mut self, missing: bool) {
+        if !missing || self.permission_needed {
+            return;
+        }
+        let reading = self.step();
+        self.permission_needed = true;
+        self.index = self
+            .steps()
+            .iter()
+            .position(|step| *step == reading)
+            .unwrap_or(self.index);
+    }
+
     /// Go straight to a page, for a picture of it.
     pub fn jump(&mut self, to: usize) {
         self.index = to.min(self.steps().len() - 1);
+    }
+
+    /// Go straight to the permission page as it is when the grant is
+    /// missing, for a picture of it where the grant is there.
+    pub fn jump_to_permission(&mut self) {
+        self.learn_the_grant(true);
+        self.index = self
+            .steps()
+            .iter()
+            .position(|step| *step == Step::Permission)
+            .unwrap_or(0);
     }
 
     /// Only the model page holds anyone back: Next waits for a model.
@@ -402,6 +430,7 @@ impl Wizard {
                 if standing.downloading.as_deref() == Some(SPEECH_MODEL) && !self.download.downloading {
                     self.download.started();
                 }
+                self.learn_the_grant(ctx.facts.permission.is_some() && !standing.permission_granted);
                 ctx.standing = standing;
             }
             ToWindow::Download { what, done, total } if what == SPEECH_MODEL => {
@@ -775,6 +804,31 @@ mod tests {
             Step::Permission,
             "the page stays once it was needed"
         );
+    }
+
+    #[test]
+    fn a_grant_found_missing_after_the_wizard_opened_still_gets_its_page() {
+        let (mut ctx, _) = ctx_on("wizard-late-grant", Os::Mac, Session::whole());
+        ctx.standing.permission_granted = true;
+        let mut wizard = Wizard::new(&ctx);
+        assert!(!wizard.steps().contains(&Step::Permission));
+        let missing = || ToWindow::Standing(Standing::default());
+        wizard.told(&mut ctx, missing());
+        assert_eq!(wizard.steps()[2], Step::Permission);
+        assert_eq!(wizard.step(), Step::Welcome);
+
+        ctx.standing.permission_granted = true;
+        let mut further = Wizard::new(&ctx);
+        further.jump(2);
+        assert_eq!(further.step(), Step::Model);
+        further.told(&mut ctx, missing());
+        assert_eq!(further.step(), Step::Model, "the reader is not moved");
+        assert!(further.steps().contains(&Step::Permission));
+
+        let (mut windows, _) = ctx_on("wizard-late-grant-windows", Os::Windows, Session::whole());
+        let mut none = Wizard::new(&windows);
+        none.told(&mut windows, missing());
+        assert!(!none.steps().contains(&Step::Permission), "no grant, no page");
     }
 
     #[test]
