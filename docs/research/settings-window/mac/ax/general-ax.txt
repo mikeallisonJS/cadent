@@ -1,5 +1,6 @@
 Window (StandardWindow) title="Cadent — Settings" [Raise]
   Group focusable
+    StaticText value="" focusable
     TabGroup title="Settings sections" focusable
       RadioButton (TabButton) title="General" value="True" focusable [Press]
       RadioButton (TabButton) title="Hotkeys" value="False" focusable [Press]
@@ -23,7 +24,7 @@ Window (StandardWindow) title="Cadent — Settings" [Raise]
     PopUpButton title="Microphone" help="Which input device dictation records from" value="System default" focusable [Press]
     StaticText value="Say something to check it" focusable
     StaticText value="The bars follow your voice" focusable
-    Unknown focusable
+    ProgressIndicator title="Microphone level" value="0.0" focusable
     StaticText value="Theme" focusable
     StaticText value="Follows your Mac's Appearance setting" focusable
     PopUpButton title="Theme" help="Follows your Mac's Appearance setting" value="Follow system" focusable [Press]

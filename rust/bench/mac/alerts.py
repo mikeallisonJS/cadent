@@ -73,8 +73,7 @@ def open_window(exe, data, window, pane):
     if error != 0:
         process.kill()
         sys.exit(f"no observer: AX error {error}")
-    for element in (app, root):
-        AX.AXObserverAddNotification(observer, element, "AXAnnouncementRequested", None)
+    AX.AXObserverAddNotification(observer, app, "AXAnnouncementRequested", None)
     CF.CFRunLoopAddSource(CF.CFRunLoopGetCurrent(), AX.AXObserverGetRunLoopSource(observer), CF.kCFRunLoopDefaultMode)
     return process, root, observer
 
@@ -92,6 +91,21 @@ def press(root, role, title):
     return "pressed" if error == 0 else f"AX error {error}"
 
 
+def choose_first(root, title):
+    rows = None
+    until = time.monotonic() + 3
+    while not rows and time.monotonic() < until:
+        table = find(root, "AXList", title)
+        rows = attribute(table, "AXChildren") if table is not None else None
+        if not rows:
+            CF.CFRunLoopRunInMode(CF.kCFRunLoopDefaultMode, 0.3, False)
+    if not rows:
+        return "no row"
+    named = attribute(rows[0], "AXTitle") or attribute(rows[0], "AXValue") or attribute(rows[0], "AXDescription")
+    error = AX.AXUIElementPerformAction(rows[0], "AXPress")
+    return f'"{named}"' if error == 0 else f"AX error {error}"
+
+
 def main():
     exe, data = sys.argv[1], sys.argv[2]
     front = AX.NSWorkspace.sharedWorkspace().frontmostApplication().processIdentifier()
@@ -102,10 +116,10 @@ def main():
     print("Back:", press(root, "AXButton", "Back"), "->", said(1.5))
     process.terminate()
     process.wait()
-    print("== the settings window, Vocabulary: a term added, removed, and the removal undone")
+    print("== the settings window, Vocabulary: the first term chosen, removed, and the removal undone")
     process, root, _observer = open_window(exe, data, "settings", "vocabulary")
     print("before anything is used:", said(0.8))
-    print("Add term:", press(root, "AXButton", "Add term"), "->", said(1.5))
+    print("the first term chosen:", choose_first(root, "Vocabulary terms"), "->", said(1.0))
     print("Remove:", press(root, "AXButton", "Remove"), "->", said(1.5))
     print("Undo:", press(root, "AXButton", "Undo"), "->", said(1.5))
     process.terminate()

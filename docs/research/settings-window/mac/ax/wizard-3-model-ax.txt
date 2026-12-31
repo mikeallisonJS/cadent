@@ -1,5 +1,6 @@
 Window (StandardWindow) title="Cadent — Setup" [Raise]
   Group focusable
+    StaticText value="" focusable
     StaticText value="Speech model" focusable
     StaticText value="Step 3 of 5" focusable
     StaticText value="Cadent downloads one speech model from Hugging Face. After that it never touches the network to transcribe." focusable

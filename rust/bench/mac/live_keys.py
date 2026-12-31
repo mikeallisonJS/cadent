@@ -87,8 +87,13 @@ def main():
         print("in front:", attribute(app, "AXFrontmost"))
         for title, entries in menu_titles(app).items():
             print(f"menu {title}: {', '.join(entries)}")
-        windows = attribute(app, "AXWindows") or []
-        box = find(windows[0], "AXTextField") if windows else None
+        box = None
+        for _look in range(10):
+            windows = attribute(app, "AXWindows") or []
+            box = find(windows[0], "AXTextField") if windows else None
+            if box is not None:
+                break
+            time.sleep(0.3)
         if box is None:
             print("no text box found; no key was sent")
             return 1

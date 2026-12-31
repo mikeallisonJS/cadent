@@ -24,6 +24,7 @@ slint = { version = "1.19", default-features = false, features = ["compat-1-2", 
 cadent = { path = "..", default-features = false }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+i-slint-backend-winit = { version = "=1.19.1", default-features = false }
 cadent = { path = "..", default-features = false, features = ["metal"] }
 
 [target.'cfg(windows)'.dependencies]

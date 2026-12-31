@@ -2075,20 +2075,17 @@ identity, no secret. No release, signing, notarisation, Store or tag workflow wa
 ### Sixth slice: the macOS column, finished
 
 Every macOS cell of `docs/research/rust-parity.md` that was partial or missing was gone
-through in order. The screen was locked throughout, so nothing here sent a key or a click.
+through in order.
 
 | macOS column | present | partial | missing | not planned | by hand | n/a |
 |---|---|---|---|---|---|---|
 | Before this slice | 96 | 13 | 7 | 19 | 0 | 5 |
-| After | 104 | 3 | 0 | 21 | 7 | 5 |
+| After | 107 | 0 | 0 | 21 | 7 | 5 |
 
-Three cells are still partial, for one reason: the screen stayed locked to the end. Under
-a lock macOS shows the accessibility API a window and none of its controls, and no key may
-be posted. The checks are written and refuse to run there: `bench/mac/live-record.sh` (a
-chord recorded in the settings window through the real tap, then held, for the two hotkey
-rows) and `bench/mac/alerts.py` (the announcement a screen reader would speak). The fifth
-slice's `live_keys.py` and the accessibility trees with the meter's role wait on the same
-thing. Seven cells are **by hand**, and the list at the end of this slice is those seven.
+No cell is partial or missing. Seven are **by hand**, and the list at the end of this slice
+is those seven. The slice was written with the screen locked; three cells and the fifth
+slice's two live checks waited on that, and were run when Mike unlocked it: see "Live, once
+the screen was unlocked" below.
 
 #### Built
 
@@ -2145,8 +2142,41 @@ All on scratch data directories, notify-only, with a clip as the microphone unle
 The bundle is 68.2 MiB (`du`), its licences 3.3 MiB for 238 crates, and the disk image
 31,451,384 bytes (`ls`).
 
+#### Live, once the screen was unlocked
+
+Confirmed unlocked first, with T3 Code in front. The trees and the announcements send no
+key; the two key checks waited until the pointer had been still for two minutes, sent keys
+only while Cadent's own window was in front, and saved and restored the clipboard, which
+was empty before and after.
+
+- **Cadent's menus were not on screen, and now are.** The first run of `live_keys.py` read
+  the menu bar and found the toolkit's default: its application menu and nothing else. The
+  toolkit puts its own menu bar back whenever a window becomes active, over the one
+  `mac_menu` installs, and only its backend's builder can switch that off. The settings
+  program now builds the backend itself on macOS (`choose_backend`), with a direct
+  dependency on `i-slint-backend-winit` pinned to the toolkit's version. No key had been
+  sent when this was found. Read again: the application menu (About Cadent, Hide, Hide
+  Others, Show All, Quit), Edit (Undo, Redo, Cut, Copy, Paste, Select All) and Window
+  (Close, Minimise, Zoom, and what macOS adds).
+- **`live_keys.py`**, into the text box on App overrides: c, a, b typed and the box held
+  "cab"; Cmd+A, Cmd+C put "cab" on the clipboard; Cmd+V over the selection left "cab" and
+  again made "cabcab"; Cmd+Z emptied the box; Cmd+W closed the window.
+- **`live-record.sh`**: the settings window came to the front with its recorder waiting;
+  Ctrl+Option, posted for 700 ms and heard by the resident process's real tap, became the
+  hotkey in `config.json`; the log says "now <ctrl>+<alt>"; held again for 3.2 s it started
+  a dictation, 102 ms from release to text, in the same process.
+- **`alerts.py`**, listening for `AXAnnouncementRequested` with VoiceOver off and pressing
+  buttons through their accessibility action: "Step 2 of 5 — Microphone & basics" after
+  Next, "Step 1 of 5 — Welcome to Cadent" after Back, "Removed “Kubernetes”." after Remove.
+- **The trees** of all 17 pages were read again (`pages.sh`) and saved over the old ones
+  in `docs/research/settings-window/mac/ax/`: the meter is "ProgressIndicator
+  title="Microphone level"" on the General page and the wizard's microphone page, and each
+  window has gained the one text element the announcements go through.
+
 #### Shared code this slice changed
 
+- `settings/Cargo.toml`, `settings/src/main.rs`: on macOS the toolkit's backend is built
+  with its default menu bar off.
 - `src/lib.rs`: `paint` and `pilldraw` build on macOS as well.
 - `src/tray.rs`: on macOS `notify` also hands the notice to Notification Center.
 - `src/platform/mod.rs`: `on_asked` gives macOS its hearer, for a click on a notice.

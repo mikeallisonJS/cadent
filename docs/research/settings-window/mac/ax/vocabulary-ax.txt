@@ -1,5 +1,6 @@
 Window (StandardWindow) title="Cadent — Settings" [Raise]
   Group focusable
+    StaticText value="" focusable
     TabGroup title="Settings sections" focusable
       RadioButton (TabButton) title="General" value="False" focusable [Press]
       RadioButton (TabButton) title="Hotkeys" value="False" focusable [Press]

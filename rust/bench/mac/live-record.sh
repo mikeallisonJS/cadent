@@ -3,7 +3,7 @@
 # The settings window is opened by the tray's stand-in signal and starts its own hotkey recorder (CADENT_UI_DO). The test driver
 # posts Ctrl+Option only while that window is in front; the keys reach the window through the resident process's real event tap.
 # Then the new chord is held: the same process must start a dictation on it. Notify-only, a clip as the microphone, scratch data.
-# Written while the Mac's screen was locked. It refuses to run there, so it has not run.
+# It refuses to run on a locked screen.
 S=${CADENT_SCRATCH:-$HOME/bench-agentx}; H=$(dirname "$0"); B=${CADENT_BIN_DIR:-$S/target/release}; D=$S/data-record; IDLE=${IDLE:-120}
 case "$($B/cadent permissions)" in *screen_locked=true*|*accessibility=missing*) echo "the screen is locked or Accessibility is missing; nothing was done"; exit 1;; esac
 [ "$($B/cadent pointer-idle-seconds | cut -d. -f1)" -ge $IDLE ] || { echo "someone moved the pointer in the last $IDLE s; nothing was done"; exit 1; }

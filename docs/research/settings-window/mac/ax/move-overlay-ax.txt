@@ -1,5 +1,6 @@
 Window (StandardWindow) title="Cadent — Settings" [Raise]
   Group focusable
+    StaticText value="" focusable
     Group (ApplicationGroup) title="Move overlay" focusable
       StaticText value="Move overlay" focusable
       StaticText value="Drag the pill to where you want it, then choose Done." focusable

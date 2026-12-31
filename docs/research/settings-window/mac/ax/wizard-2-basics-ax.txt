@@ -1,5 +1,6 @@
 Window (StandardWindow) title="Cadent — Setup" [Raise]
   Group focusable
+    StaticText value="" focusable
     StaticText value="Microphone & basics" focusable
     StaticText value="Step 2 of 5" focusable
     StaticText value="Microphone" focusable
@@ -7,7 +8,7 @@ Window (StandardWindow) title="Cadent — Setup" [Raise]
     PopUpButton title="Microphone" help="Which input device dictation records from" value="System default" focusable [Press]
     StaticText value="Say something to check it" focusable
     StaticText value="The bars follow your voice" focusable
-    Unknown focusable
+    ProgressIndicator title="Microphone level" value="0.0" focusable
     StaticText value="Start at login" focusable
     StaticText value="Run Cadent when you sign in" focusable
     CheckBox title="Start at login" help="Run Cadent when you sign in" value="False" focusable [Press]

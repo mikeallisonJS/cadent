@@ -691,6 +691,27 @@ fn shared(text: &str) -> SharedString {
 /// instance empty, so it is not used.
 fn choose_backend() {
     let quiet = std::env::var_os("CADENT_UI_NO_ACTIVATE").is_some();
+    #[cfg(target_os = "macos")]
+    {
+        let builder = i_slint_backend_winit::Backend::builder()
+            .with_renderer_name("software")
+            .with_event_loop_builder(mac_event_loop(quiet))
+            .with_default_menu_bar(false);
+        let builder = if quiet {
+            builder.with_window_attributes_hook(|attributes| attributes.with_active(false))
+        } else {
+            builder
+        };
+        if let Ok(backend) = builder.build() {
+            let _ = slint::platform::set_platform(Box::new(backend));
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    choose_backend_elsewhere(quiet);
+}
+
+#[cfg(not(target_os = "macos"))]
+fn choose_backend_elsewhere(quiet: bool) {
     if !quiet && !cfg!(any(target_os = "macos", target_os = "linux")) {
         return;
     }
@@ -712,13 +733,14 @@ fn choose_backend() {
     } else {
         selector
     };
-    #[cfg(target_os = "macos")]
-    let selector = selector.with_winit_event_loop_builder(mac_event_loop(quiet));
     let _ = selector.select();
 }
 
 /// The event loop of a Mac app that brings its own menu bar
 /// (`mac_menu`), in place of the toolkit's, which has no Edit or Window menu.
+/// The toolkit puts its own menu bar back each time a window becomes active
+/// unless its backend is built with that switched off, which only the
+/// backend's own builder can do; hence `choose_backend` on macOS.
 /// With `quiet`, it is also an app that starts where it is: on macOS a
 /// window that is not active is not enough, because an app comes to the
 /// front as it starts and brings its window with it.
