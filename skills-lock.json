@@ -97,8 +97,8 @@
       "source": "pbakaus/impeccable",
       "sourceType": "github",
       "skillPath": ".agents/skills/impeccable/SKILL.md",
-      "computedHash": "d62a3e1c2444b2a21e23bb47384fe38b615616cecafe6026aea2fb78f0b8ed1a",
-      "commit": "5b8a57f563a217cdae9328ffe7adaae972be7b5c",
+      "computedHash": "48b10cd4340170104779e01ccabc54210976cf2366c556a0ec31e91275e3b20a",
+      "commit": "b6ac55db8e4d880695f2a5f03dc39e9facf0e839",
       "installMode": "copy"
     },
     "implement": {
