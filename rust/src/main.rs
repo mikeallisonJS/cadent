@@ -8,6 +8,11 @@ fn driver(args: &[String]) -> Option<i32> {
     let pid = || args.get(1).and_then(|v| v.parse::<i32>().ok()).unwrap_or(0);
     match args.first().map(String::as_str) {
         Some("leash") => Some(platform::linux::leash(pid())),
+        Some("live") => Some(platform::live::run()),
+        Some("x11-shot") => Some(platform::live::x11_shot(
+            args.get(1).map(String::as_str).unwrap_or(""),
+            args.get(2).map(String::as_str).unwrap_or("shot.ppm"),
+        )),
         Some("signal") => Some(platform::linux::raise(
             pid(),
             args.get(2).map(String::as_str).unwrap_or(""),

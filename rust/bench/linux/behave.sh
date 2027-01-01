@@ -247,7 +247,8 @@ if want no-tray; then NAME=no-tray; echo "=== no tray host, and then one"
 
 if want login; then NAME=login; echo "=== start at login, ticked in the window"
   fresh "{ $BASE }"; start env CADENT_FAKE_MIC="$S/clips/jfk.wav" CADENT_ONLY_APP=nothing-at-all; ready
-  E="$XDG_CONFIG_HOME/autostart/com.mikeallisonjs.cadent.rs-prototype.desktop"; rm -f "$E"
+  ID=$("$BIN/cadent" desktop-entry x | sed -n 's/^Icon=//p'); [ "$ID" = com.mikeallisonjs.cadent ] && ID=com.mikeallisonjs.cadent.rs-prototype
+  E="$XDG_CONFIG_HOME/autostart/$ID.desktop"; rm -f "$E"
   open_settings; act press cadent-settings "check box" "Start at login"; sleep 2
   echo "entry: $(grep -c . "$E" 2>/dev/null) lines: $(grep 'Exec=' "$E" 2>/dev/null | cut -c1-150)"; echo "autostart in config.json: $(grep '"autostart"' "$D/config.json")"
   rm -f "$E"; sleep 2; echo "the entry removed behind its back; the box: $(tree | grep "check box name='Start at login'" | grep -c checked) checked"

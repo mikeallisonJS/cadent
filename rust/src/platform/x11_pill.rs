@@ -10,8 +10,8 @@
 //! `_NET_WM_WINDOW_OPACITY`, so on a session with none the pill comes and
 //! goes whole. It sits on the monitor the focused window is on, as RandR
 //! lists them, and on the whole screen where RandR lists none. There is no
-//! shadow, and it is drawn at one pixel per unit whatever the display's
-//! scale.
+//! shadow. It is drawn at the scale `Xft.dpi` names, which is where a
+//! desktop that scales its displays tells X clients so.
 
 use super::Pill;
 use crate::audio::Level;
@@ -39,21 +39,70 @@ const FONTS: [&str; 4] = [
     "fixed",
 ];
 
-/// The X11 pill is drawn at one pixel to a unit.
-const SCALE: f32 = 1.0;
+/// How many pixels a unit is, which X has one way to say: `Xft.dpi` in the
+/// server's resources, where a desktop that scales its displays writes the
+/// scale it gives X clients (96 is one to one). Read once, when the pill's
+/// window is made.
+static SCALE: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
+
+fn scale() -> f32 {
+    *SCALE.get().unwrap_or(&1.0)
+}
+
+/// The scale `Xft.dpi` names, in quarters, and never under one.
+fn scale_in(resources: &str) -> f32 {
+    resources
+        .lines()
+        .find_map(|line| line.strip_prefix("Xft.dpi:"))
+        .and_then(|dpi| dpi.trim().parse::<f32>().ok())
+        .map_or(1.0, |dpi| ((dpi / 96.0 * 4.0).round() / 4.0).clamp(1.0, 4.0))
+}
+
+/// A mask made larger by `by`, each new pixel taken from between its four
+/// nearest. The server's fonts come in one size, so a label is drawn small
+/// and grown.
+fn grown(label: Label, by: f32) -> Label {
+    if by <= 1.0 || label.width == 0 || label.height == 0 {
+        return label;
+    }
+    let (width, height) = (
+        (label.width as f32 * by).round() as usize,
+        (label.height as f32 * by).round() as usize,
+    );
+    let at = |x: usize, y: usize| {
+        label.coverage[y.min(label.height - 1) * label.width + x.min(label.width - 1)] as f32
+    };
+    let mut coverage = Vec::with_capacity(width * height);
+    for y in 0..height {
+        let sy = ((y as f32 + 0.5) / by - 0.5).max(0.0);
+        let (y0, fy) = (sy as usize, sy.fract());
+        for x in 0..width {
+            let sx = ((x as f32 + 0.5) / by - 0.5).max(0.0);
+            let (x0, fx) = (sx as usize, sx.fract());
+            let top = at(x0, y0) * (1.0 - fx) + at(x0 + 1, y0) * fx;
+            let bottom = at(x0, y0 + 1) * (1.0 - fx) + at(x0 + 1, y0 + 1) * fx;
+            coverage.push((top * (1.0 - fy) + bottom * fy).round() as u8);
+        }
+    }
+    Label {
+        width,
+        height,
+        coverage,
+    }
+}
 
 fn label_room(frame: &Frame) -> f32 {
-    pilldraw::label_room(frame, SCALE)
+    pilldraw::label_room(frame, scale())
 }
 
 fn layout(frame: &Frame, label_width: f32) -> Layout {
-    pilldraw::layout(frame, label_width, SCALE)
+    pilldraw::layout(frame, label_width, scale())
 }
 
 /// The pill's top-left corner on a display: centred on the anchor when the
 /// user chose one, else centred and 80 above the bottom, and wholly on it.
 fn origin(display: Area, anchor: Option<(f64, f64)>, width: u16, height: u16) -> (i16, i16) {
-    let (left, top) = pilldraw::origin(display, anchor, width as i32, height as i32, SCALE);
+    let (left, top) = pilldraw::origin(display, anchor, width as i32, height as i32, scale());
     (left as i16, top as i16)
 }
 
@@ -130,6 +179,20 @@ impl Window {
         let err = |e: &dyn std::fmt::Display| e.to_string();
         let (conn, number) = x11rb::connect(None).map_err(|e| err(&e))?;
         let screen = conn.setup().roots[number].clone();
+        let resources = conn
+            .get_property(
+                false,
+                screen.root,
+                xproto::AtomEnum::RESOURCE_MANAGER,
+                xproto::AtomEnum::STRING,
+                0,
+                1 << 16,
+            )
+            .ok()
+            .and_then(|cookie| cookie.reply().ok())
+            .map(|reply| String::from_utf8_lossy(&reply.value).into_owned())
+            .unwrap_or_default();
+        let _ = SCALE.set(scale_in(&resources));
         let argb = screen
             .allowed_depths
             .iter()
@@ -303,7 +366,7 @@ impl Window {
             self.conn.query_text_extents(font, &chars).ok()?.reply().ok()
         };
         let mut measured = extents(&latin)?;
-        while measured.overall_width as f32 > room && latin.len() > 4 {
+        while measured.overall_width as f32 * scale() > room && latin.len() > 4 {
             latin.truncate(latin.len() - 4);
             latin.extend_from_slice(b"...");
             measured = extents(&latin)?;
@@ -369,11 +432,12 @@ impl Window {
             .chunks_exact(bytes_per_pixel)
             .map(|pixel| pixel[0])
             .collect();
-        Some(Label {
+        let drawn = Label {
             width: width as usize,
             height: height as usize,
             coverage,
-        })
+        };
+        Some(grown(drawn, scale()))
     }
 
     fn hide(&self) {
@@ -397,7 +461,7 @@ impl Window {
     ) {
         let plan = &shown.plan.at_width(width);
         let theme = if light { &LIGHT } else { &DARK };
-        let pixels = pilldraw::painted(&shown.frame, bars, shown.label.as_ref(), plan, SCALE, theme);
+        let pixels = pilldraw::painted(&shown.frame, bars, shown.label.as_ref(), plan, scale(), theme);
         let _ = self.conn.change_property32(
             xproto::PropMode::REPLACE,
             self.window,
@@ -589,6 +653,39 @@ mod tests {
     }
 
     #[test]
+    fn the_scale_is_the_servers_dpi_over_ninety_six_in_quarters() {
+        assert_eq!(scale_in(""), 1.0);
+        assert_eq!(scale_in("Xcursor.size:\t24\nXft.dpi:\t96\n"), 1.0);
+        assert_eq!(scale_in("Xft.dpi:\t182\n"), 2.0);
+        assert_eq!(scale_in("Xft.dpi:\t144\n"), 1.5);
+        assert_eq!(scale_in("Xft.dpi:\t48\n"), 1.0);
+        assert_eq!(scale_in("Xft.dpi:\tmany\n"), 1.0);
+    }
+
+    #[test]
+    fn a_label_grows_with_the_scale_and_keeps_its_ink() {
+        let small = Label {
+            width: 2,
+            height: 1,
+            coverage: vec![0, 255],
+        };
+        let large = grown(small, 2.0);
+        assert_eq!((large.width, large.height), (4, 2));
+        assert_eq!(large.coverage[0], 0);
+        assert_eq!(large.coverage[3], 255);
+        assert!(large.coverage[1] < large.coverage[2]);
+        let same = grown(
+            Label {
+                width: 1,
+                height: 1,
+                coverage: vec![9],
+            },
+            1.0,
+        );
+        assert_eq!(same.coverage, vec![9]);
+    }
+
+    #[test]
     fn the_pill_sits_low_and_centred_unless_it_was_put_somewhere() {
         let screen = (0, 0, 1920, 1080);
         assert_eq!(origin(screen, None, 132, 40), (894, 960));
@@ -614,7 +711,7 @@ mod tests {
         let plan = layout(&recording, 0.0);
         let mut bars = Bars::default();
         bars.advance(Meter::Voice, 0.2, 33.0);
-        let pixels = pilldraw::painted(&recording, &bars, None, &plan, SCALE, &DARK);
+        let pixels = pilldraw::painted(&recording, &bars, None, &plan, scale(), &DARK);
         assert_eq!(pixels.len(), plan.width as usize * plan.height as usize * 4);
         let alpha = |x: usize, y: usize| pixels[(y * plan.width as usize + x) * 4 + 3];
         assert_eq!(alpha(0, 0), 0);

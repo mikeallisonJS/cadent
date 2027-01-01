@@ -3390,48 +3390,190 @@ bench/linux/reap.sh
 
 ## Linux: the list for seven
 
-What q cannot show, because it takes the laptop's GPU, a desktop somebody is logged in to,
-an install, or a person. It stands alone: it can be sent as it is.
+What q could not show, because it takes the laptop's GPU, a desktop somebody is logged in
+to, an install, or a person. Seven worked through it on 2026-12-31: i7-6700HQ, GTX 1060 on
+driver 580.196.07, Plasma 6.8.2 on Wayland, one 3840 by 2160 display at a scale of 1.9. What
+is left for a person is at the end.
 
-**To have first.** The tarball and the AppImage from the `package (linux)` job's artifact
-on the pull request, which are the ones built on the glibc floor and for any x86-64
-processor. Or, built on seven: the branch at its head; `. packaging/linux/identity.env`,
-then `cargo build --release --workspace` with the Vulkan headers as before, then
-`packaging/linux/build.sh <target>/release <unpacked llama.cpp b13842 ubuntu-vulkan-x64>
-<out>` with `APPIMAGETOOL` and `APPIMAGE_RUNTIME` set. The preview keeps its data in
-`~/.local/share/Cadent Rust` and goes by `com.mikeallisonjs.cadent-rs`, so it can run
-beside the Python app; with the same hotkey both would dictate.
+The packages were the ones CI built for `3d2ca98` (the `rust` run's Linux artifact): the
+tarball, SHA-256 `ee7bd27a…6ca87c`, and the AppImage. The pacman package was made from that
+tarball with `makepkg`. After the fixes below, a tarball built on seven from the branch went
+through the same steps again.
 
-1. **The GPU, through the worker's own Vulkan functions.** `stt_device` `auto` on the GTX
-   1060: the log reads `speech: … on Vulkan (… GTX 1060 …)`, and `bench/bar2.sh` gives the
-   second slice's figures again (0.134, 0.359 and 0.577 s). Then cleanup on the GPU through
-   the packaged `llama-server`.
-2. **A real Plasma Wayland session, with the tarball.** The tray's mark and its menu,
-   "About Cadent…" included; "Ask my desktop", the bind dialog and the RemoteDesktop grant
-   under `com.mikeallisonjs.cadent-rs`; a restart on the restore token with no dialog; the
-   Python app's grants and shortcuts under `com.mikeallisonjs.cadent` untouched; the file
-   dialog staying over the settings window; a second launch bringing the window to the
-   front.
-3. **Whether the desktop-entry line opens KWin's window list.** The log says `focused app
-   from the compositor` or `unknown`. From the tarball; from the AppImage, whose executable
-   is under `/tmp/.mount_*` while its entry names the AppImage's file; and from the tarball
-   again with the `X-KDE-Wayland-Interfaces` line taken out of
-   `~/.local/share/applications/com.mikeallisonjs.cadent-rs.desktop` and the file made
-   read-only. q's nested KWin offered the list to every client, so it could not tell.
-4. **The pacman package installed** (`makepkg`, then `pacman -U`): the portal registry
-   with the system-wide entry, `cadent-rs` on the path, the icon in the launcher, and
-   `pacman -R` leaving nothing.
-5. **A notification clicked on a real desktop.** On X11, `CADENT_TEST_TYPING_FAILS=1` and
-   one dictation into any window: the "Cadent — learned" notification, a click on it, and
-   the settings window on App overrides with the rule selected.
-6. **A real X11 session**: the pill under a compositing manager, fading, and on the right
-   one of two displays if a second is plugged in; a rule learned from a typing failure
-   that was not forced; the window's title bar, icon and place in the task manager.
-7. **A real microphone**: a dictation that is not a clip, and the level meter moving on
-   the General page and in the wizard.
-8. **Orca** on the three windows: the alerts spoken, a drop-down's chosen row read, and
-   nothing read twice.
-9. **Sway or Hyprland**, if either is installed: a dictation typed into an application
-   through the virtual keyboard.
-10. **GNOME**, if a session of it is installed: the Reduced tier's pages, its text size
-    and its high contrast in a real GNOME Shell, GTK's file dialog.
+### How the real session was handled
+
+- Every run used a scratch `CADENT_DATA_DIR`, cache and config folder. The tarball and the
+  AppImage wrote their own launcher entry and three icons to `~/.local/share`, which is the
+  only place the desktop's portal looks; both were removed afterwards.
+- Nothing was sent to the session unless it had been untouched for two minutes, as the
+  compositor's own idle notifier tells it, and a key was pressed only while the focused
+  window was the one named. `cadent live` (`src/platform/live.rs`) is the test driver that
+  holds both rules; it reads KWin's window list and types through a RemoteDesktop session.
+- That session was opened under the preview's own id by putting one entry in the desktop's
+  permission store and taking it out again once the session was up. The two dialogs the
+  desktop then raised for the preview were answered with Return by that driver. Five
+  presses were sent in all, one of them the four-key hotkey, each into a window of the
+  test's own or into one of those two dialogs.
+- The Python app was not started, stopped or reconfigured. Its shortcuts under
+  `com.mikeallisonjs.cadent` and its entry in the permission store read the same before and
+  after.
+
+### The GPU, and cleanup on it
+
+| Seconds, median of 7, `bench/bar2.sh` | 3.5 s clip | 11.0 s | 22.0 s |
+|---|---|---|---|
+| Second slice, built on seven, Vulkan | 0.134 | 0.359 | 0.577 |
+| **CI's tarball, Vulkan** | **0.139** | **0.359** | **0.579** |
+| Second slice, processor | 0.387 | 1.118 | 2.240 |
+| CI's tarball, processor | 0.408 | 1.163 | 2.325 |
+
+- The log reads `speech: … on Vulkan1 (NVIDIA GeForce GTX 1060)`, from a worker that is no
+  longer linked against the Vulkan loader and finds it when it is asked for.
+- On the processor CI's build is 4 to 5% slower than one built on seven for seven's own
+  processor, which is what building for any x86-64 processor costs here.
+- Cleanup through the package's own `llama-server`, on the GPU (`bench/clean.sh auto`, 16
+  dictations, the first dropped, median of 5): 0.479, 0.863 and 2.024 s for about 11, 30
+  and 60 words, and 0.626, 1.008 and 2.170 s from release to cleaned text. The second
+  slice's were 0.483, 0.872, 2.035 and 0.650, 1.032, 2.202. The model loaded in 2.9 s, and
+  in 7.7 to 9.8 s the first time a server at a new path ran. Speech held 470 MiB of the
+  card and cleanup 3,022 MiB.
+
+### A real Plasma Wayland session
+
+- **Tray.** The item registered with Plasma's own host. Its menu, read over D-Bus: the
+  status line, "Clean up transcripts (AI)", "Pause dictation", "Ask my desktop" while the
+  grant is owed, "Settings…", "History…", "About Cadent…", "Start at login", "Quit". "About
+  Cadent…" opened the settings window.
+- **The grants, under `com.mikeallisonjs.cadent-rs`.** "Ask my desktop" raised the
+  desktop's two dialogs, "Global Shortcuts Requested" and "Remote Control Requested". Both
+  answered: the chords bound as the desktop lists them, the input session started, and the
+  tray's title lost "permission needed" at the next poll.
+- **A restart on the restore token.** No dialog; the permission read as granted 58 ms
+  after the portal connection. The same from the AppImage and from the installed package.
+- **A dictation.** The real portal hotkey, held by the driver over a window of the test's
+  own, pasted a clip's transcript into that window 0.134 s after the release and put the
+  clipboard's text back.
+- **The file dialog.** Opened from the Speech pane by the window's own test hook. KWin
+  lists "Choose a cleanup model" as the child of "Cadent — Settings", above it and focused,
+  and it went when the window did.
+- **A second launch.** It raised nothing: the window stayed behind another. KWin brings a
+  window forward only for an activation token, and only a launcher's click has one. Fixed:
+  see below.
+
+### The desktop-entry line and KWin's window list
+
+The line is not what opens the list on Plasma 6.8.2. The log said `focused app from the
+compositor`, and a dictation named the focused window's app id, in every case tried: the
+tarball with the line in its entry; the tarball with the line taken out and the entry made
+read-only, at once and again two minutes later; a copy of the tarball at a path no entry
+names; the AppImage, whose executable is under `/tmp/.mount_*`; and the installed package.
+The line stays in the entry, since a KWin that does ask for it would be one that predates
+or postdates this one. While the screen is locked the list is empty.
+
+### The pacman package
+
+- `cadent-rs-preview-bin 0.0.0-1`, SHA-256 `30acdd33…352483`, from CI's tarball. It
+  provides, conflicts with and replaces nothing. None of its 990 paths existed or belonged
+  to another package, and `pacman -U --print` named that one file.
+- Installed with `pacman -U`: `pacman -Qkk` found 990 files and none altered; `cadent-rs`
+  on the path; the entry and three icons under `/usr/share`, which GIO resolves to the
+  preview's name, command and icon, and `desktop-file-validate` accepts.
+- Run from `/usr/bin/cadent-rs`: it wrote no entry of its own, registered with the portal
+  from the system-wide one, took the window list, loaded speech on the GPU and cleanup
+  through `/opt/cadent-rs/llama-server`, and opened About from the tray. A notice went to
+  Plasma's own notification service under the preview's entry and icon.
+- Start at login, ticked and unticked from its tray: the entry appeared in the scratch
+  config folder and went again. Nothing was written to `~/.config/autostart`.
+- Removed with `pacman -R`: `pacman -Q` no longer lists it and none of its files remain.
+  The package built from the fixed tree (SHA-256 `d755debe…14f329`) was installed, checked
+  and removed the same way.
+
+### Notifications
+
+Shown, in the sense that Plasma's service accepted one from the installed package, with the
+preview's desktop entry, its icon and a `default` action. Nobody looked at it. The click is
+by hand: a program on that session has a keyboard and no pointer.
+
+### X11
+
+There is no X11 session to have: `kwin_x11` and `startplasma-x11` are not installed, and a
+session could not be switched in any case. What could be shown was the X11 tier on the
+Wayland session's own X server, which KWin composites:
+
+- The pill is a 32-bit override-redirect window that takes `_NET_WM_WINDOW_OPACITY`. It
+  was 137 by 40 pixels on a display scaled 1.9, half the size of everything else. Fixed:
+  see below.
+- One display, so nothing about a second.
+- A rule learned from a typing failure that was not forced, and the window's title bar and
+  place in a task manager on X11, are still by hand.
+
+### A real microphone
+
+One dictation on the X11 tier above: 3.90 s captured, the text out 0.198 s after the
+release, 0.131 s of it in the engine. Three pictures of the pill's window taken during it,
+0.9 s apart, show the fourteen bars at different heights each time, between 4 and 14
+pixels. The log and the data folder of that run, its history row with them, were deleted.
+The settings window's General page opened a second capture stream on PipeWire while it was
+up and closed it when it went. Its meter was not looked at.
+
+### Sway or Hyprland
+
+Neither is installed. niri 26.04 is, and offers `zwp_virtual_keyboard_v1`, so it stood in,
+nested as a window. A Qt window inside it received `naïve café — ✓ 日本語 😀` typed by the
+test driver, every character, and a dictation typed by the resident process, which chose
+the virtual keyboard by itself (`typing through the compositor's virtual keyboard`). GNOME
+is not installed.
+
+### What seven showed to be wrong, and the fix
+
+- **A second launch did not bring the window forward on a real session.** A second launch
+  now sends the activation token its launcher gave it (`XDG_ACTIVATION_TOKEN`) with its
+  knock, and the window spends it (`xdg_activation_v1.activate`, `settings/src/activate.rs`).
+  With a token made the way a launcher's is, by a key pressed in a focused window,
+  Settings came to the front of that window; from the installed package too. Started with
+  no token it behaves as before: KWin marks it as wanting attention.
+- **The X11 pill ignored the display's scale.** It reads `Xft.dpi` from the X server's
+  resources and draws at that scale, in quarters: 274 by 80 pixels here. The label, which
+  the server draws at one size, is grown to match.
+- **The tray item called itself `com.mikeallisonjs.cadent`**, the Python app's id, so a
+  panel's settings for one would have applied to both. It is the build's own id now.
+- **The login entry was named and drawn for a prototype**: `….cadent.rs-prototype.desktop`,
+  "Cadent (Rust prototype)", the Python app's icon. It is `<desktop id>.desktop` with the
+  build's own name and icon; a build given no id keeps the old file name, so it can never
+  overwrite today's entry.
+
+Shared code these touched: `settings/src/main.rs` (the Linux half of `raise`, and one `mod`
+line), `settings/Cargo.toml` (a comment), `src/main.rs` (two test drivers in the Linux
+table), `src/platform/mod.rs` (one `mod` line). Everything else is in Linux-only files.
+
+### What went wrong on seven
+
+- The text-target window used for the one paste on the real session logs clipboard
+  changes, so one value from the real clipboard reached the test's output. The file was
+  deleted. That paste also left the clipboard with its text and without the other formats
+  it had held, which is what a text-only restore does.
+- The modification times of two files in the installed Cadent's folder were read with
+  `stat`, to confirm they had not changed. Nothing in it was opened, listed or written.
+- `pacman` ran three transactions, each with Mike's snapper hook, and left eight lines in
+  `/var/log/pacman.log`.
+- Plasma's notification history holds one notice from the preview and KDE's own "remote
+  control" notices for its sessions.
+
+### Still by hand
+
+- **Orca**, or any screen reader, on the three windows: the alerts spoken, a drop-down's
+  chosen row read, and nothing read twice. Nothing on seven had accessibility switched on,
+  and it was not switched on.
+- **A click on a real notification**: the "Cadent — learned" notice, a click, and Settings
+  on App overrides with the rule selected.
+- **A look at the screen**: the tray's mark on the panel, a notification's name and icon,
+  the pill, the level meter moving on the General page and in the wizard, and the
+  preview's icon in the launcher while the package is installed.
+- **A real X11 session**: the pill fading under a compositing manager, a rule learned from
+  a typing failure that was not forced, the window's title bar, icon and place in the task
+  manager. On a second display, the pill on the right one.
+- **Sway or Hyprland**: a dictation typed into an application. niri stood in.
+- **GNOME**: the Reduced tier's pages, its text size and its high contrast in a real GNOME
+  Shell, GTK's file dialog.
+- **A second person at the keyboard**: a key setting a chord in the desktop's shortcut
+  editor, and a dictation spoken on purpose.

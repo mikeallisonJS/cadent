@@ -5,7 +5,7 @@
 //!
 //! The names are a prototype's own. The lock is `cadent-rs.lock`, the socket
 //! `cadent-rs.sock` and the login entry
-//! `com.mikeallisonjs.cadent.rs-prototype.desktop`, where today's app has
+//! `<desktop id>.desktop` (`com.mikeallisonjs.cadent.rs-prototype.desktop` for a build given no id), where today's app has
 //! `cadent.lock`, `cadent.sock` and `com.mikeallisonjs.cadent.desktop`, so
 //! the two neither shut each other out, answer each other's knock, nor
 //! overwrite each other's entry.
@@ -24,8 +24,11 @@ pub const LOCK_NAME: &str = "cadent-rs.lock";
 pub const SOCKET_NAME: &str = "cadent-rs.sock";
 const KNOCK: &[u8] = b"settings\n";
 const KNOCK_WAIT: Duration = Duration::from_secs(1);
-pub const ENTRY_NAME: &str = "com.mikeallisonjs.cadent.rs-prototype.desktop";
-const ENTRY_TITLE: &str = "Cadent (Rust prototype)";
+const TOKEN_NAME: &str = "cadent-rs.activation";
+const TOKEN_MAX: usize = 256;
+const TOKEN_FRESH: Duration = Duration::from_secs(10);
+const TODAYS_APP_ID: &str = "com.mikeallisonjs.cadent";
+const UNNAMED_BUILD_ENTRY: &str = "com.mikeallisonjs.cadent.rs-prototype.desktop";
 const LEASH: &str = "leash";
 
 /// Holds a child to this process's life. A helper process waits on a pipe
@@ -140,12 +143,53 @@ pub fn raise_running() -> bool {
 }
 
 fn knock(socket: &Path) -> bool {
+    let said = knock_text(std::env::var("XDG_ACTIVATION_TOKEN").ok().as_deref());
     UnixStream::connect(socket)
         .and_then(|mut stream| {
             stream.set_write_timeout(Some(KNOCK_WAIT))?;
-            stream.write_all(KNOCK)
+            stream.write_all(said.as_bytes())
         })
         .is_ok()
+}
+
+/// What a second launch says: the word, and after it the activation token
+/// its launcher gave it, when it was given one. The token is the user's
+/// leave for a window to come to the front, and only the launch has it.
+fn knock_text(token: Option<&str>) -> String {
+    match token.filter(|t| !t.is_empty() && t.len() <= TOKEN_MAX && t.chars().all(|c| c.is_ascii_graphic())) {
+        Some(token) => format!("settings {token}\n"),
+        None => String::from_utf8_lossy(KNOCK).into_owned(),
+    }
+}
+
+/// Whether what arrived on the socket is a knock, and the token in it.
+fn heard_knock(said: &[u8]) -> Option<Option<String>> {
+    let said = std::str::from_utf8(said).ok()?.strip_suffix('\n')?;
+    match said.split_once(' ') {
+        None if said == "settings" => Some(None),
+        Some(("settings", token)) if !token.is_empty() && token.chars().all(|c| c.is_ascii_graphic()) => {
+            Some(Some(token.to_string()))
+        }
+        _ => None,
+    }
+}
+
+fn token_path() -> PathBuf {
+    crate::config::data_dir().join(TOKEN_NAME)
+}
+
+/// The activation token the last second launch brought, once, and only
+/// while it is fresh: a compositor honours one for a few seconds.
+pub fn take_activation_token() -> Option<String> {
+    let path = token_path();
+    let fresh = std::fs::metadata(&path)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|at| at.elapsed().ok())
+        .is_some_and(|age| age < TOKEN_FRESH);
+    let token = std::fs::read_to_string(&path).ok();
+    let _ = std::fs::remove_file(&path);
+    token.filter(|t| fresh && !t.is_empty())
 }
 
 type Hearer = Box<dyn Fn(Asked) + Send + Sync>;
@@ -187,8 +231,14 @@ fn listen(socket: &Path, asked: impl Fn() + Send + 'static) -> bool {
                 };
                 let _ = stream.set_read_timeout(Some(KNOCK_WAIT));
                 let mut said = Vec::new();
-                let _ = stream.take(KNOCK.len() as u64).read_to_end(&mut said);
-                if said == KNOCK {
+                let _ = stream
+                    .take((KNOCK.len() + 1 + TOKEN_MAX) as u64)
+                    .read_to_end(&mut said);
+                if let Some(token) = heard_knock(&said) {
+                    let _ = std::fs::remove_file(token_path());
+                    if let Some(token) = token {
+                        let _ = std::fs::write(token_path(), token);
+                    }
                     asked();
                 }
             }
@@ -221,16 +271,29 @@ pub fn quoted(path: &str) -> String {
     out
 }
 
-/// The entry for `executable`. A copy started on a data directory of its own
-/// names it, because a login sets no variables.
+/// The login entry's file name for a desktop id: the id's own, as today's
+/// app has it. A build given no identity goes by today's id, and keeps a
+/// name of its own there so that it can never overwrite today's entry.
+pub fn entry_name(app_id: &str) -> String {
+    if app_id == TODAYS_APP_ID {
+        UNNAMED_BUILD_ENTRY.to_string()
+    } else {
+        format!("{app_id}.desktop")
+    }
+}
+
+/// The entry for `executable`, under this build's own name and icon. A copy
+/// started on a data directory of its own names it, because a login sets no
+/// variables.
 pub fn entry_text(executable: &str, data_dir: Option<&str>) -> String {
+    let (name, icon) = (LAUNCHER_NAME, super::portal::APP_ID);
     let mut exec = quoted(executable);
     if let Some(dir) = data_dir.filter(|d| !d.is_empty()) {
         exec.push_str(" --data-dir ");
         exec.push_str(&quoted(dir));
     }
     format!(
-        "[Desktop Entry]\nType=Application\nName={ENTRY_TITLE}\nExec={exec}\nTryExec={executable}\nIcon=com.mikeallisonjs.cadent\nTerminal=false\nX-GNOME-Autostart-enabled=true\n"
+        "[Desktop Entry]\nType=Application\nName={name}\nExec={exec}\nTryExec={executable}\nIcon={icon}\nTerminal=false\nX-GNOME-Autostart-enabled=true\n"
     )
 }
 
@@ -369,7 +432,7 @@ impl XdgAutostart {
 
     pub fn at(dir: PathBuf, executable: &str, data_dir: Option<&str>) -> XdgAutostart {
         XdgAutostart {
-            path: dir.join(ENTRY_NAME),
+            path: dir.join(entry_name(super::portal::APP_ID)),
             text: entry_text(executable, data_dir),
         }
     }
@@ -634,7 +697,8 @@ mod tests {
         let plain = entry_text("/opt/cadent/cadent", None);
         assert!(plain.contains("\nExec=/opt/cadent/cadent\n"));
         assert!(plain.contains("\nTryExec=/opt/cadent/cadent\n"));
-        assert!(plain.contains("\nName=Cadent (Rust prototype)\n"));
+        assert!(plain.contains(&format!("\nName={LAUNCHER_NAME}\n")));
+        assert!(plain.contains(&format!("\nIcon={}\n", crate::platform::portal::APP_ID)));
         let scratch = entry_text("/home/me/my apps/cadent", Some("/home/me/try $1"));
         assert!(scratch.contains("\nExec=\"/home/me/my apps/cadent\" --data-dir \"/home/me/try \\$1\"\n"));
         assert!(scratch.contains("\nTryExec=/home/me/my apps/cadent\n"));
@@ -715,9 +779,11 @@ mod tests {
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
         let moved = XdgAutostart::at(dir.clone(), "/elsewhere/cadent", None);
         assert!(moved.is_enabled());
-        assert!(std::fs::read_to_string(dir.join(ENTRY_NAME))
-            .unwrap()
-            .contains("Exec=/elsewhere/cadent\n"));
+        assert!(
+            std::fs::read_to_string(dir.join(entry_name(crate::platform::portal::APP_ID)))
+                .unwrap()
+                .contains("Exec=/elsewhere/cadent\n")
+        );
         moved.set_enabled(false).unwrap();
         moved.set_enabled(false).unwrap();
         assert!(!entry.is_enabled());
@@ -725,8 +791,28 @@ mod tests {
     }
 
     #[test]
+    fn a_knock_carries_the_launchers_token_and_nothing_else() {
+        assert_eq!(knock_text(None), "settings\n");
+        assert_eq!(knock_text(Some("")), "settings\n");
+        assert_eq!(knock_text(Some("two words")), "settings\n");
+        assert_eq!(knock_text(Some("kwin-1")), "settings kwin-1\n");
+        assert_eq!(heard_knock(b"settings\n"), Some(None));
+        assert_eq!(
+            heard_knock(b"settings kwin-1\n"),
+            Some(Some("kwin-1".to_string()))
+        );
+        assert_eq!(heard_knock(b"settings"), None);
+        assert_eq!(heard_knock(b"settings \n"), None);
+        assert_eq!(heard_knock(b"quit\n"), None);
+    }
+
+    #[test]
     fn the_entry_is_not_todays() {
-        assert_ne!(ENTRY_NAME, "com.mikeallisonjs.cadent.desktop");
+        assert_ne!(entry_name(TODAYS_APP_ID), "com.mikeallisonjs.cadent.desktop");
+        assert_eq!(
+            entry_name("com.mikeallisonjs.cadent-rs"),
+            "com.mikeallisonjs.cadent-rs.desktop"
+        );
         assert_ne!(LOCK_NAME, "cadent.lock");
         assert_ne!(SOCKET_NAME, "cadent.sock");
     }

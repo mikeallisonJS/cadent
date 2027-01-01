@@ -29,7 +29,7 @@ struct Item {
 
 impl ksni::Tray for Item {
     fn id(&self) -> String {
-        "com.mikeallisonjs.cadent".into()
+        crate::platform::portal::APP_ID.into()
     }
 
     fn title(&self) -> String {

@@ -5,7 +5,7 @@
 S=${CADENT_SCRATCH:-$HOME/cadent-rs-scratch}; D=$S/d/clean; c=$S/bin/cadent; R=${1:-auto}; LOG=$S/clean-$R.log; here=$(dirname "$0")
 sed -i "s/\"stt_device\": \"[a-z]*\"/\"stt_device\": \"$R\"/; s/\"llm_runtime\": \"[a-z]*\"/\"llm_runtime\": \"$R\"/; s/\"cleanup_mode\": [a-z]*/\"cleanup_mode\": true/; s/\"paused\": [a-z]*/\"paused\": false/" $D/config.json
 TEXTS=$(grep -v '^\s*$' ${TEXTS_FILE:-$here/win/texts.txt} | paste -sd'|')
-CADENT_DATA_DIR=$D CADENT_TEST_SIGNALS=1 CADENT_ONLY_APP=__none__ CADENT_LOG_TEXT=1 CADENT_NO_TOASTS=1 CADENT_LLAMA_SERVER=$S/llama-server/llama-server \
+CADENT_DATA_DIR=$D CADENT_TEST_SIGNALS=1 CADENT_ONLY_APP=__none__ CADENT_LOG_TEXT=1 CADENT_NO_TOASTS=1 \
   CADENT_TEST_TEXT="$TEXTS" CADENT_IDLE_UNLOAD_S=3600 CADENT_FAKE_MIC=$S/clips/c03.wav $c >$LOG 2>&1 &
 C=$!
 count() { grep -c "$1" $LOG; }

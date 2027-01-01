@@ -14,6 +14,8 @@
 
 slint::include_modules!();
 
+#[cfg(target_os = "linux")]
+mod activate;
 mod announce;
 mod bridge;
 mod catalog;
@@ -309,9 +311,17 @@ fn raise<W: ComponentHandle>(ui: &W) {
     #[cfg(target_os = "linux")]
     {
         use slint::winit_030::WinitWindowAccessor;
+        let token = cadent::platform::linux::take_activation_token();
         ui.window().with_winit_window(|window| {
             window.set_minimized(false);
-            window.focus_window();
+            match token.as_deref().map(|token| activate::with_token(window, token)) {
+                Some(true) => cadent::info!("window: brought forward on the launcher's activation token"),
+                Some(false) => {
+                    cadent::info!("window: the activation token could not be used; asking instead");
+                    window.focus_window();
+                }
+                None => window.focus_window(),
+            }
         });
     }
     #[cfg(windows)]

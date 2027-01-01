@@ -75,7 +75,8 @@ features = [
 libc = "0.2"
 
 # The toolkit's own Wayland library, to export a window's surface on the
-# toolkit's connection so that a portal's dialog can be kept over it.
+# toolkit's connection so that a portal's dialog can be kept over it, and to
+# spend an activation token on it.
 [target.'cfg(target_os = "linux")'.dependencies]
 wayland-client = { version = "0.31", features = ["system"] }
 wayland-protocols = { version = "0.32", features = ["client", "unstable"] }

@@ -24,6 +24,8 @@ pub mod late_vulkan;
 #[cfg(target_os = "linux")]
 pub mod linux;
 #[cfg(target_os = "linux")]
+pub mod live;
+#[cfg(target_os = "linux")]
 pub mod plasma_windows;
 #[cfg(target_os = "linux")]
 pub mod portal;

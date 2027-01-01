@@ -1036,6 +1036,25 @@ pub fn create(
     })
 }
 
+/// A RemoteDesktop session with a keyboard and nothing else, for a test
+/// driver. It waits for the desktop's answer, which is a dialog unless the
+/// app id was granted this before.
+pub fn driver_session() -> Result<Arc<PortalInput>, String> {
+    let portal = Portal::connect()?;
+    let scratch = std::env::temp_dir().join(format!("cadent-driver-{}", std::process::id()));
+    let input = PortalInput::new(portal, TokenStore::new(&scratch, KEYBOARD), true, None);
+    input.open_input()?;
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while input.input_session().is_none() {
+        if Instant::now() > deadline {
+            return Err("the input session was not granted in time".into());
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let _ = std::fs::remove_dir_all(&scratch);
+    Ok(input)
+}
+
 /// `cadent press-keys <chord> <hold-ms>`: holds a chord through a RemoteDesktop
 /// session of its own. A test driver: it is how a hold of the real hotkey is
 /// produced on a session with nobody at the keyboard.
