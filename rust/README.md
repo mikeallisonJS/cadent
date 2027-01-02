@@ -3751,14 +3751,15 @@ touched in any way.
 - **Scratch XDG variables alone.** With an absolute `XDG_DATA_HOME` the source is looked for
   under it and `HOME` is never asked for
   (`an_absolute_xdg_data_home_is_where_linux_looks_and_home_is_never_read`). A run that
-  moved only part of itself used to find the real folder; now the real location is not
-  looked up when the settings, cache or state directory is set without `XDG_DATA_HOME`,
-  when the runtime directory is outside `/run`, or when one of ten test variables is set
-  (`CADENT_TEST_SIGNALS`, `CADENT_FAKE_MIC`, `CADENT_ONLY_APP` and the like), on any system
-  (`a_run_moved_to_scratch_by_half_or_carrying_a_test_variable_never_finds_the_real_folder`).
-  The log says why, and `cadent-speech bring-over` is there for a person whose own session
-  is set up that way. Every script under `bench/linux` and `packaging` that starts the
-  resident app also sets `CADENT_DATA_DIR` or `--data-dir`.
+  moved only its settings, cache or runtime directory would find the real folder, and that
+  is left so on purpose: people set one XDG variable without the others, and they are
+  brought across like anyone else, from where today's app put its folder for them
+  (`one_xdg_directory_set_alone_is_still_brought_from_todays_folder_and_a_test_run_never_is`).
+  What keeps a test away is `CADENT_DATA_DIR`, which turns the search off, and as a second
+  line any of ten test variables (`CADENT_TEST_SIGNALS`, `CADENT_FAKE_MIC`,
+  `CADENT_ONLY_APP` and the like), which no person sets. Every script under `bench/linux`
+  and `packaging` that starts the resident app sets `CADENT_DATA_DIR` or `--data-dir`, and
+  `behave.sh`, `arrive.sh` and `floor.sh` refuse to start it with no data folder named.
 - **End to end** (`nest.sh linux/arrive.sh`, and `behave.sh arrived` on the X11 tier): 29
   settings, 2 terms, 1 snippet and 3 dictations came across; no wizard opened; speech and
   cleanup loaded on the GTX 1060 and a clip was dictated; `autostart` and `paused` were

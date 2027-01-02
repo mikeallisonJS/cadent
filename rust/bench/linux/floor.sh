@@ -17,7 +17,7 @@ R=$!
 said() { sed -n "$(($1 + 1)),\$p" "$D/cadent-rs.log" | grep 'cleanup: ready\|set aside\|dictation: text' | sed 's/^[0-9.]* //; s/ in [0-9]* ms//' | cut -c1-330 | sed 's/^/  /'; }
 dictate() { "$c" signal $C down; sleep 0.4; "$c" signal $C up; sleep ${CADENT_WAIT:-12}; }
 floor() { grep -o '"cleanup_min_kept": [0-9.]*' "$D/config.json" || echo "not in config.json: the default"; }
-env CADENT_DATA_DIR="$D" CADENT_TEST_SIGNALS=1 CADENT_LOG_TEXT=1 CADENT_ONLY_APP=__none__ CADENT_UI_NO_MIC=1 CADENT_NO_TOASTS=1 \
+env CADENT_DATA_DIR="${D:?no scratch data folder named}" CADENT_TEST_SIGNALS=1 CADENT_LOG_TEXT=1 CADENT_ONLY_APP=__none__ CADENT_UI_NO_MIC=1 CADENT_NO_TOASTS=1 \
   CADENT_IDLE_UNLOAD_S=3600 CADENT_FAKE_MIC="$CLIP" CADENT_UI_DO='nav,2,' ${CADENT_LLAMA_SERVER:+CADENT_LLAMA_SERVER=$CADENT_LLAMA_SERVER} "$c" >"$S/floor.out" 2>&1 &
 C=$!
 n=0; while ! grep -q 'cleanup: ready' "$D/cadent-rs.log" 2>/dev/null && [ $n -lt 300 ]; do sleep 0.3; n=$((n+1)); done

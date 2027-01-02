@@ -19,7 +19,7 @@ X=$!; sleep 2
 export DISPLAY=:${XDISPLAY:-79} XDG_SESSION_TYPE=x11; unset WAYLAND_DISPLAY
 export CADENT_TEST_SIGNALS=1 CADENT_LOG_TEXT=1 CADENT_UI_NO_MIC=1
 fresh() { rm -rf "$D"; mkdir -p "$D/models"; [ -n "$NO_MODEL" ] || ln -s "$S/data-pkg/models/transcribe-cpp" "$D/models/transcribe-cpp"; printf '%s\n' "$1" > "$D/config.json"; }
-start() { CADENT_DATA_DIR="$D" "$@" "$BIN/cadent" >"$OUT/cadent-$NAME.log" 2>&1 & C=$!; }
+start() { CADENT_DATA_DIR="${D:?no scratch data folder named: the app is not started on its own}" "$@" "$BIN/cadent" >"$OUT/cadent-$NAME.log" 2>&1 & C=$!; }
 ready() { for i in $(seq 1 ${1:-60}); do grep -q 'ready in [0-9]* ms' "$D/cadent-rs.log" 2>/dev/null && return 0; sleep 1; done; return 1; }
 quit() { "$BIN/cadent" signal $C quit; sleep 2; }
 said() { grep -h "$1" "$D/cadent-rs.log" | sed 's/^[0-9.]* //' | cut -c1-${2:-220}; }

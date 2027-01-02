@@ -13,7 +13,7 @@ LLM=${CADENT_CLEANUP_MODEL:-$S/d/clean/models/llm/Qwen3-4B-Instruct-2507-Q4_K_M.
 fresh() { case "$1" in *scratch*) rm -rf "$1";; *) echo "not scratch: $1"; exit 2;; esac; }
 hashed() { (cd "$1" && find . -type f | sort | xargs sha256sum); }
 said() { grep -h "$2" "$S/data-$1/cadent-rs.log" 2>/dev/null | sed 's/^[0-9.]* //' | cut -c1-330; }
-start() { d=$1; shift; env CADENT_DATA_DIR="$S/data-$d" CADENT_TEST_SIGNALS=1 CADENT_ONLY_APP=__none__ CADENT_UI_NO_MIC=1 \
+start() { d=$1; shift; env CADENT_DATA_DIR="${S:?}/data-${d:?no scratch data folder named}" CADENT_TEST_SIGNALS=1 CADENT_ONLY_APP=__none__ CADENT_UI_NO_MIC=1 \
   CADENT_IDLE_UNLOAD_S=3600 CADENT_FAKE_MIC="$S/clips/c03.wav" ${CADENT_LLAMA_SERVER:+CADENT_LLAMA_SERVER=$CADENT_LLAMA_SERVER} "$@" "$c" >"$S/arrive-$d.out" 2>&1 & C=$!; }
 OLD=$S/todays-folder-arrive; fresh "$OLD"
 (cd "$REPO" && env -u WAYLAND_DISPLAY -u DISPLAY -u DBUS_SESSION_BUS_ADDRESS XDG_SESSION_TYPE=tty "$PY" rust/bench/todays_folder.py "$OLD" >/dev/null) || exit 1
