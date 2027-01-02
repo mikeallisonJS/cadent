@@ -425,6 +425,83 @@ mod tests {
         assert_eq!(vk_for_keysym(keysym_for_char('€'), false), None);
     }
 
+    /// Today's table, with one difference: it has 5 and 6 the wrong way
+    /// round (Carbon's `kVK_ANSI_5` is 23 and `kVK_ANSI_6` is 22), which
+    /// `bring_over` puts right in a chord it brings.
+    #[test]
+    fn every_chord_todays_mac_app_can_store_parses_and_names_its_keys() {
+        let chars = [
+            ("a", 0),
+            ("s", 1),
+            ("d", 2),
+            ("f", 3),
+            ("h", 4),
+            ("g", 5),
+            ("z", 6),
+            ("x", 7),
+            ("c", 8),
+            ("v", 9),
+            ("b", 11),
+            ("q", 12),
+            ("w", 13),
+            ("e", 14),
+            ("r", 15),
+            ("y", 16),
+            ("t", 17),
+            ("1", 18),
+            ("2", 19),
+            ("3", 20),
+            ("4", 21),
+            ("5", 23),
+            ("6", 22),
+            ("9", 25),
+            ("7", 26),
+            ("8", 28),
+            ("0", 29),
+            ("o", 31),
+            ("u", 32),
+            ("i", 34),
+            ("p", 35),
+            ("l", 37),
+            ("j", 38),
+            ("k", 40),
+            ("n", 45),
+            ("m", 46),
+        ];
+        let function_keys = [
+            122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111, 105, 107, 113, 106, 64, 79, 80, 90,
+        ];
+        let mut stored: Vec<(String, Vec<u16>)> = Vec::new();
+        for (name, left, right) in [
+            ("ctrl", 59, 62),
+            ("shift", 56, 60),
+            ("alt", 58, 61),
+            ("cmd", 55, 54),
+        ] {
+            stored.push((format!("<{name}>"), vec![left, right]));
+            stored.push((format!("<l{name}>"), vec![left]));
+            stored.push((format!("<{name}_l>"), vec![left]));
+            stored.push((format!("<r{name}>"), vec![right]));
+            stored.push((format!("<{name}_r>"), vec![right]));
+        }
+        stored.extend(chars.iter().map(|(part, code)| (part.to_string(), vec![*code])));
+        stored.extend(
+            function_keys
+                .iter()
+                .enumerate()
+                .map(|(n, code)| (format!("f{}", n + 1), vec![*code])),
+        );
+        assert_eq!(stored.len(), 20 + 36 + 20);
+        for (part, carbon) in stored {
+            let group = group_for(&part).unwrap_or_else(|| panic!("{part} does not parse"));
+            let codes: Vec<u16> = group
+                .iter()
+                .filter_map(|key| mac_keycode_for_keysym(*key))
+                .collect();
+            assert_eq!(codes, carbon, "{part}");
+        }
+    }
+
     #[test]
     fn mac_keys_map_onto_the_chord_grammar() {
         let default_chord = parse_combo("<ctrl>+<cmd>").unwrap();

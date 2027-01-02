@@ -475,6 +475,28 @@ impl Arrival {
     }
 }
 
+/// A chord from today's Cadent as the keys that were pressed for it, when
+/// that is not what it says. Today's Mac keycode table has 5 and 6 the wrong
+/// way round, and its recorder writes a chord through the same table: a
+/// person who pressed 5 has "6" in `config.json`, and today's app listens
+/// for the 5 key. This app reads the keys as Carbon numbers them, so the two
+/// change places on the way across. Nothing on Windows or Linux.
+fn chord_as_pressed(chord: &str, system: System) -> Option<String> {
+    if system != System::Mac {
+        return None;
+    }
+    let parts: Vec<String> = chord
+        .split('+')
+        .map(|part| match part.trim() {
+            "5" => "6".to_string(),
+            "6" => "5".to_string(),
+            _ => part.to_string(),
+        })
+        .collect();
+    let pressed = parts.join("+");
+    (pressed != chord).then_some(pressed)
+}
+
 /// The settings as this app should start with them, and what was changed.
 fn settings_for_a_first_start(
     mut raw: serde_json::Map<String, Value>,
@@ -515,6 +537,15 @@ fn settings_for_a_first_start(
         if let Some(runtime) = text(&raw, key).filter(|r| r != "auto" && r != "cpu") {
             changed.push(format!("The {what} runtime '{runtime}' became Automatic."));
             raw.insert(key.into(), Value::String("auto".into()));
+        }
+    }
+    for key in ["hotkey", "cleanup_hotkey"] {
+        if let Some(pressed) = text(&raw, key).and_then(|chord| chord_as_pressed(&chord, System::this())) {
+            changed.push(
+                "A hotkey's 5 and 6 changed places to match the keys: Cadent had them the wrong way round on a Mac."
+                    .to_string(),
+            );
+            raw.insert(key.into(), Value::String(pressed));
         }
     }
     for (key, what) in [("hotkey", "dictation"), ("cleanup_hotkey", "cleanup")] {
@@ -751,6 +782,23 @@ pub fn run(args: &[String]) -> i32 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_mac_chord_with_5_or_6_is_brought_as_the_key_that_was_pressed() {
+        use super::{chord_as_pressed, System};
+        assert_eq!(
+            chord_as_pressed("<ctrl>+<alt>+6", System::Mac).as_deref(),
+            Some("<ctrl>+<alt>+5")
+        );
+        assert_eq!(
+            chord_as_pressed("<cmd>+5", System::Mac).as_deref(),
+            Some("<cmd>+6")
+        );
+        assert_eq!(chord_as_pressed("<ctrl>+<cmd>", System::Mac), None);
+        assert_eq!(chord_as_pressed("<ctrl>+f5", System::Mac), None);
+        assert_eq!(chord_as_pressed("<ctrl>+<alt>+6", System::Windows), None);
+        assert_eq!(chord_as_pressed("<ctrl>+<alt>+6", System::Linux), None);
+    }
+
     use super::*;
     use serde_json::json;
 

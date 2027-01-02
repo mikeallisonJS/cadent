@@ -2250,6 +2250,70 @@ The pictures are in `docs/research/settings-window/mac/focus/`, with two from be
 - `packaging/licenses/supplied/`: `dispatch` redone, `objc2-user-notifications` added.
 - `.github/workflows/rust.yml`: the macOS row of `package` takes the version from the bundle.
 
+#### The two decisions of 2027-01-01, on a Mac
+
+The shared code for both is the Windows thread's (`src/bring_over.rs`, `src/cleanup.rs`);
+this is what was checked and changed for macOS. Mike's own Cadent folder is on this Mac and
+was never named, read or looked for: every run set `CADENT_DATA_DIR` to scratch, where the
+app looks for nothing of today's, and the folder brought from was a made-up one in scratch,
+written by today's storage code with today's data directory pointed at scratch first.
+
+- **Where today's folder is.** `~/Library/Application Support/Cadent`: today's `config.py`
+  asks `platformdirs` for `user_data_dir("Cadent", appauthor=False)`, and
+  `bring_over::todays_folder(System::Mac)` names the same, with its test. The bundle's own
+  folder is `Cadent Rust`, now pinned by a test that reads the `Info.plist` that ships.
+- **End to end in scratch** (`bench/mac/arrive.sh`): 29 settings, 2 terms, 1 snippet and 3
+  dictations came across, with both app overrides and the cleanup model's path moved into
+  the new folder; the app started with no wizard, loaded speech and cleanup on Metal and
+  dictated. `autostart` and `paused` did not come, and no agent was written, in scratch or
+  in `~/Library/LaunchAgents`. A second start brought nothing and kept a hotkey changed by
+  hand in between. A start with no folder to bring from opened the wizard. The made-up
+  folder hashed the same before and after.
+- **A chord with 5 or 6 in it.** Today's Mac keycode table has those two keys the wrong way
+  round (Carbon's 5 is 23 and 6 is 22), and today's recorder writes a chord through the same
+  table, so a person who pressed 5 has "6" in `config.json`. This app numbers the keys as
+  Carbon does, so a chord brought across on a Mac has the two change places, and the record
+  says so. Every other token today's Mac app can store (the four modifiers, either side of
+  each, the letters, the digits, F1 to F20) parses here and names the same key, with a test.
+  Today's table itself was left alone.
+- **Engines, devices and runtimes.** Today's Mac code stores `faster-whisper` or `parakeet`
+  as the engine, the ten model names every system has, and `auto` or `cpu` as both
+  runtimes; there is no MLX, Core ML or Metal name to map. The shared mapping covers all of
+  them, and a Whisper model became Parakeet v2 in the run.
+- **No Accessibility, and no wizard to say so.** Somebody whose settings came across starts
+  with setup finished, and a new program has no grant. Before, the tray's mark and its menu
+  item were all that said so. Now such a start also opens the settings window, whose banner
+  has the button that leads to the grant, and raises a notice. Run with the grant stood in
+  as missing (`CADENT_TEST_NO_ACCESSIBILITY`): the log has the warning, the notice and the
+  settings window opening. No grant was asked for.
+- **No microphone.** macOS gives an app it has not allowed a recording of zeros and no
+  error, and the app took that for silence and said nothing. Today's app says "Nothing was
+  heard… check Microphone permission", on a Mac only; the words were in this app and
+  nothing used them. Now a recording that is all zeros fails on the pill and raises that
+  notice, naming Cadent where today's names the terminal. Run with a clip of zeros.
+- **The notice.** The title is 36 characters and the body is kept under 250. On macOS each
+  notice now stays in Notification Center beside the others; before, each took the last
+  one's place, and the one that says what came across would have been replaced at once by
+  the download's. Where notifications are off, the About page says what came across, in
+  full, with a link to `brought-over.json`; it is also in the log.
+- **"Cleanup must keep at least".** It shows on Speech & cleanup at 70 %. On Metal with the
+  808 MB model (`bench/mac/guard.sh`): the sentence of `jfk.wav` came out whole, at both
+  settings, four runs of four; "Send the contract to Dana, not to the whole team, and ask
+  her to sign it, not just read it." was shortened to keep 0.55 and set aside at the 0.70
+  floor, and after the settings window set 40 % the next dictation in the same process
+  took the shorter text. The clip is not on this Mac, so its sentence stood in for the
+  transcript. The control's name in the accessibility tree was not read: the screen was
+  locked, and `pages.sh` reads it when it is not.
+- **Every script that starts the app sets a data folder.** `start.sh`, `ui.py` and the
+  scripts that launch by themselves already did. `behave.sh` and `engine.sh` call the
+  engine and a test driver directly, which read no data folder; they now set one as well.
+
+Shared code changed: `src/bring_over.rs` (the 5 and 6 of a Mac chord), `src/keys.rs` and
+`src/config.rs` (tests), `src/resident.rs` (the zeros, and the settings window at a start
+without the permission, macOS only), `src/facts.rs` (the microphone words, for Cadent by
+name), `settings/src/panes/about.rs` and `settings/src/settings.rs` (what came across, on
+the About page of every system).
+
 #### By hand, on the Mac
 
 What only Mike can do. Nothing here was done for him, and nothing asks macOS for a grant
@@ -2282,6 +2346,13 @@ open --env CADENT_DATA_DIR=$HOME/bench-agentx/data-try "$HOME/bench-agentx/packa
    meter as "Microphone level", and "Removed …" is spoken when a vocabulary term is removed.
 9. **Signing, notarisation, a release, the merge.** Rebuilding the bundle makes a new
    ad-hoc signature, and macOS asks for steps 2 to 4 again; a Developer ID ends that.
+10. **The first start with Mike's own settings.** Started with no `CADENT_DATA_DIR`, the
+    bundle uses `~/Library/Application Support/Cadent Rust` and, that being empty, brings
+    settings, words and history from Cadent's folder, which it only reads. No wizard; the
+    settings window opens with the Accessibility banner; About says what came across.
+11. **That notice on screen**, once notifications are allowed: "Cadent — your settings came
+    with you", still in Notification Center after the ones that follow it.
+
 ## Linux, second slice
 
 The Linux layer brought level with what the resident process now does, and run on a desktop.

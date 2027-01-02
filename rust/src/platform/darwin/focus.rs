@@ -14,8 +14,11 @@ pub const ACCESSIBILITY_MISSING: &str =
 
 /// The one health check (ADR 0002): macOS answers a missing grant with
 /// silence, so nothing else says whether the hotkey and the paste work.
+/// Whether macOS lets this process type and listen for keys. A test says it
+/// does not with `CADENT_TEST_NO_ACCESSIBILITY`, since the grant itself is
+/// the user's to give and to take away.
 pub fn accessibility_granted() -> bool {
-    unsafe { AXIsProcessTrusted() != 0 }
+    std::env::var_os("CADENT_TEST_NO_ACCESSIBILITY").is_none() && unsafe { AXIsProcessTrusted() != 0 }
 }
 
 pub fn secure_input_enabled() -> bool {

@@ -3,8 +3,9 @@
 //! macOS gives Notification Center to an app bundle and to nothing else, so a
 //! bare executable keeps its notices in the log. The first notice asks macOS
 //! for leave to show them; the answer is the user's and is asked for once.
-//! Each notice replaces the one before it, as the resident remembers only
-//! where the last one leads, and a click on it is handed to the resident.
+//! Each notice stays in Notification Center until it is cleared, so one
+//! that arrives just after another does not take its place. A click on any
+//! of them is handed to the resident, which opens where the last one leads.
 
 use crate::platform::Asked;
 use block2::{DynBlock, RcBlock};
@@ -17,10 +18,14 @@ use objc2_user_notifications::{
     UNNotificationRequest, UNNotificationResponse, UNUserNotificationCenter,
     UNUserNotificationCenterDelegate,
 };
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Once, OnceLock};
 
-/// Every notice carries this name, so that a new one takes the old one's place.
+/// Each notice's name starts with this and ends with its number, so that a
+/// new one is filed beside the old ones.
 const NOTICE: &str = "cadent-notice";
+
+static COUNT: AtomicU64 = AtomicU64::new(0);
 
 type Hearer = Box<dyn Fn(Asked) + Send + Sync>;
 
@@ -111,7 +116,7 @@ pub fn post(title: &str, body: &str) -> bool {
     content.setTitle(&NSString::from_str(title));
     content.setBody(&NSString::from_str(body));
     let request = UNNotificationRequest::requestWithIdentifier_content_trigger(
-        &NSString::from_str(NOTICE),
+        &NSString::from_str(&format!("{NOTICE}-{}", COUNT.fetch_add(1, Ordering::Relaxed))),
         &content,
         None,
     );

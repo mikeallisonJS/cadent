@@ -653,6 +653,13 @@ mod tests {
     }
 
     #[test]
+    fn the_packaged_mac_app_keeps_its_files_apart_from_todays() {
+        let folder = data_folder_named_in(include_str!("../packaging/macos/Info.plist"));
+        assert_eq!(folder.as_deref(), Some("Cadent Rust"));
+        assert_ne!(folder.as_deref(), Some(DATA_NAME));
+    }
+
+    #[test]
     fn a_bundle_names_its_data_folder_in_its_info_plist() {
         let plist = "<dict>\n\t<key>CFBundleName</key>\n\t<string>Cadent Rust</string>\n\t<key>CadentDataFolder</key>\n\t<string>Cadent Rust</string>\n</dict>";
         assert_eq!(data_folder_named_in(plist).as_deref(), Some("Cadent Rust"));

@@ -674,6 +674,33 @@ impl App {
     /// wizard opens instead of a download starting by itself. Where the
     /// windows are not installed, Cadent sets itself up as it did before
     /// there were any.
+    /// A start with setup finished and the permission missing: nothing can
+    /// be typed, and no wizard is coming to say so. That is every first
+    /// start of this app for somebody whose settings came from Cadent, and
+    /// any start after macOS took the grant back. The settings window opens
+    /// with its banner, whose button leads to the grant, and a notice says
+    /// the same; the tray's mark and its menu item say it for as long as it
+    /// lasts.
+    fn lead_to_the_permission(&mut self) {
+        if !cfg!(target_os = "macos") {
+            return;
+        }
+        let permission = facts::ACCESSIBILITY;
+        if !self.permission_poll || self.focused_app.permission_granted() {
+            return;
+        }
+        crate::warn!("permission: {} is missing at start", permission.name);
+        self.toast_leading_to(
+            "general",
+            "Cadent — permission needed",
+            permission.banner,
+            Tone::Warning,
+        );
+        if uihost::window_executable().is_file() {
+            self.open_window(Window::Settings, "general");
+        }
+    }
+
     fn needs_setup(&self) -> bool {
         !self.cfg.setup_complete
             && !self.speech_files.iter().any(|file| file.is_file())
@@ -1165,6 +1192,14 @@ impl App {
         }
         let audio = self.microphone.stop();
         self.windows.tell_all(&ToWindow::Recording { on: false });
+        if let Some(hint) = dead_microphone_hint(&audio, cfg!(target_os = "macos")) {
+            crate::warn!("audio: the recording is all zeros");
+            self.failure("Nothing heard");
+            self.toast("Cadent — dictation failed", hint, Tone::Warning);
+            self.tell_wizard("Nothing heard — check Microphone permission");
+            self.refresh();
+            return;
+        }
         self.show_pill(State::Transcribing, "");
         self.tell_wizard("Transcribing");
         if !self.speech_ready {
@@ -1550,6 +1585,15 @@ impl App {
     }
 }
 
+/// What to say of a recording that holds samples and every one is zero.
+/// macOS gives exactly that to an app it has not let use the microphone,
+/// and no error with it; a room, however quiet, is never all zeros. Today's
+/// app says so on a Mac and nowhere else.
+fn dead_microphone_hint(audio: &[f32], on_a_mac: bool) -> Option<&'static str> {
+    (on_a_mac && !audio.is_empty() && audio.iter().all(|sample| *sample == 0.0))
+        .then_some(facts::MAC_MICROPHONE_HINT)
+}
+
 fn empty_report() -> Report {
     Report {
         text: String::new(),
@@ -1902,6 +1946,7 @@ fn run_loop() -> i32 {
         app.set_setup_owed(true);
         app.open_window(Window::Wizard, "");
     } else {
+        app.lead_to_the_permission();
         app.ensure_speech();
         app.reconcile_cleanup();
     }
@@ -1944,6 +1989,15 @@ fn run_loop() -> i32 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_recording_of_nothing_but_zeros_is_a_microphone_macos_has_not_allowed() {
+        let hint = super::dead_microphone_hint(&[0.0; 1600], true).unwrap();
+        assert!(hint.contains("Microphone permission for Cadent"));
+        assert_eq!(super::dead_microphone_hint(&[0.0, 0.0, 1e-6], true), None);
+        assert_eq!(super::dead_microphone_hint(&[], true), None);
+        assert_eq!(super::dead_microphone_hint(&[0.0; 1600], false), None);
+    }
+
     use super::*;
     use crate::keys::{XK_ALT_L, XK_CONTROL_L, XK_F1, XK_SHIFT_L, XK_SUPER_L};
     use crate::platform::capabilities_for;

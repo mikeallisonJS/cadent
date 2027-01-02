@@ -39,6 +39,12 @@ pub struct Permission {
     pub granted: &'static str,
 }
 
+/// What a Mac user is told when a recording holds nothing but zeros, which
+/// is what macOS hands an app it has not let use the microphone. Today's
+/// words, but for the app by its name: today's runs from a terminal and
+/// names that.
+pub const MAC_MICROPHONE_HINT: &str = "Nothing was heard. If this keeps happening, check Microphone permission for Cadent in System Settings → Privacy & Security → Microphone.";
+
 pub const ACCESSIBILITY: Permission = Permission {
     name: "accessibility",
     banner: "Cadent needs the Accessibility permission to type what you dictate. Turn Cadent on under Privacy & Security → Accessibility.",
@@ -224,7 +230,8 @@ pub fn facts(os: Os, session: &Session) -> Facts {
             app_source: AppSource::HistoryThenProcesses,
             mic_permission_hint: None,
             theme_subtitle: "Follows your Windows app colour mode",
-            high_contrast_reason: "Windows is using a contrast theme, so Cadent is following your system colours",
+            high_contrast_reason:
+                "Windows is using a contrast theme, so Cadent is following your system colours",
             per_app_overrides: true,
             auto_learn_overrides: true,
             show_runtime_combo: true,
@@ -246,11 +253,10 @@ pub fn facts(os: Os, session: &Session) -> Facts {
             paste_chord: "cmd+v",
             app_identity_placeholder: "com.example.app",
             app_source: AppSource::RunningApps,
-            mic_permission_hint: Some(
-                "Nothing was heard. If this keeps happening, check Microphone permission for your terminal or IDE in System Settings → Privacy & Security → Microphone.",
-            ),
+            mic_permission_hint: Some(MAC_MICROPHONE_HINT),
             theme_subtitle: "Follows your Mac's Appearance setting",
-            high_contrast_reason: "macOS is set to increase contrast, so Cadent is following your system colours",
+            high_contrast_reason:
+                "macOS is set to increase contrast, so Cadent is following your system colours",
             per_app_overrides: true,
             auto_learn_overrides: false,
             show_runtime_combo: false,
@@ -277,7 +283,8 @@ pub fn facts(os: Os, session: &Session) -> Facts {
                 app_source: AppSource::RunningApps,
                 mic_permission_hint: None,
                 theme_subtitle: "Follows your desktop's colour scheme",
-                high_contrast_reason: "Your desktop is set to higher contrast, so Cadent is following your system colours",
+                high_contrast_reason:
+                    "Your desktop is set to higher contrast, so Cadent is following your system colours",
                 per_app_overrides: whole || (!reduced && session.names_focused_app),
                 auto_learn_overrides: whole,
                 show_runtime_combo: true,

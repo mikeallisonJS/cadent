@@ -204,7 +204,11 @@ impl Settings {
             "speech" => self.speech.build(ctx),
             "vocabulary" => self.vocab.build(ctx),
             "overrides" => self.overrides.build(ctx),
-            "about" => crate::panes::about::build(),
+            "about" => crate::panes::about::build(
+                std::fs::read_to_string(ctx.data_dir.join(cadent::bring_over::MARKER))
+                    .ok()
+                    .as_deref(),
+            ),
             _ => self.recent.build(ctx),
         }
     }
@@ -262,6 +266,9 @@ impl Settings {
             "quit" => ctx.shell.tell(ToResident::Quit),
             "config.open" => ctx.shell.open_path(&ctx.config_path()),
             "licences.open" => ctx.shell.open_licences(),
+            "arrival.open" => ctx
+                .shell
+                .open_path(&ctx.data_dir.join(cadent::bring_over::MARKER)),
             "config.fresh" => Settings::start_fresh(ctx),
             "permission.ask" => ctx.shell.tell(ToResident::AskPermission),
             "overlay_move" => {

@@ -2,6 +2,7 @@
 # usage: behave.sh   the worker's exit paths and the checks that send no input
 # The worker is started through a wrapper that writes down how it ended.
 S=${CADENT_SCRATCH:-$HOME/bench-agentx}; H=$(dirname "$0"); D=$S/data-auto; B=$S/target/release
+CADENT_DATA_DIR=$S/data-none; export CADENT_DATA_DIR
 W=$S/worker-wrapper.sh; E=$S/worker-exit.txt
 printf '#!/bin/sh\n%s/cadent-speech "$@"\necho "worker exit status $?" >> %s\n' $B $E > $W; chmod +x $W
 reports() { ls $HOME/Library/Logs/DiagnosticReports 2>/dev/null | grep -c -i '^cadent'; }
