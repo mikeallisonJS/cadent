@@ -3730,12 +3730,15 @@ touched in any way.
   build's folder is today's, and then nothing is brought (same folder).
 - **Scratch XDG variables alone.** With an absolute `XDG_DATA_HOME` the source is looked for
   under it and `HOME` is never asked for
-  (`an_absolute_xdg_data_home_is_where_linux_looks_and_home_is_never_read`). With only
-  `XDG_CONFIG_HOME`, `XDG_CACHE_HOME` or `XDG_RUNTIME_DIR` pointed at scratch the real
-  folder would be read, so a test sets `CADENT_DATA_DIR`, which turns the search off
-  altogether. Every script under `bench/linux` and `packaging` that starts the resident
-  app sets it or `--data-dir`, and `nest.sh` sets an absolute scratch `XDG_DATA_HOME` as
-  well; none needed a fix.
+  (`an_absolute_xdg_data_home_is_where_linux_looks_and_home_is_never_read`). A run that
+  moved only part of itself used to find the real folder; now the real location is not
+  looked up when the settings, cache or state directory is set without `XDG_DATA_HOME`,
+  when the runtime directory is outside `/run`, or when one of ten test variables is set
+  (`CADENT_TEST_SIGNALS`, `CADENT_FAKE_MIC`, `CADENT_ONLY_APP` and the like), on any system
+  (`a_run_moved_to_scratch_by_half_or_carrying_a_test_variable_never_finds_the_real_folder`).
+  The log says why, and `cadent-speech bring-over` is there for a person whose own session
+  is set up that way. Every script under `bench/linux` and `packaging` that starts the
+  resident app also sets `CADENT_DATA_DIR` or `--data-dir`.
 - **End to end** (`nest.sh linux/arrive.sh`, and `behave.sh arrived` on the X11 tier): 29
   settings, 2 terms, 1 snippet and 3 dictations came across; no wizard opened; speech and
   cleanup loaded on the GTX 1060 and a clip was dictated; `autostart` and `paused` were
@@ -3751,9 +3754,22 @@ touched in any way.
   settings. **The microphone was the one that did not carry**: today's app names it as
   PortAudio does (`HDA Intel PCH: ALC898 Analog (hw:0,0)`, `pipewire`, `default`), this one
   as ALSA describes it (`HDA Intel PCH, ALC898 Analog`, `PipeWire Sound Server`). At the
-  first start on Linux the name is now found under this app's name for it, or set to the
-  default when it is not there, and either is said
+  first start on Linux the name is now found under this app's name for it and that is said
   (`platform::linux::todays_microphone_here`; `cadent microphones` lists this app's names).
+  A hardware device that is not connected keeps its place, as on a Mac and in today's app:
+  its name here follows from today's alone (`Blue Yeti: USB Audio (hw:2,0)` is
+  `Blue Yeti, USB Audio`), so that is what is stored, the default records meanwhile, and
+  the shared "microphone not connected" notice says so once (`behave.sh away`: two
+  dictations on the default device, one notice, the choice still in `config.json`).
+  `default`, `sysdefault`, `pipewire` and `pulse` are whatever the system is using and
+  become the default. An ALSA name that is neither (a converter plugin, a PCM of the
+  person's own in `asoundrc`) has no name here that could be worked out or matched later,
+  so it becomes the default and is said.
+- **A microphone that will not open** (`behave.sh wontopen`, with
+  `CADENT_TEST_MIC_WILL_NOT_OPEN` as the refusal): the pill said "Dictation failed", one
+  notice read "The microphone could not be opened (Device or resource busy). Nothing was
+  recorded.", with no Windows advice after it, no dictation was recorded, and a start
+  without the stand-in dictated the clip.
 - **A grant with no wizard.** Settings that arrive with setup finished skip the wizard,
   and the desktop's permission does not come with them: today's is under today's app id.
   The tray said "permission needed" and offered "Ask my desktop", and the window's banner

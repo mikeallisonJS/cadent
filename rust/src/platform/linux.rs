@@ -482,6 +482,9 @@ pub enum Microphone {
     Same,
     /// It is this one here.
     Named(String),
+    /// A device that is not connected now, under the name this app will
+    /// list it by when it is.
+    Away(String),
     /// It is not one this app can name, for this reason.
     Default(&'static str),
 }
@@ -490,26 +493,24 @@ pub enum Microphone {
 /// this app lists. Today's names are PortAudio's: a hardware device is
 /// `<card>: <device> (hw:C,D)`, and an ALSA plugin goes by its short name.
 /// This app's are ALSA's descriptions: `<card>, <device>`, and a sentence
-/// for a plugin. `default` and `sysdefault` are the default under another
-/// name, and so is a converter plugin, which is no microphone.
+/// for a plugin. A hardware device's name here follows from today's alone,
+/// so one that is not connected keeps its place under the name it will
+/// have when it is. `default`, `sysdefault`, `pipewire` and `pulse` are
+/// whatever the system is using, which is the default; a converter plugin
+/// is no microphone.
 pub fn todays_microphone_here(todays: &str, here: &[String]) -> Microphone {
     if here.iter().any(|name| name == todays) {
         return Microphone::Same;
     }
-    let plugin = match todays {
-        "pipewire" => Some("PipeWire Sound Server"),
-        "pulse" => Some("PulseAudio Sound Server"),
-        "jack" => Some("JACK Audio Connection Kit"),
-        _ => None,
-    };
-    if let Some(described) = plugin {
+    if matches!(todays, "default" | "sysdefault" | "pipewire" | "pulse") {
+        return Microphone::Default("is whatever the system is using");
+    }
+    if todays == "jack" {
+        let described = "JACK Audio Connection Kit";
         return match here.iter().find(|name| name.as_str() == described) {
             Some(name) => Microphone::Named(name.clone()),
             None => Microphone::Default("isn't offered here"),
         };
-    }
-    if matches!(todays, "default" | "sysdefault") {
-        return Microphone::Default("is the system's default");
     }
     let hardware = todays
         .rsplit_once(" (hw:")
@@ -518,9 +519,10 @@ pub fn todays_microphone_here(todays: &str, here: &[String]) -> Microphone {
     match hardware {
         Some((card, device)) => {
             let described = format!("{card}, {device}");
-            match here.iter().find(|name| **name == described) {
-                Some(name) => Microphone::Named(name.clone()),
-                None => Microphone::Default("isn't connected"),
+            if here.contains(&described) {
+                Microphone::Named(described)
+            } else {
+                Microphone::Away(described)
             }
         }
         None => Microphone::Default("isn't one this app lists"),
@@ -874,29 +876,30 @@ mod tests {
             found("HDA Intel PCH: ALC898 Analog (hw:0,0)"),
             Microphone::Named("HDA Intel PCH, ALC898 Analog".into())
         );
-        assert_eq!(
-            found("pipewire"),
-            Microphone::Named("PipeWire Sound Server".into())
-        );
-        assert_eq!(
-            found("pulse"),
-            Microphone::Named("PulseAudio Sound Server".into())
-        );
         assert_eq!(found("PipeWire Sound Server"), Microphone::Same);
-        assert_eq!(found("default"), Microphone::Default("is the system's default"));
-        assert_eq!(
-            found("sysdefault"),
-            Microphone::Default("is the system's default")
-        );
+        for system in ["default", "sysdefault", "pipewire", "pulse"] {
+            assert_eq!(
+                found(system),
+                Microphone::Default("is whatever the system is using"),
+                "{system}"
+            );
+        }
         assert_eq!(
             found("Blue Yeti: USB Audio (hw:2,0)"),
-            Microphone::Default("isn't connected")
+            Microphone::Away("Blue Yeti, USB Audio".into())
+        );
+        assert_eq!(
+            found("Jabra: Evolve 65: USB Audio (hw:1,0)"),
+            Microphone::Away("Jabra, Evolve 65: USB Audio".into())
         );
         assert_eq!(found("jack"), Microphone::Default("isn't offered here"));
-        assert_eq!(
-            found("speexrate"),
-            Microphone::Default("isn't one this app lists")
-        );
+        for unnamed in ["speexrate", "my-own-pcm", "Blue Yeti (hw:2"] {
+            assert_eq!(
+                found(unnamed),
+                Microphone::Default("isn't one this app lists"),
+                "{unnamed}"
+            );
+        }
     }
 
     #[test]

@@ -461,4 +461,28 @@ if want arrived; then NAME=arrived; echo "=== a first start that brings settings
   echo "a second start: $(said 'first start' | wc -l) 'first start' lines; windows: $(window | wc -l)"; quit
   [ "$BEFORE" = "$(cd "$OLD" && find . -type f | sort | xargs sha256sum | sha256sum)" ] && echo "the made-up folder hashes as before" || echo "the made-up folder CHANGED"; fi
 
+if want away; then NAME=away; echo "=== a microphone brought from Cadent that is not connected: kept, the default records, said once"
+  REPO=$(cd "$H/../../.." && pwd); OLD=$S/todays-folder-behave; case "$OLD" in *scratch*) rm -rf "$OLD";; esac
+  (cd "$REPO" && env -u WAYLAND_DISPLAY -u DISPLAY -u DBUS_SESSION_BUS_ADDRESS XDG_SESSION_TYPE=tty "${CADENT_PY:-$REPO/.venv/bin/python}" rust/bench/todays_folder.py "$OLD" >/dev/null)
+  sed -i 's/"cleanup_mode": true/"cleanup_mode": false/; s/"stt_model": "[^"]*"/"stt_model": "parakeet-tdt_ctc-110m"/; s/"stt_device": "[^"]*"/"stt_device": "cpu"/; s/"input_device": [^,]*,/"input_device": "Blue Yeti: USB Audio (hw:2,0)",/' "$OLD/config.json"
+  echo "in Cadent's folder: $(grep -o '"input_device": "[^"]*"' "$OLD/config.json")"
+  rm -rf "$D"; mkdir -p "$D/models"; ln -s "$S/data-pkg/models/transcribe-cpp" "$D/models/transcribe-cpp"
+  B=$(cat "$OUT/notices.log" 2>/dev/null | wc -l)
+  start env CADENT_BRING_OVER_FROM="$OLD" ALSA_CONFIG_PATH="$S/alsa/null.conf"; ready; sleep 3
+  said 'first start' 400; echo "here: $(grep -o '"input_device": "[^"]*"' "$D/config.json")"
+  hold 1.5; sleep 5; hold 1.5; sleep 5
+  said 'audio:\|dictation: audio_s' 200
+  tail -n +$((B + 1)) "$OUT/notices.log" | grep -c 'microphone not connected' | sed 's/^/"microphone not connected" notices after two dictations: /'
+  tail -n +$((B + 1)) "$OUT/notices.log" | grep 'microphone not connected' | cut -c1-330
+  quit; echo "afterwards: $(grep -o '"input_device": "[^"]*"' "$D/config.json")"; fi
+
+if want wontopen; then NAME=wontopen; echo "=== a microphone that will not open (CADENT_TEST_MIC_WILL_NOT_OPEN stands in for the refusal)"
+  fresh "{ $BASE }"; B=$(cat "$OUT/notices.log" 2>/dev/null | wc -l)
+  start env CADENT_TEST_MIC_WILL_NOT_OPEN="Device or resource busy" CADENT_FAKE_MIC="$S/clips/jfk.wav" CADENT_ONLY_APP=nothing-at-all; ready
+  kill -USR1 $C; sleep 1.5; kill -USR2 $C; sleep 0.6; pill wontopen; sleep 4; echo "tray: $(tray Title)"
+  echo "dictations recorded: $(said 'dictation: audio_s' | wc -l); notices for it: $(tail -n +$((B + 1)) "$OUT/notices.log" | grep -c 'could not be opened')"
+  tail -n +$((B + 1)) "$OUT/notices.log" | grep 'could not be opened' | cut -c1-300; quit
+  : > "$D/cadent-rs.log"; start env CADENT_FAKE_MIC="$S/clips/jfk.wav" CADENT_ONLY_APP=nothing-at-all; ready; hold 1.5; sleep 6
+  echo "with the stand-in off: $(said 'dictation: audio_s' 120)"; quit; fi
+
 kill $N $R $X 2>/dev/null

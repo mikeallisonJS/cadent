@@ -415,16 +415,57 @@ pub fn todays_folder(system: System, var: &dyn Fn(&str) -> Option<PathBuf>) -> O
     Some(base.join(TODAYS_NAME))
 }
 
+/// Variables only a test run or a driven window sets. One of them present
+/// means this is not a person's own start.
+const TEST_VARIABLES: [&str; 10] = [
+    "CADENT_TEST_SIGNALS",
+    "CADENT_FAKE_MIC",
+    "CADENT_ONLY_APP",
+    "CADENT_TEST_TEXT",
+    "CADENT_TEST_NO_INPUT",
+    "CADENT_TEST_MIC_WILL_NOT_OPEN",
+    "CADENT_LOG_TEXT",
+    "CADENT_NO_TOASTS",
+    "CADENT_UI_DO",
+    "CADENT_UI_SNAPSHOT",
+];
+
+/// A Linux session whose directories were moved without its data directory
+/// being named: a settings, cache or state directory of its own, or a
+/// runtime directory outside `/run`, and no `XDG_DATA_HOME`. That is a run
+/// put in scratch by half, and `~/.local/share` would be the real one.
+fn moved_by_half(var: &dyn Fn(&str) -> Option<PathBuf>) -> bool {
+    if var("XDG_DATA_HOME").is_some_and(|dir| dir.is_absolute()) {
+        return false;
+    }
+    ["XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME"]
+        .iter()
+        .any(|name| var(name).is_some())
+        || var("XDG_RUNTIME_DIR").is_some_and(|dir| !dir.starts_with("/run"))
+}
+
 /// The folder the first start brings from, or none. A run that was given a
 /// data folder of its own (`CADENT_DATA_DIR`, which `--data-dir` sets) is a
 /// test or a second copy: it is never pointed at today's real folder, and
-/// the variables that would locate that folder are not even read. Only
-/// `CADENT_BRING_OVER_FROM` gives such a run something to bring.
+/// the variables that would locate that folder are not even read. Neither
+/// is a run with a test variable set, nor a Linux session moved to scratch
+/// by half. Only `CADENT_BRING_OVER_FROM` gives such a run something to
+/// bring; `cadent-speech bring-over` is there for a person it leaves out.
 pub fn first_start_source(system: System, var: &dyn Fn(&str) -> Option<PathBuf>) -> Option<PathBuf> {
     if let Some(named) = var(SOURCE_OVERRIDE) {
         return Some(named);
     }
     if var("CADENT_DATA_DIR").is_some() {
+        return None;
+    }
+    if let Some(name) = TEST_VARIABLES.iter().find(|name| var(name).is_some()) {
+        crate::info!("first start: {name} is set, so Cadent's folder is not looked for");
+        return None;
+    }
+    if system == System::Linux && moved_by_half(var) {
+        crate::info!(
+            "first start: this session's directories were moved without XDG_DATA_HOME, so Cadent's folder is not looked for; `cadent-speech bring-over` brings it"
+        );
         return None;
     }
     todays_folder(system, var)
@@ -621,6 +662,12 @@ fn microphone_as_named_here(
         Microphone::Same => {}
         Microphone::Named(here) => {
             changed.push(format!("The microphone '{name}' is '{here}' here."));
+            raw.insert("input_device".into(), Value::String(here));
+        }
+        Microphone::Away(here) => {
+            changed.push(format!(
+                "The microphone '{here}' isn't connected, so the default one is used until it is."
+            ));
             raw.insert("input_device".into(), Value::String(here));
         }
         Microphone::Default(why) => {
@@ -1065,6 +1112,45 @@ mod tests {
         an_old_folder(&f);
         assert_eq!(first_start(&f.to, None, "T"), None);
         assert!(everything_in(&f.to).is_empty());
+    }
+
+    /// A run that moved only its settings, cache, state or runtime directory
+    /// to scratch, or that carries a test variable, would otherwise find the
+    /// real folder under `HOME`.
+    #[test]
+    fn a_run_moved_to_scratch_by_half_or_carrying_a_test_variable_never_finds_the_real_folder() {
+        let real = Some(PathBuf::from("/home/a/.local/share/Cadent"));
+        let (var, _) = looked_up(&[("HOME", "/home/a"), ("XDG_RUNTIME_DIR", "/run/user/1000")]);
+        assert_eq!(first_start_source(System::Linux, &var), real);
+        for (name, scratch) in [
+            ("XDG_CONFIG_HOME", "/home/a/scratch/config"),
+            ("XDG_CACHE_HOME", "/home/a/scratch/cache"),
+            ("XDG_STATE_HOME", "/home/a/scratch/state"),
+            ("XDG_RUNTIME_DIR", "/home/a/scratch/run"),
+        ] {
+            let (var, _) = looked_up(&[("HOME", "/home/a"), (name, scratch)]);
+            assert_eq!(first_start_source(System::Linux, &var), None, "{name}");
+            let (var, _) = looked_up(&[
+                ("HOME", "/home/a"),
+                (name, scratch),
+                ("XDG_DATA_HOME", "/home/a/scratch/data"),
+            ]);
+            assert_eq!(
+                first_start_source(System::Linux, &var),
+                Some(PathBuf::from("/home/a/scratch/data/Cadent")),
+                "{name}"
+            );
+        }
+        for name in TEST_VARIABLES {
+            for system in [System::Windows, System::Mac, System::Linux] {
+                let (var, _) = looked_up(&[
+                    ("HOME", "/home/a"),
+                    ("LOCALAPPDATA", "C:/Users/a/AppData/Local"),
+                    (name, "1"),
+                ]);
+                assert_eq!(first_start_source(system, &var), None, "{name} {system:?}");
+            }
+        }
     }
 
     #[test]
