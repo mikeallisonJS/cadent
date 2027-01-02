@@ -3674,7 +3674,9 @@ touched in any way.
   `behave.sh` received it whole, and Plasma 6.8.2's own service accepted the same words
   from the real session (an id came back; it was closed again). With more than two changes
   the body ends "And 1 more: see brought-over.json"; the whole list is in that file in the
-  data folder and in the log's `first start:` line. Nothing in the settings window shows it.
+  data folder and in the log's `first start:` line, and the About page, which the macOS
+  thread added for every system, reads it out in full with a button that opens the file
+  (`arrive.sh` reads the page through AT-SPI).
 - **"Cleanup must keep at least"** (`nest.sh linux/floor.sh`): a spin button with that
   name and its description in the AT-SPI tree, 40 to 100. On the GTX 1060 with Qwen3 4B, a
   clip that says a sentence twice came back as one sentence: kept 0.52, set aside at the

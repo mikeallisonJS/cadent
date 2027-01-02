@@ -40,6 +40,8 @@ if [ -n "$QT_LINUX_ACCESSIBILITY_ALWAYS_ON" ]; then
   busctl --user set-property org.a11y.Bus /org/a11y/bus org.a11y.Status IsEnabled b true; /usr/lib/at-spi2-registryd >/dev/null 2>&1 &
   R=$!; kill -XCPU $C; sleep 5
   echo "  the window's banner: $(/usr/bin/python3 "$H/atspi.py" "$(pgrep -P $C -f cadent-settings | tail -1)" 2>/dev/null | grep -i -B1 'ask my desktop' | sed 's/^ *//; s/ \[.*//' | tr '\n' ' ' | cut -c1-300)"
+  /usr/bin/python3 "$H/atspi_act.py" press cadent-settings 'page tab' About >/dev/null 2>&1; sleep 2
+  echo "  the About page: $(/usr/bin/python3 "$H/atspi.py" "$(pgrep -P $C -f cadent-settings | tail -1)" 2>/dev/null | grep 'Brought from Cadent\|brought-over' | sed 's/^ *//; s/ \[.*//' | tr '\n' ' ' | cut -c1-420)"
   kill $R
 fi
 "$c" signal $C quit; sleep 3
