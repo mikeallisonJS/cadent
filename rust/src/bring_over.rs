@@ -409,7 +409,7 @@ pub fn todays_folder(system: System, var: &dyn Fn(&str) -> Option<PathBuf>) -> O
         }
         System::Mac => var("HOME")?.join("Library").join("Application Support"),
         System::Linux => var("XDG_DATA_HOME")
-            .filter(|dir| dir.is_absolute())
+            .filter(|dir| dir.has_root())
             .or_else(|| Some(var("HOME")?.join(".local").join("share")))?,
     };
     Some(base.join(TODAYS_NAME))
