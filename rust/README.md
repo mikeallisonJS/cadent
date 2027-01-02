@@ -13,15 +13,15 @@ say where each stands.
 
 **Mike's word**
 
-- How a tester's settings come across. Copy on request is built and recommended; the
-  other two routes and what each risks are in the parity document.
 - A version, and a tag that cannot be mistaken for the Python app's `v*`.
 - The merge, and any release.
 
 **Mike's hand, on Windows**
 
 1. Run `Cadent-Rust-Preview-Setup-<version>.exe` on a PC or VM. Dictate. Install it again
-   over itself. Uninstall it once keeping the data and once deleting it.
+   over itself. Uninstall it once keeping the data and once deleting it. On a machine
+   where Cadent has been used, its first start should say "your settings came with you",
+   open no wizard, and leave Cadent's own folder and its start at login as they were.
 2. With it installed, switch cleanup on: a notification should appear, filed under
    "Cadent (Rust preview)" in Settings, Notifications. Click one that says a rule was
    learned; Settings should open on that rule.
@@ -1411,6 +1411,33 @@ Everything else arrives through shared code.
   active, where nothing has the keyboard. The pictures are
   `docs/research/settings-window/focus-ring-before-after-light.png`, `-dark.png` and
   `focus-ring-now.png`.
+
+### Two decisions, 2027-01-01: the cleanup floor and settings that come across
+
+Both are written up in full in `docs/research/rust-parity.md`.
+
+- **"let's raise the floor, but allow a setting for it."** A cleanup must now keep 70% of
+  what was said, where what was said leaves out filler words and a word said twice
+  running; below that it is set aside and the words go in as spoken. The setting is
+  `cleanup_min_kept` in `config.json`, and "Cleanup must keep at least" on Speech &
+  cleanup. The default is from a table of what each candidate floor refuses among 105
+  pairs, 95 of them written by four cleanup models on beast
+  (`bench/guard_floor.py`, `bench/guard-pairs.json`): from 0.65 to 0.75 it refuses six
+  cleanups that lost something and none that did not. A floor on the plain word count,
+  which is what today's is, cannot do that at any value. At 0.4 the guard is today's.
+  Run on beast (`bench/win/guard.ps1`): the clip that lost a clause came out whole, with
+  the log saying the guard set the answer aside at 0.62 against 0.70; after the settings
+  window set 40% the next dictation in the same run took the shorter text.
+- **"I think we should migrate the existing settings every time without user input."**
+  Read as every user, no prompt, once. At its first start the app brings `config.json`,
+  the vocabulary, the snippets and the history from today's Cadent folder, which it only
+  reads, and never does it again. Start at login, `paused` and the models are not
+  brought. A run on a data folder of its own never looks for today's folder. Run on beast
+  in scratch (`bench/win/arrive.ps1`) against a folder made by today's storage code; the
+  real folder was not read.
+- **One run went wrong and was not explained.** Opening the Speech & cleanup page for a
+  capture, the settings window's process was gone before its accessibility tree could be
+  read, once; six runs of the same command after it were fine.
 
 ## macOS
 

@@ -107,7 +107,8 @@ draft and a beta beside the Python app".
 | A missing model downloads; an unknown file says it cannot be downloaded | present | present: `bench/mac/download.sh cleanup` (cancel, restart, carry on, load on Metal, one cleaned dictation) and `download.sh unknown` | present (seven; q: `behave.sh unknown-cleanup` for the second half) | `a_missing_model_or_server_is_an_error_that_names_it` |
 | GPU first, then the processor, each proved by generating | present | present | present (seven: also through the package's own `llama-server`, from the tarball and from `/opt/cadent-rs` once installed) | `cleanup_server::tests`; measured |
 | Never holds a dictation up: any failure inserts the uncleaned text | present | present | present (shared tests) | `with_no_model_resident_cleanup_hands_back_the_raw_text`, `an_exchange_returns_the_answer_or_gives_up_at_the_deadline` |
-| Today's time limit, token cap and diff guard | present | present | present (shared tests) | `cleanup::tests::it_agrees_with_todays_app` |
+| Today's time limit, token cap and diff guard | present | present | present (shared tests) | `cleanup::tests::it_agrees_with_todays_app`, which runs the guard with its floor at today's 0.4 |
+| A cleanup may keep as few as four words in ten of what was heard | not planned: it must keep 70% of what was said, fillers and repeats aside, and the figure is a setting. Mike, 2027-01-01: "let's raise the floor, but allow a setting for it" | not planned: as Windows (shared code; not run on a Mac) | not planned: as Windows (shared code; not run on Linux) | `a_dropped_clause_is_refused_by_default_and_accepted_at_todays_floor`, `taking_out_fillers_and_stutters_costs_nothing_against_the_floor`, `the_floor_never_refuses_at_0_4_what_todays_rule_accepts`, `how_much_a_cleanup_must_keep_is_a_percentage_written_as_a_share`. `bench/win/guard.ps1` on beast: the shortened sentence was refused and the words went in as spoken; the settings window set 40% and the next dictation in the same run took the shorter text. See "A cleanup that drops a clause" |
 | The transcript is data, not instructions; thinking is stripped | present | present | present (shared tests) | `the_model_is_sent_the_hardened_prompt_and_a_bounded_budget` |
 | Snippets are never cleaned | present | present | present (shared tests) | `a_snippet_is_inserted_verbatim_and_skips_correction_and_cleanup` |
 | Same words as today's cleanup | not planned: a different build of llama.cpp runs the same model file, so the words are not promised to match | present | present on the GPU: 15 of 15 (seven). Not planned on the processor, as on Windows, where a different build of llama.cpp runs the same model file: 8 of 15 (seven) | what is promised is today's prompt, limits and guard: `cleanup::tests::it_agrees_with_todays_app`. Windows figures in slice 2 |
@@ -220,7 +221,7 @@ draft and a beta beside the Python app".
 | `config.json` as today's writes it: per-key, atomic, unknown keys and hand edits kept | present | present | present (shared tests) | `store::tests` (5); `bench/todays_folder.py` makes one with today's code and the Rust app reads it |
 | An unreadable file is never written | present | present | present (shared tests) | `a_file_that_cannot_be_read_is_never_written` |
 | A wrong value falls back for the run and is never rewritten | present | present | present (shared tests) | `a_wrong_typed_value_falls_back_to_its_default` |
-| The data folder | not planned for the preview: a folder of its own, so it cannot touch today's | not planned for the preview: as Windows. The bundle names `Cadent Rust` in its `Info.plist` (`bench/mac/dmg.sh` prints it); a plain build uses today's folder (`config::tests`) | present: `$XDG_DATA_HOME/Cadent`, and `Cadent Rust` in the preview's packages (q) | the same place and files when built plain. The preview package is compiled to use a folder of its own, `Cadent Rust`. See "Bringing settings over" |
+| The data folder | not planned for the preview: a folder of its own, so it cannot touch today's. At its first start it brings settings, words and history across from today's, once and without asking (Mike, 2027-01-01) | not planned for the preview: as Windows. The bundle names `Cadent Rust` in its `Info.plist` (`bench/mac/dmg.sh` prints it); a plain build uses today's folder (`config::tests`) | present: `$XDG_DATA_HOME/Cadent`, and `Cadent Rust` in the preview's packages (q) | the same place and files when built plain. The preview package is compiled to use a folder of its own, `Cadent Rust`. See "Bringing settings over" `bring_over::tests` (15), `bench/win/arrive.ps1` |
 | Run at login | present | by hand: tick Start at login in the bundle, log out and in. The agent is written, linted and removed in a scratch directory (`bench/mac/behave3.sh`) | present (seven: from the installed package, `com.mikeallisonjs.cadent-rs.desktop` with the preview's name and icon, written to a scratch folder, read back, removed; q: `behave.sh login`, from the window's box). In an AppImage it names the AppImage's own file (shared test) | `autostart::tests`, on a scratch key. Under the prototype's own name, so it is not today's entry. Never run by a real login on beast |
 | The setting shows the file's value, not the system's | present | present: shared code only | present (q: `behave.sh login`: with the entry removed behind the window's back the box stayed ticked, as `config.json` has it) | as today |
 
@@ -267,11 +268,12 @@ also at the top of `rust/README.md`.
 Never met for real, though each is tested with the condition forced: an app that swallows
 typed keys, an elevated window, a second display.
 
-## A cleanup that drops a clause, which both guards accept
+## A cleanup that drops a clause
 
-Found by the Linux thread and reproduced on beast. It is not a difference between the two
-guards: they are the same rule and give the same answer. It is a case today's rule lets
-through, and whether that rule should change is Mike's to decide. Nothing was changed.
+Found by the Linux thread and reproduced on beast. It was not a difference between the two
+guards: they were the same rule and gave the same answer. It is a case today's rule lets
+through. On 2027-01-01 Mike decided: "let's raise the floor, but allow a setting for it".
+What was found comes first; what was done about it is under "The floor, and the setting".
 
 **The clip.** `jfk.wav`, 11 seconds. Both apps hear:
 
@@ -312,6 +314,77 @@ deleted on purpose, which is why the floor is low.
 To repeat it: `rust/bench/win/guard.ps1` for the Rust app, and
 `python rust/bench/today_guard.py <model>` for today's code, in an environment with the
 `cleanup` extra; neither starts today's app.
+
+### The floor, and the setting
+
+This is for the Rust app. Today's Python app is not changed, so this is now a deliberate
+difference between the two.
+
+**What the floor is measured against.** Today's floor is on the plain count: words
+written over words heard, at least 0.4. Raising that number does not work. A cleanup that
+only takes out fillers and stutters can leave barely half the words ("okay so like the the
+meeting is at three" becomes "The meeting is at three.", 5 of 9), which is lower than the
+dropped clause kept (13 of 22). So the floor here is on what was said: the words written
+over the words heard once the five filler words the guard already knows and a word said
+twice running are left out. Taking those out costs a cleanup nothing, and everything else
+it leaves out counts against it. Every other part of the guard is today's.
+
+**The evidence.** Four cleanup models (Llama 3.2 1B and 3B, Qwen3 1.7B and 4B), each on
+the processor and on the GPU on beast, cleaned 25 transcripts: the 15 spoken ones of
+`rust/bench/win/texts.txt`, full of fillers, and 10 fluent sentences where anything
+missing is a loss. That gave 95 distinct outputs of 200. Each was read and judged: **kept**
+(nothing said is missing), **trimmed** (a hedge or a courtesy such as "I think" or
+"please" is gone, the meaning is not), **lost** (something said is missing, or the
+sentence no longer says it), or **added** (the model wrote a remark of its own). The
+judgements are one reader's, the Windows thread's, and are in
+`rust/bench/guard-pairs.json` beside each pair. To those were added the ten pairs of the
+parity fixture that today's guard accepts. Today's guard, imported from today's code,
+accepts 103 of the 105: 77 kept, 9 trimmed, 15 lost, 2 added. The table is how many of
+each kind a floor would refuse (`uv run --frozen python rust/bench/guard_floor.py`):
+
+| Floor | Plain count: kept | trimmed | lost | What was said: kept | trimmed | lost |
+|---|---|---|---|---|---|---|
+| 0.40 | 0 | 0 | 0 | 0 | 0 | 0 |
+| 0.50 | 0 | 0 | 1 | 0 | 0 | 1 |
+| 0.55 | 0 | 3 | 3 | 0 | 0 | 1 |
+| 0.60 | 1 | 4 | 7 | 0 | 0 | 3 |
+| 0.65 | 2 | 4 | 8 | 0 | 0 | 6 |
+| 0.70 | 6 | 4 | 9 | 0 | 0 | 6 |
+| 0.75 | 8 | 5 | 10 | 0 | 0 | 6 |
+| 0.80 | 10 | 6 | 13 | 2 | 3 | 9 |
+| 0.85 | 35 | 8 | 15 | 4 | 4 | 11 |
+| 0.90 | 40 | 8 | 15 | 4 | 6 | 11 |
+
+No floor on the plain count separates the two groups: at 0.60, the first value that
+refuses the dropped clause, it also refuses one cleanup that kept everything and four
+that only trimmed. On what was said, a floor anywhere from 0.65 to 0.75 refuses six that
+lost something and none that did not: the dropped clause in both the forms it took, "Send the
+contract to Dana, not to the whole team" losing both its "not"s on two models, a voice
+note cut to a third, and a truncated sentence from the fixture. **The default is 0.70**,
+the middle of that range.
+
+**What it does not catch.** Nine of the fifteen lossy cleanups keep more than 70% and
+are still accepted: a dropped "and tell nobody else" (0.80), an instruction to draft a
+reply that the model carried out instead of writing down (0.78 and 0.84), and sentences
+where two words went missing from the middle ("we could the release to next week",
+0.96 and 1.00). Raising the floor to 0.80 would refuse three more of them and five
+cleanups that were fine. A count of words cannot see a sentence that lost its verb.
+
+**The setting.** `cleanup_min_kept` in `config.json`, a share from 0.4 to 1.0. On the
+settings window's Speech & cleanup page it is "Cleanup must keep at least", a percentage
+from 40 to 100, with the line: "How much of what you said a cleanup has to keep, not
+counting filler words and repeats. Higher: a cleanup that drops more is thrown away and
+your words go in as spoken. Lower: cleanup may trim more." It is read without a restart.
+A missing value is the default; one outside the range is the default and is reported on
+that page like any other value the file holds that cannot be used.
+
+**At 0.4 it is today's rule.** What was said is never more than what was heard, so the
+share of it kept is never less than the plain share, and today's rule already demands 0.4
+of that. The parity fixture is still run at 0.4 and still gives today's answer on all 301 of its pairs.
+
+**When a cleanup is refused** nothing changes from today: the words go in as spoken, no
+notice is shown, and History has the text with nothing in its cleaned column. The log
+gains a line saying the guard set the answer aside and what share it kept.
 
 ## Bringing settings over from today's Cadent
 
@@ -354,18 +427,102 @@ with Cadent's folder, installer identity and login entry.
 - Right in the end, and wrong for a beta beside the Python app: it is route 2 until the
   day the Python app is gone.
 
-**Recommended: copy on request now, and take the folder over at retirement.** A beta's
+**Recommended then: copy on request now, and take the folder over at retirement.** A beta's
 job is to be tried without risk to the app a person relies on, and route 1 is the only
 one where the preview cannot touch that app's data. The cost is drift, which a tester can
 close by asking again, and a second copy of a cleanup model. At retirement the Rust app
 is built with the `Cadent` folder name and needs no import at all, because the formats
 are the same. The decision is Mike's.
 
-### What is built
+### What was decided
 
-Only route 1's least committal piece: `cadent-speech bring-over --from FOLDER`, in
-`rust/src/bring_over.rs`. Nothing in the app calls it: not the first start, not the
-wizard, not a button. It has no default folder to read, so the folder must be named.
+Mike, 2027-01-01: "I think we should migrate the existing settings every time without
+user input". That is route 1 made automatic. It is read here as: for every user, with no
+prompt and no command to run, once, at the first start of this app on a machine where
+today's Cadent has been used, and not again on later starts. If he meant something else
+by "every time", such as bringing changes across at every start, this is the sentence to
+correct.
+
+### What happens at the first start
+
+Before the app reads or writes anything else in its own data folder, it looks at it. If
+there is no `config.json` there and no `brought-over.json`, and today's Cadent folder
+holds settings, words or history, it brings them across (`bring_over::first_start`).
+
+| What | At the first start | Why |
+|---|---|---|
+| `config.json`, every key not named below | brought as it is, unknown keys and comments included | the two apps read the same file |
+| `app_overrides`, learned ones among them | brought | they are in `config.json` |
+| `setup_complete` | brought as it is | somebody who finished setup is not walked through it again. The speech model this engine needs is fetched at start when it is missing, with its own notice, and a grant the new program lacks is still asked for by the tray and the settings banner |
+| `autostart` | not brought; start at login stays off | today's Cadent still has its own login entry, and a second would start both. The notice says so |
+| `paused` | not brought | it is where the old app happened to be left, not a choice |
+| `stt_model` that is a Whisper name | becomes `parakeet-tdt-0.6b-v2`; Parakeet v3 stays v3; a `.gguf` stays | this engine has no Whisper. Listed in the notice |
+| `stt_engine` | becomes `parakeet` | the only engine |
+| `stt_device`, `llm_runtime` naming CUDA or DirectML | becomes `auto` | Vulkan and Metal are built in. Listed in the notice |
+| `hotkey`, `cleanup_hotkey` this app cannot parse | left out, so the usual chord is used | listed in the notice |
+| `llm_model_path` inside today's folder | pointed at the same place in this app's folder | so that this app never writes a download into today's folder |
+| `vocabulary.json`, `snippets.json` | copied | |
+| `history.db` | copied as a snapshot | read-only, by SQLite's own copy |
+| the cleanup models | not brought | gigabytes, at a start. If cleanup is on the model downloads again, and the notice says so. `cadent-speech bring-over --only models --apply` copies them |
+| the speech models | not brought | today's are in formats this engine does not read |
+| `cadent.log`, `cuda/`, the lock file, portal tokens | not brought | they belong to the other program |
+
+**Copy only.** Today's folder is opened for reading. Nothing in it is written, moved,
+renamed or deleted, and a test compares every byte of it before and after.
+
+**Once.** `brought-over.json` is written in this app's folder when the first start has
+looked, with what came, what was changed and when. While it is there nothing is brought
+again, so a setting changed or reset afterwards stays as the person left it. A folder
+that already has a `config.json` is never touched either, which covers everyone who ran
+the preview before this.
+
+**All or nothing.** The files are written to a folder of their own first and moved into
+place at the end, `config.json` last. A start cut short before that leaves no settings,
+so the next start begins again. If this app's folder cannot be written, whatever was
+moved is taken out again, the marker records why, and the notice says nothing was
+brought and nothing was changed.
+
+**What cannot be read** in today's folder, a `config.json` that is not JSON or a damaged
+`history.db`, is left, said in the notice, and the rest still comes.
+
+**What the person sees.** One notification, once: "Cadent — your settings came with
+you", and for example "Brought from Cadent: 29 settings, 2 terms, 1 snippet, 3
+dictations. Start at login is off here while Cadent still starts at login. Speech model
+'distil-small.en' became Parakeet v2." Windows shows 255 characters of a notification, so
+the text stops at 250 and ends "And N more: see brought-over.json" when there is more to
+say; the whole list is in that file and in the log. Then, if the speech model is not on
+disk, the usual notice that it is downloading.
+
+**Where today's folder is**, one function, `bring_over::todays_folder`, which is what
+`platformdirs` answers for today's app: `%LOCALAPPDATA%\Cadent` on Windows,
+`~/Library/Application Support/Cadent` on macOS, `$XDG_DATA_HOME/Cadent` or
+`~/.local/share/Cadent` on Linux. It takes the system and the environment as arguments,
+so all three are tested on any one.
+
+**A run on a data folder of its own never looks there.** When `CADENT_DATA_DIR` is set,
+which is what `--data-dir` does and what every bench and live script on all three systems
+does, the app does not look for today's folder and does not read the variables that
+locate it (`a_run_on_a_data_folder_of_its_own_never_looks_for_todays_real_folder`).
+`CADENT_BRING_OVER_FROM` names a folder for such a run to bring from, for tests. Every
+script under `rust/bench` that starts the app was checked before this was run: each sets
+`CADENT_DATA_DIR` or passes `--data-dir`, and none needed changing.
+
+**Run on Windows, in scratch** (`rust/bench/win/arrive.ps1`), against a folder made by
+today's storage code: 29 settings, 2 terms, 1 snippet and 3 dictations came across; the
+app started with no wizard, loaded the speech model, loaded the cleanup model from the
+rewritten path and dictated; a second start brought nothing and left a hotkey changed by
+hand in between as it was; a start on an empty scratch folder with no folder named
+brought nothing and opened the wizard; today's folder hashed the same before and after.
+Not run: the real `%LOCALAPPDATA%\Cadent`, which is for Mike's own first start of an
+installed copy.
+
+### The command, for a folder given by hand
+
+
+
+`cadent-speech bring-over --from FOLDER`, in `rust/src/bring_over.rs`, is kept. It is
+for bringing again later, into a folder that already has settings, or from a folder that
+is somewhere else. It has no default folder to read, so the folder must be named.
 
 - Without `--apply` it lists what the folder holds and changes nothing.
 - With `--apply` it brings `config.json` (every key but `autostart`, `paused` and
@@ -393,6 +550,5 @@ Tested two ways, neither near `%LOCALAPPDATA%\Cadent`:
   again: 0 dictations added, 0 models copied. The old folder's files hashed the same
   before and after.
 
-Not done, on purpose: a button in the settings window, any offer at first run, bringing
-the speech models, merging vocabulary or snippets term by term, and anything that looks
-for today's folder by itself.
+Not done, on purpose: a button in the settings window, bringing the speech models, and
+merging vocabulary or snippets term by term.

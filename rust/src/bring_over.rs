@@ -1,9 +1,12 @@
 //! Bringing a person's settings, words and history over from another Cadent
-//! data folder, when they ask and only then.
+//! data folder.
 //!
-//! Nothing in the app calls this by itself. It runs from `cadent-speech
-//! bring-over --from FOLDER`, which lists what it would do and changes
-//! nothing until `--apply` is added.
+//! Two ways in. At its first start the app does it by itself, once, from
+//! today's Cadent folder (`first_start`, lower down, with its own rules for
+//! what comes and what does not). And `cadent-speech bring-over --from
+//! FOLDER` does it on request for a folder given by hand: it lists what it
+//! would do and changes nothing until `--apply` is added. What follows
+//! describes the command.
 //!
 //! The folder it reads from is opened for reading and left as it was: no
 //! file in it is written, renamed or locked for longer than a copy takes.
