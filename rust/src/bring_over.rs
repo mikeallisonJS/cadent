@@ -1130,14 +1130,15 @@ mod tests {
         ] {
             let (var, _) = looked_up(&[("HOME", "/home/a"), (name, scratch)]);
             assert_eq!(first_start_source(System::Linux, &var), None, "{name}");
-            let (var, _) = looked_up(&[
-                ("HOME", "/home/a"),
-                (name, scratch),
-                ("XDG_DATA_HOME", "/home/a/scratch/data"),
-            ]);
+            let data = if cfg!(windows) {
+                "C:/scratch/data"
+            } else {
+                "/home/a/scratch/data"
+            };
+            let (var, _) = looked_up(&[("HOME", "/home/a"), (name, scratch), ("XDG_DATA_HOME", data)]);
             assert_eq!(
                 first_start_source(System::Linux, &var),
-                Some(PathBuf::from("/home/a/scratch/data/Cadent")),
+                Some(PathBuf::from(data).join("Cadent")),
                 "{name}"
             );
         }
