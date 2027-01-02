@@ -1,0 +1,3759 @@
+{
+"metaphone": {
+"Actions": "AKXNS",
+"Alison": "ALSN",
+"Allison": "ALSN",
+"Ansible": "ANSBL",
+"Anthropic": "AN0RPK",
+"Cadent": "KTNT",
+"Caesar": "KSR",
+"Claude": "KLT",
+"DirectML": "TRKTML",
+"Git": "JT",
+"GitHub": "J0B",
+"I": "I",
+"JSON": "JSN",
+"Jason": "JSN",
+"JavaScript": "JFSKRPT",
+"Kadent": "KTNT",
+"Kafka": "KFK",
+"Keeton": "KTN",
+"Kubernetes": "KBRNTS",
+"Llama": "LM",
+"McDonald": "MKTNLT",
+"Michael": "MXL",
+"Micheal": "MXL",
+"Mikael": "MKL",
+"Mike": "MK",
+"NumPy": "NMP",
+"Nvidia": "NFT",
+"O'Brien": "OBRN",
+"OAuth": "O0",
+"Parakeet": "PRKT",
+"PostgreSQL": "PSTKRSKL",
+"Postgres": "PSTKRS",
+"PyTorch": "PTRX",
+"Qwen": "KWN",
+"Redis": "RTS",
+"Rust": "RST",
+"SQLite": "SKLT",
+"Studio": "STT",
+"Tailscale": "TLSKL",
+"Terraform": "TRFRM",
+"Tess": "TS",
+"Thomas": "0MS",
+"Thompson": "0MPSN",
+"TypeScript": "TPSKRPT",
+"Visual": "FSL",
+"Vulcan": "FLKN",
+"Vulkan": "FLKN",
+"Wayland": "WLNT",
+"Whisper": "WSPR",
+"Xcode": "SKT",
+"YAML": "YML",
+"Zoë": "S",
+"a": "A",
+"actions": "AKXNS",
+"aegis": "EJS",
+"alison": "ALSN",
+"angstrom": "ANKSTRM",
+"ansable": "ANSBL",
+"anthropik": "AN0RPK",
+"auth": "A0",
+"bridge": "BRJ",
+"brij": "BRJ",
+"cadence": "KTNS",
+"cadent": "KTNT",
+"cafe": "KF",
+"cafka": "KFK",
+"café": "KF",
+"character": "XRKTR",
+"cherch": "XRX",
+"chorus": "XRS",
+"church": "XRX",
+"clawed": "KLWT",
+"cloud": "KLT",
+"code": "KT",
+"colonel": "KLNL",
+"cost": "KST",
+"costs": "KSTS",
+"cough": "K",
+"cuff": "KF",
+"direct": "TRKT",
+"dum": "TM",
+"dumb": "TM",
+"edge": "EJ",
+"egis": "EJS",
+"ej": "EJ",
+"engine": "ENJN",
+"engine-x": "ENJNKS",
+"entropic": "ENTRPK",
+"envidia": "ENFT",
+"ex": "EKS",
+"fone": "FN",
+"form": "FRM",
+"foto": "FT",
+"get": "JT",
+"ghost": "KHST",
+"github": "J0B",
+"gnome": "NM",
+"gost": "KST",
+"halapeno": "HLPN",
+"invidia": "INFT",
+"it": "IT",
+"jalapeno": "JLPN",
+"jason": "JSN",
+"java": "JF",
+"javascript": "JFSKRPT",
+"judge": "JJ",
+"juj": "JJ",
+"kafka": "KFK",
+"karacter": "KRKTR",
+"keet": "KT",
+"kernel": "KRNL",
+"knee": "N",
+"knight": "NT",
+"korus": "KRS",
+"kubernetes": "KBRNTS",
+"kubernetis": "KBRNTS",
+"kyoo": "KY",
+"laf": "LF",
+"lam": "LM",
+"lama": "LM",
+"lamb": "LM",
+"laugh": "L",
+"light": "LT",
+"llama": "LM",
+"macdonald": "MKTNLT",
+"mic": "MK",
+"naive": "NF",
+"naïve": "NF",
+"nee": "N",
+"nginx": "NJNKS",
+"night": "NT",
+"nome": "NM",
+"num": "NM",
+"numpy": "NMP",
+"nvidia": "NFT",
+"o": "O",
+"oauth": "O0",
+"obrien": "OBRN",
+"parade": "PRT",
+"parakeet": "PRKT",
+"park": "PRK",
+"phone": "FN",
+"photo": "FT",
+"pie": "P",
+"postgres": "PSTKRS",
+"postgress": "PSTKRS",
+"psychology": "PSXLJ",
+"pytorch": "PTRX",
+"quen": "KN",
+"queue": "K",
+"rap": "RP",
+"reddis": "RTS",
+"redis": "RTS",
+"rest": "RST",
+"resume": "RSM",
+"right": "RT",
+"rite": "RT",
+"résumé": "RSM",
+"scale": "SKL",
+"schedule": "SXTL",
+"science": "SSNS",
+"script": "SKRPT",
+"seezer": "SSR",
+"senor": "SNR",
+"sequel": "SKL",
+"señor": "SNR",
+"sience": "SNS",
+"skedule": "SKTL",
+"sqlite": "SKLT",
+"strasse": "STRS",
+"straße": "STRS",
+"studio": "STT",
+"sycology": "SKLJ",
+"tail": "TL",
+"tailscale": "TLSKL",
+"terra": "TR",
+"test": "TST",
+"tho": "0",
+"though": "0",
+"through": "0R",
+"thru": "0R",
+"thum": "0M",
+"thumb": "0M",
+"tomas": "TMS",
+"tomson": "TMSN",
+"torch": "TRX",
+"type": "TP",
+"typescript": "TPSKRPT",
+"uber": "UBR",
+"visuel": "FSL",
+"vulcan": "FLKN",
+"wayland": "WLNT",
+"weyland": "WLNT",
+"when": "WN",
+"which": "WX",
+"whisper": "WSPR",
+"wich": "WX",
+"wisper": "WSPR",
+"witch": "WX",
+"wrap": "RP",
+"wright": "RT",
+"write": "RT",
+"x": "S",
+"x-ray": "SR",
+"xray": "SR",
+"xylophone": "SLFN",
+"yamel": "YML",
+"yammel": "YML",
+"zoe": "S",
+"zylophone": "SLFN",
+"Ångström": "ANKSTRM",
+"über": "UBR",
+"日本語": ""
+},
+"ratio": [
+[
+"Actions",
+"Alison",
+61.53846153846154
+],
+[
+"Actions",
+"actions",
+100.0
+],
+[
+"Actions",
+"alison",
+61.53846153846154
+],
+[
+"Actions",
+"kernel",
+15.384615384615385
+],
+[
+"Actions",
+"nvidia",
+15.384615384615385
+],
+[
+"Alison",
+"Allison",
+92.3076923076923
+],
+[
+"Alison",
+"JSON",
+60.0
+],
+[
+"Alison",
+"Jason",
+72.72727272727273
+],
+[
+"Alison",
+"a",
+28.57142857142857
+],
+[
+"Alison",
+"actions",
+61.53846153846154
+],
+[
+"Alison",
+"alison",
+100.0
+],
+[
+"Alison",
+"jason",
+72.72727272727273
+],
+[
+"Allison",
+"I",
+25.0
+],
+[
+"Allison",
+"Jason",
+66.66666666666667
+],
+[
+"Allison",
+"Kubernetes",
+11.764705882352944
+],
+[
+"Allison",
+"alison",
+92.3076923076923
+],
+[
+"Allison",
+"café",
+18.181818181818176
+],
+[
+"Allison",
+"jason",
+66.66666666666667
+],
+[
+"Allison",
+"num",
+19.999999999999996
+],
+[
+"Allison",
+"park",
+18.181818181818176
+],
+[
+"Ansible",
+"OAuth",
+16.666666666666664
+],
+[
+"Ansible",
+"ansable",
+85.71428571428572
+],
+[
+"Ansible",
+"nginx",
+33.333333333333336
+],
+[
+"Ansible",
+"sience",
+46.15384615384615
+],
+[
+"Anthropic",
+"anthropik",
+88.88888888888889
+],
+[
+"Anthropic",
+"entropic",
+82.35294117647058
+],
+[
+"Anthropic",
+"envidia",
+25.0
+],
+[
+"Cadent",
+"Claude",
+66.66666666666667
+],
+[
+"Cadent",
+"Kadent",
+83.33333333333334
+],
+[
+"Cadent",
+"Tailscale",
+40.0
+],
+[
+"Cadent",
+"Xcode",
+54.54545454545454
+],
+[
+"Cadent",
+"cadence",
+76.92307692307692
+],
+[
+"Cadent",
+"cadent",
+100.0
+],
+[
+"Cadent",
+"cafe",
+60.0
+],
+[
+"Cadent",
+"code",
+60.0
+],
+[
+"Cadent",
+"judge",
+36.36363636363637
+],
+[
+"Caesar",
+"I",
+0.0
+],
+[
+"Caesar",
+"Kadent",
+33.333333333333336
+],
+[
+"Caesar",
+"cafe",
+60.0
+],
+[
+"Caesar",
+"yamel",
+36.36363636363637
+],
+[
+"Claude",
+"auth",
+40.0
+],
+[
+"Claude",
+"cadence",
+61.53846153846154
+],
+[
+"Claude",
+"cadent",
+66.66666666666667
+],
+[
+"Claude",
+"cafe",
+60.0
+],
+[
+"Claude",
+"clawed",
+66.66666666666667
+],
+[
+"Claude",
+"cloud",
+72.72727272727273
+],
+[
+"Claude",
+"code",
+60.0
+],
+[
+"Claude",
+"laugh",
+54.54545454545454
+],
+[
+"Claude",
+"terra",
+18.181818181818176
+],
+[
+"DirectML",
+"Thomas",
+28.57142857142857
+],
+[
+"DirectML",
+"direct",
+85.71428571428572
+],
+[
+"Git",
+"GitHub",
+66.66666666666667
+],
+[
+"Git",
+"Postgres",
+18.181818181818176
+],
+[
+"Git",
+"costs",
+25.0
+],
+[
+"Git",
+"get",
+66.66666666666667
+],
+[
+"Git",
+"github",
+66.66666666666667
+],
+[
+"Git",
+"it",
+80.0
+],
+[
+"GitHub",
+"aegis",
+36.36363636363637
+],
+[
+"GitHub",
+"github",
+100.0
+],
+[
+"GitHub",
+"redis",
+18.181818181818176
+],
+[
+"GitHub",
+"thru",
+60.0
+],
+[
+"GitHub",
+"thum",
+60.0
+],
+[
+"GitHub",
+"thumb",
+72.72727272727273
+],
+[
+"I",
+"it",
+66.66666666666667
+],
+[
+"I",
+"oauth",
+0.0
+],
+[
+"JSON",
+"Jason",
+88.88888888888889
+],
+[
+"JSON",
+"Studio",
+40.0
+],
+[
+"JSON",
+"alison",
+60.0
+],
+[
+"JSON",
+"fone",
+50.0
+],
+[
+"JSON",
+"jason",
+88.88888888888889
+],
+[
+"JSON",
+"tomson",
+60.0
+],
+[
+"Jason",
+"alison",
+72.72727272727273
+],
+[
+"Jason",
+"character",
+14.28571428571429
+],
+[
+"Jason",
+"jason",
+100.0
+],
+[
+"Jason",
+"kyoo",
+22.22222222222222
+],
+[
+"JavaScript",
+"Michael",
+11.764705882352944
+],
+[
+"JavaScript",
+"TypeScript",
+60.0
+],
+[
+"JavaScript",
+"javascript",
+100.0
+],
+[
+"JavaScript",
+"karacter",
+44.44444444444444
+],
+[
+"JavaScript",
+"script",
+75.0
+],
+[
+"JavaScript",
+"thru",
+14.28571428571429
+],
+[
+"JavaScript",
+"typescript",
+60.0
+],
+[
+"JavaScript",
+"wright",
+37.5
+],
+[
+"Kadent",
+"cadence",
+61.53846153846154
+],
+[
+"Kadent",
+"cadent",
+83.33333333333334
+],
+[
+"Kadent",
+"keet",
+60.0
+],
+[
+"Kadent",
+"science",
+30.76923076923077
+],
+[
+"Kafka",
+"cafka",
+80.0
+],
+[
+"Kafka",
+"kafka",
+100.0
+],
+[
+"Keeton",
+"cadent",
+33.333333333333336
+],
+[
+"Keeton",
+"javascript",
+12.5
+],
+[
+"Keeton",
+"keet",
+80.0
+],
+[
+"Keeton",
+"knee",
+60.0
+],
+[
+"Kubernetes",
+"java",
+0.0
+],
+[
+"Kubernetes",
+"kernel",
+62.5
+],
+[
+"Kubernetes",
+"kubernetes",
+100.0
+],
+[
+"Kubernetes",
+"kubernetis",
+90.0
+],
+[
+"Llama",
+"PostgreSQL",
+13.33333333333333
+],
+[
+"Llama",
+"kafka",
+40.0
+],
+[
+"Llama",
+"lam",
+75.0
+],
+[
+"Llama",
+"lama",
+88.88888888888889
+],
+[
+"Llama",
+"lamb",
+66.66666666666667
+],
+[
+"Llama",
+"llama",
+100.0
+],
+[
+"Llama",
+"macdonald",
+28.57142857142857
+],
+[
+"Llama",
+"rap",
+25.0
+],
+[
+"McDonald",
+"dumb",
+16.666666666666664
+],
+[
+"McDonald",
+"macdonald",
+94.11764705882352
+],
+[
+"Michael",
+"Micheal",
+85.71428571428572
+],
+[
+"Michael",
+"Mikael",
+76.92307692307692
+],
+[
+"Michael",
+"Thomas",
+30.76923076923077
+],
+[
+"Michael",
+"kafka",
+16.666666666666664
+],
+[
+"Michael",
+"mic",
+60.0
+],
+[
+"Michael",
+"studio",
+15.384615384615385
+],
+[
+"Michael",
+"tailscale",
+50.0
+],
+[
+"Micheal",
+"Mikael",
+61.53846153846154
+],
+[
+"Micheal",
+"mic",
+60.0
+],
+[
+"Mikael",
+"Mike",
+80.0
+],
+[
+"Mikael",
+"num",
+22.22222222222222
+],
+[
+"Mikael",
+"wrap",
+19.999999999999996
+],
+[
+"Mike",
+"oauth",
+0.0
+],
+[
+"Mike",
+"park",
+25.0
+],
+[
+"NumPy",
+"macdonald",
+14.28571428571429
+],
+[
+"NumPy",
+"num",
+75.0
+],
+[
+"NumPy",
+"numpy",
+100.0
+],
+[
+"NumPy",
+"parade",
+18.181818181818176
+],
+[
+"NumPy",
+"postgres",
+15.384615384615385
+],
+[
+"Nvidia",
+"cafe",
+19.999999999999996
+],
+[
+"Nvidia",
+"envidia",
+92.3076923076923
+],
+[
+"Nvidia",
+"invidia",
+92.3076923076923
+],
+[
+"Nvidia",
+"lam",
+22.22222222222222
+],
+[
+"Nvidia",
+"nginx",
+36.36363636363637
+],
+[
+"Nvidia",
+"nvidia",
+100.0
+],
+[
+"O'Brien",
+"bridge",
+61.53846153846154
+],
+[
+"O'Brien",
+"knee",
+18.181818181818176
+],
+[
+"O'Brien",
+"obrien",
+92.3076923076923
+],
+[
+"OAuth",
+"auth",
+88.88888888888889
+],
+[
+"OAuth",
+"cough",
+60.0
+],
+[
+"OAuth",
+"keet",
+22.22222222222222
+],
+[
+"OAuth",
+"laugh",
+60.0
+],
+[
+"OAuth",
+"oauth",
+100.0
+],
+[
+"OAuth",
+"tomson",
+18.181818181818176
+],
+[
+"Parakeet",
+"keet",
+66.66666666666667
+],
+[
+"Parakeet",
+"parade",
+71.42857142857143
+],
+[
+"Parakeet",
+"parakeet",
+100.0
+],
+[
+"Parakeet",
+"park",
+66.66666666666667
+],
+[
+"PostgreSQL",
+"Postgres",
+88.88888888888889
+],
+[
+"PostgreSQL",
+"cherch",
+12.5
+],
+[
+"PostgreSQL",
+"postgres",
+88.88888888888889
+],
+[
+"PostgreSQL",
+"postgress",
+84.21052631578947
+],
+[
+"Postgres",
+"costs",
+61.53846153846154
+],
+[
+"Postgres",
+"get",
+36.36363636363637
+],
+[
+"Postgres",
+"postgres",
+100.0
+],
+[
+"Postgres",
+"postgress",
+94.11764705882352
+],
+[
+"PyTorch",
+"nvidia",
+0.0
+],
+[
+"PyTorch",
+"pytorch",
+100.0
+],
+[
+"PyTorch",
+"reddis",
+15.384615384615385
+],
+[
+"PyTorch",
+"torch",
+83.33333333333334
+],
+[
+"Qwen",
+"park",
+0.0
+],
+[
+"Qwen",
+"quen",
+75.0
+],
+[
+"Qwen",
+"when",
+75.0
+],
+[
+"Redis",
+"aegis",
+60.0
+],
+[
+"Redis",
+"egis",
+66.66666666666667
+],
+[
+"Redis",
+"reddis",
+90.9090909090909
+],
+[
+"Redis",
+"redis",
+100.0
+],
+[
+"Redis",
+"rest",
+66.66666666666667
+],
+[
+"Redis",
+"science",
+16.666666666666664
+],
+[
+"Rust",
+"chorus",
+60.0
+],
+[
+"Rust",
+"korus",
+66.66666666666667
+],
+[
+"Rust",
+"rest",
+75.0
+],
+[
+"Rust",
+"through",
+36.36363636363637
+],
+[
+"SQLite",
+"code",
+19.999999999999996
+],
+[
+"SQLite",
+"rest",
+40.0
+],
+[
+"SQLite",
+"rite",
+60.0
+],
+[
+"SQLite",
+"senor",
+36.36363636363637
+],
+[
+"SQLite",
+"sqlite",
+100.0
+],
+[
+"Studio",
+"anthropik",
+26.66666666666667
+],
+[
+"Studio",
+"colonel",
+15.384615384615385
+],
+[
+"Studio",
+"kernel",
+0.0
+],
+[
+"Studio",
+"naïve",
+0.0
+],
+[
+"Studio",
+"studio",
+100.0
+],
+[
+"Studio",
+"wich",
+19.999999999999996
+],
+[
+"Studio",
+"yamel",
+0.0
+],
+[
+"Studio",
+"Ångström",
+28.57142857142857
+],
+[
+"Tailscale",
+"Wayland",
+37.5
+],
+[
+"Tailscale",
+"ansable",
+62.5
+],
+[
+"Tailscale",
+"scale",
+71.42857142857143
+],
+[
+"Tailscale",
+"tail",
+61.53846153846154
+],
+[
+"Tailscale",
+"tailscale",
+100.0
+],
+[
+"Tailscale",
+"tho",
+16.666666666666664
+],
+[
+"Terraform",
+"form",
+61.53846153846154
+],
+[
+"Terraform",
+"redis",
+14.28571428571429
+],
+[
+"Terraform",
+"seezer",
+26.66666666666667
+],
+[
+"Terraform",
+"terra",
+71.42857142857143
+],
+[
+"Tess",
+"cherch",
+19.999999999999996
+],
+[
+"Tess",
+"java",
+0.0
+],
+[
+"Tess",
+"postgress",
+61.53846153846154
+],
+[
+"Tess",
+"test",
+75.0
+],
+[
+"Thomas",
+"Thompson",
+71.42857142857143
+],
+[
+"Thomas",
+"cafka",
+18.181818181818176
+],
+[
+"Thomas",
+"tho",
+66.66666666666667
+],
+[
+"Thomas",
+"thum",
+60.0
+],
+[
+"Thomas",
+"tomas",
+90.9090909090909
+],
+[
+"Thomas",
+"tomson",
+66.66666666666667
+],
+[
+"Thompson",
+"tomas",
+61.53846153846154
+],
+[
+"Thompson",
+"tomson",
+85.71428571428572
+],
+[
+"TypeScript",
+"fone",
+14.28571428571429
+],
+[
+"TypeScript",
+"javascript",
+60.0
+],
+[
+"TypeScript",
+"quen",
+14.28571428571429
+],
+[
+"TypeScript",
+"script",
+75.0
+],
+[
+"TypeScript",
+"typescript",
+100.0
+],
+[
+"TypeScript",
+"weyland",
+11.764705882352944
+],
+[
+"TypeScript",
+"日本語",
+0.0
+],
+[
+"Visual",
+"tail",
+40.0
+],
+[
+"Visual",
+"visuel",
+83.33333333333334
+],
+[
+"Vulcan",
+"Vulkan",
+83.33333333333334
+],
+[
+"Vulcan",
+"a",
+28.57142857142857
+],
+[
+"Vulcan",
+"naïve",
+18.181818181818176
+],
+[
+"Vulcan",
+"vulcan",
+100.0
+],
+[
+"Vulcan",
+"zoe",
+0.0
+],
+[
+"Vulkan",
+"vulcan",
+83.33333333333334
+],
+[
+"Wayland",
+"naïve",
+16.666666666666664
+],
+[
+"Wayland",
+"résumé",
+0.0
+],
+[
+"Wayland",
+"wayland",
+100.0
+],
+[
+"Wayland",
+"weyland",
+85.71428571428572
+],
+[
+"Whisper",
+"chorus",
+30.76923076923077
+],
+[
+"Whisper",
+"laugh",
+16.666666666666664
+],
+[
+"Whisper",
+"rap",
+19.999999999999996
+],
+[
+"Whisper",
+"rest",
+18.181818181818176
+],
+[
+"Whisper",
+"whisper",
+100.0
+],
+[
+"Whisper",
+"wisper",
+92.3076923076923
+],
+[
+"Xcode",
+"cafe",
+44.44444444444444
+],
+[
+"Xcode",
+"cloud",
+60.0
+],
+[
+"Xcode",
+"code",
+88.88888888888889
+],
+[
+"Xcode",
+"it",
+0.0
+],
+[
+"Xcode",
+"lama",
+0.0
+],
+[
+"Xcode",
+"naive",
+19.999999999999996
+],
+[
+"YAML",
+"yamel",
+88.88888888888889
+],
+[
+"YAML",
+"yammel",
+80.0
+],
+[
+"Zoë",
+"laf",
+0.0
+],
+[
+"Zoë",
+"zoe",
+66.66666666666667
+],
+[
+"a",
+"sequel",
+0.0
+],
+[
+"actions",
+"alison",
+61.53846153846154
+],
+[
+"actions",
+"lam",
+19.999999999999996
+],
+[
+"aegis",
+"egis",
+88.88888888888889
+],
+[
+"aegis",
+"redis",
+60.0
+],
+[
+"alison",
+"jason",
+72.72727272727273
+],
+[
+"angstrom",
+"church",
+14.28571428571429
+],
+[
+"angstrom",
+"karacter",
+37.5
+],
+[
+"angstrom",
+"night",
+46.15384615384615
+],
+[
+"angstrom",
+"nome",
+50.0
+],
+[
+"angstrom",
+"right",
+30.76923076923077
+],
+[
+"angstrom",
+"Ångström",
+75.0
+],
+[
+"ansable",
+"cloud",
+16.666666666666664
+],
+[
+"ansable",
+"envidia",
+28.57142857142857
+],
+[
+"ansable",
+"scale",
+66.66666666666667
+],
+[
+"ansable",
+"tailscale",
+62.5
+],
+[
+"anthropik",
+"entropic",
+70.58823529411764
+],
+[
+"auth",
+"colonel",
+0.0
+],
+[
+"auth",
+"laugh",
+66.66666666666667
+],
+[
+"auth",
+"oauth",
+88.88888888888889
+],
+[
+"auth",
+"parakeet",
+33.333333333333336
+],
+[
+"auth",
+"thum",
+50.0
+],
+[
+"auth",
+"yammel",
+19.999999999999996
+],
+[
+"bridge",
+"brij",
+60.0
+],
+[
+"bridge",
+"edge",
+60.0
+],
+[
+"bridge",
+"oauth",
+0.0
+],
+[
+"bridge",
+"obrien",
+66.66666666666667
+],
+[
+"bridge",
+"rite",
+60.0
+],
+[
+"bridge",
+"visuel",
+33.333333333333336
+],
+[
+"brij",
+"cadent",
+0.0
+],
+[
+"brij",
+"obrien",
+60.0
+],
+[
+"cadence",
+"cadent",
+76.92307692307692
+],
+[
+"cadence",
+"postgress",
+12.5
+],
+[
+"cadence",
+"science",
+71.42857142857143
+],
+[
+"cadence",
+"sience",
+61.53846153846154
+],
+[
+"cadence",
+"type",
+18.181818181818176
+],
+[
+"cadent",
+"cafe",
+60.0
+],
+[
+"cadent",
+"code",
+60.0
+],
+[
+"cafe",
+"cafka",
+66.66666666666667
+],
+[
+"cafe",
+"café",
+75.0
+],
+[
+"cafe",
+"clawed",
+60.0
+],
+[
+"cafe",
+"javascript",
+14.28571428571429
+],
+[
+"cafe",
+"photo",
+0.0
+],
+[
+"cafe",
+"scale",
+66.66666666666667
+],
+[
+"cafka",
+"café",
+66.66666666666667
+],
+[
+"cafka",
+"foto",
+22.22222222222222
+],
+[
+"cafka",
+"kafka",
+80.0
+],
+[
+"café",
+"chorus",
+19.999999999999996
+],
+[
+"café",
+"macdonald",
+30.76923076923077
+],
+[
+"character",
+"karacter",
+82.35294117647058
+],
+[
+"character",
+"torch",
+28.57142857142857
+],
+[
+"cherch",
+"church",
+83.33333333333334
+],
+[
+"chorus",
+"cost",
+60.0
+],
+[
+"chorus",
+"korus",
+72.72727272727273
+],
+[
+"chorus",
+"postgres",
+42.85714285714286
+],
+[
+"chorus",
+"seezer",
+16.666666666666664
+],
+[
+"chorus",
+"thru",
+60.0
+],
+[
+"cloud",
+"code",
+66.66666666666667
+],
+[
+"cloud",
+"cough",
+60.0
+],
+[
+"cloud",
+"visuel",
+18.181818181818176
+],
+[
+"code",
+"straße",
+18.181818181818176
+],
+[
+"colonel",
+"javascript",
+11.764705882352944
+],
+[
+"colonel",
+"mic",
+19.999999999999996
+],
+[
+"colonel",
+"strasse",
+14.28571428571429
+],
+[
+"cost",
+"costs",
+88.88888888888889
+],
+[
+"cost",
+"ghost",
+66.66666666666667
+],
+[
+"cost",
+"gost",
+75.0
+],
+[
+"cost",
+"quen",
+0.0
+],
+[
+"costs",
+"ghost",
+60.0
+],
+[
+"costs",
+"gost",
+66.66666666666667
+],
+[
+"costs",
+"postgres",
+61.53846153846154
+],
+[
+"cough",
+"laugh",
+60.0
+],
+[
+"cough",
+"oauth",
+60.0
+],
+[
+"cough",
+"though",
+72.72727272727273
+],
+[
+"cough",
+"through",
+66.66666666666667
+],
+[
+"cuff",
+"gost",
+0.0
+],
+[
+"cuff",
+"seezer",
+0.0
+],
+[
+"cuff",
+"thru",
+25.0
+],
+[
+"cuff",
+"vulcan",
+19.999999999999996
+],
+[
+"direct",
+"parade",
+33.333333333333336
+],
+[
+"direct",
+"rest",
+60.0
+],
+[
+"direct",
+"right",
+36.36363636363637
+],
+[
+"direct",
+"skedule",
+30.76923076923077
+],
+[
+"dum",
+"dumb",
+85.71428571428572
+],
+[
+"dum",
+"num",
+66.66666666666667
+],
+[
+"dum",
+"o",
+0.0
+],
+[
+"dum",
+"wayland",
+19.999999999999996
+],
+[
+"dumb",
+"engine",
+0.0
+],
+[
+"dumb",
+"thumb",
+66.66666666666667
+],
+[
+"edge",
+"engine",
+60.0
+],
+[
+"edge",
+"judge",
+66.66666666666667
+],
+[
+"egis",
+"engine",
+60.0
+],
+[
+"egis",
+"reddis",
+60.0
+],
+[
+"egis",
+"redis",
+66.66666666666667
+],
+[
+"egis",
+"yamel",
+22.22222222222222
+],
+[
+"engine",
+"engine-x",
+85.71428571428572
+],
+[
+"engine",
+"nginx",
+72.72727272727273
+],
+[
+"engine",
+"postgress",
+26.66666666666667
+],
+[
+"engine",
+"日本語",
+0.0
+],
+[
+"engine-x",
+"nginx",
+76.92307692307692
+],
+[
+"engine-x",
+"schedule",
+25.0
+],
+[
+"entropic",
+"karacter",
+25.0
+],
+[
+"entropic",
+"skedule",
+13.33333333333333
+],
+[
+"entropic",
+"wich",
+33.333333333333336
+],
+[
+"envidia",
+"invidia",
+85.71428571428572
+],
+[
+"envidia",
+"nvidia",
+92.3076923076923
+],
+[
+"envidia",
+"tail",
+18.181818181818176
+],
+[
+"ex",
+"pytorch",
+0.0
+],
+[
+"ex",
+"x",
+66.66666666666667
+],
+[
+"ex",
+"x-ray",
+28.57142857142857
+],
+[
+"ex",
+"Ångström",
+0.0
+],
+[
+"fone",
+"oauth",
+22.22222222222222
+],
+[
+"fone",
+"phone",
+66.66666666666667
+],
+[
+"form",
+"knee",
+0.0
+],
+[
+"foto",
+"korus",
+22.22222222222222
+],
+[
+"foto",
+"photo",
+66.66666666666667
+],
+[
+"get",
+"nginx",
+25.0
+],
+[
+"get",
+"x",
+0.0
+],
+[
+"ghost",
+"gost",
+88.88888888888889
+],
+[
+"ghost",
+"light",
+60.0
+],
+[
+"ghost",
+"night",
+60.0
+],
+[
+"ghost",
+"photo",
+60.0
+],
+[
+"ghost",
+"right",
+60.0
+],
+[
+"github",
+"lamb",
+19.999999999999996
+],
+[
+"github",
+"quen",
+19.999999999999996
+],
+[
+"github",
+"thru",
+60.0
+],
+[
+"github",
+"thum",
+60.0
+],
+[
+"github",
+"thumb",
+72.72727272727273
+],
+[
+"github",
+"über",
+19.999999999999996
+],
+[
+"gnome",
+"nome",
+88.88888888888889
+],
+[
+"gost",
+"keet",
+25.0
+],
+[
+"gost",
+"nome",
+25.0
+],
+[
+"gost",
+"postgress",
+46.15384615384615
+],
+[
+"gost",
+"vulcan",
+0.0
+],
+[
+"halapeno",
+"jalapeno",
+87.5
+],
+[
+"halapeno",
+"num",
+18.181818181818176
+],
+[
+"invidia",
+"nvidia",
+92.3076923076923
+],
+[
+"it",
+"rite",
+66.66666666666667
+],
+[
+"jalapeno",
+"when",
+33.333333333333336
+],
+[
+"javascript",
+"script",
+75.0
+],
+[
+"javascript",
+"typescript",
+60.0
+],
+[
+"judge",
+"lama",
+0.0
+],
+[
+"keet",
+"kernel",
+60.0
+],
+[
+"keet",
+"knee",
+75.0
+],
+[
+"keet",
+"parakeet",
+66.66666666666667
+],
+[
+"keet",
+"xylophone",
+15.384615384615385
+],
+[
+"kernel",
+"knee",
+60.0
+],
+[
+"kernel",
+"kubernetes",
+62.5
+],
+[
+"kernel",
+"kubernetis",
+62.5
+],
+[
+"kernel",
+"nee",
+44.44444444444444
+],
+[
+"knee",
+"nee",
+85.71428571428572
+],
+[
+"knee",
+"tomson",
+19.999999999999996
+],
+[
+"knee",
+"type",
+25.0
+],
+[
+"knee",
+"日本語",
+0.0
+],
+[
+"knight",
+"light",
+72.72727272727273
+],
+[
+"knight",
+"night",
+90.9090909090909
+],
+[
+"knight",
+"park",
+19.999999999999996
+],
+[
+"knight",
+"right",
+72.72727272727273
+],
+[
+"knight",
+"wright",
+66.66666666666667
+],
+[
+"korus",
+"thru",
+44.44444444444444
+],
+[
+"kubernetes",
+"kubernetis",
+90.0
+],
+[
+"laf",
+"lam",
+66.66666666666667
+],
+[
+"laf",
+"parade",
+22.22222222222222
+],
+[
+"lam",
+"lama",
+85.71428571428572
+],
+[
+"lam",
+"lamb",
+85.71428571428572
+],
+[
+"lam",
+"llama",
+75.0
+],
+[
+"lama",
+"lamb",
+75.0
+],
+[
+"lama",
+"llama",
+88.88888888888889
+],
+[
+"lamb",
+"llama",
+66.66666666666667
+],
+[
+"lamb",
+"psychology",
+14.28571428571429
+],
+[
+"laugh",
+"light",
+60.0
+],
+[
+"laugh",
+"oauth",
+60.0
+],
+[
+"laugh",
+"schedule",
+15.384615384615385
+],
+[
+"laugh",
+"straße",
+16.666666666666664
+],
+[
+"light",
+"night",
+80.0
+],
+[
+"light",
+"right",
+80.0
+],
+[
+"light",
+"wright",
+72.72727272727273
+],
+[
+"llama",
+"thru",
+0.0
+],
+[
+"llama",
+"type",
+0.0
+],
+[
+"llama",
+"visuel",
+18.181818181818176
+],
+[
+"naive",
+"naïve",
+80.0
+],
+[
+"naive",
+"whisper",
+33.333333333333336
+],
+[
+"naive",
+"xylophone",
+28.57142857142857
+],
+[
+"naïve",
+"typescript",
+13.33333333333333
+],
+[
+"nee",
+"wayland",
+19.999999999999996
+],
+[
+"nginx",
+"night",
+40.0
+],
+[
+"nginx",
+"script",
+18.181818181818176
+],
+[
+"nginx",
+"wich",
+22.22222222222222
+],
+[
+"night",
+"right",
+80.0
+],
+[
+"night",
+"wright",
+72.72727272727273
+],
+[
+"night",
+"xylophone",
+14.28571428571429
+],
+[
+"num",
+"numpy",
+75.0
+],
+[
+"num",
+"redis",
+0.0
+],
+[
+"num",
+"tail",
+0.0
+],
+[
+"numpy",
+"日本語",
+0.0
+],
+[
+"nvidia",
+"visuel",
+33.333333333333336
+],
+[
+"o",
+"thumb",
+0.0
+],
+[
+"obrien",
+"postgress",
+40.0
+],
+[
+"obrien",
+"rite",
+60.0
+],
+[
+"parade",
+"parakeet",
+71.42857142857143
+],
+[
+"parade",
+"park",
+60.0
+],
+[
+"parakeet",
+"park",
+66.66666666666667
+],
+[
+"park",
+"terra",
+22.22222222222222
+],
+[
+"phone",
+"photo",
+60.0
+],
+[
+"phone",
+"xylophone",
+71.42857142857143
+],
+[
+"phone",
+"zylophone",
+71.42857142857143
+],
+[
+"pie",
+"reddis",
+22.22222222222222
+],
+[
+"pie",
+"wisper",
+44.44444444444444
+],
+[
+"pie",
+"日本語",
+0.0
+],
+[
+"postgres",
+"postgress",
+94.11764705882352
+],
+[
+"postgres",
+"vulcan",
+0.0
+],
+[
+"postgress",
+"strasse",
+62.5
+],
+[
+"postgress",
+"straße",
+62.5
+],
+[
+"psychology",
+"sycology",
+88.88888888888889
+],
+[
+"psychology",
+"yammel",
+25.0
+],
+[
+"pytorch",
+"torch",
+83.33333333333334
+],
+[
+"pytorch",
+"zylophone",
+37.5
+],
+[
+"quen",
+"queue",
+66.66666666666667
+],
+[
+"quen",
+"sequel",
+60.0
+],
+[
+"rap",
+"wrap",
+85.71428571428572
+],
+[
+"reddis",
+"redis",
+90.9090909090909
+],
+[
+"reddis",
+"rest",
+60.0
+],
+[
+"reddis",
+"right",
+36.36363636363637
+],
+[
+"redis",
+"rest",
+66.66666666666667
+],
+[
+"redis",
+"studio",
+36.36363636363637
+],
+[
+"redis",
+"thum",
+0.0
+],
+[
+"redis",
+"x",
+0.0
+],
+[
+"rest",
+"resume",
+60.0
+],
+[
+"rest",
+"right",
+44.44444444444444
+],
+[
+"rest",
+"sience",
+19.999999999999996
+],
+[
+"rest",
+"test",
+75.0
+],
+[
+"resume",
+"résumé",
+66.66666666666667
+],
+[
+"right",
+"rite",
+66.66666666666667
+],
+[
+"right",
+"wright",
+90.9090909090909
+],
+[
+"right",
+"write",
+60.0
+],
+[
+"rite",
+"script",
+60.0
+],
+[
+"rite",
+"sqlite",
+60.0
+],
+[
+"rite",
+"wright",
+60.0
+],
+[
+"rite",
+"write",
+88.88888888888889
+],
+[
+"résumé",
+"tomson",
+16.666666666666664
+],
+[
+"scale",
+"schedule",
+61.53846153846154
+],
+[
+"scale",
+"tailscale",
+71.42857142857143
+],
+[
+"schedule",
+"skedule",
+80.0
+],
+[
+"science",
+"sience",
+92.3076923076923
+],
+[
+"science",
+"through",
+0.0
+],
+[
+"script",
+"typescript",
+75.0
+],
+[
+"seezer",
+"wayland",
+0.0
+],
+[
+"senor",
+"señor",
+80.0
+],
+[
+"senor",
+"which",
+0.0
+],
+[
+"sequel",
+"skedule",
+61.53846153846154
+],
+[
+"sequel",
+"studio",
+33.333333333333336
+],
+[
+"sequel",
+"visuel",
+66.66666666666667
+],
+[
+"señor",
+"test",
+22.22222222222222
+],
+[
+"señor",
+"visuel",
+36.36363636363637
+],
+[
+"strasse",
+"straße",
+100.0
+],
+[
+"strasse",
+"write",
+33.333333333333336
+],
+[
+"tail",
+"tailscale",
+61.53846153846154
+],
+[
+"tho",
+"though",
+66.66666666666667
+],
+[
+"tho",
+"through",
+60.0
+],
+[
+"though",
+"through",
+92.3076923076923
+],
+[
+"though",
+"thru",
+60.0
+],
+[
+"though",
+"thum",
+60.0
+],
+[
+"through",
+"thru",
+72.72727272727273
+],
+[
+"thru",
+"thum",
+75.0
+],
+[
+"thru",
+"thumb",
+66.66666666666667
+],
+[
+"thru",
+"whisper",
+36.36363636363637
+],
+[
+"thum",
+"thumb",
+88.88888888888889
+],
+[
+"thumb",
+"tomas",
+40.0
+],
+[
+"tomas",
+"tomson",
+72.72727272727273
+],
+[
+"torch",
+"witch",
+60.0
+],
+[
+"type",
+"xylophone",
+46.15384615384615
+],
+[
+"uber",
+"wich",
+0.0
+],
+[
+"uber",
+"über",
+75.0
+],
+[
+"vulcan",
+"zylophone",
+26.66666666666667
+],
+[
+"wayland",
+"weyland",
+85.71428571428572
+],
+[
+"wayland",
+"yamel",
+33.333333333333336
+],
+[
+"wayland",
+"yammel",
+30.76923076923077
+],
+[
+"which",
+"wich",
+88.88888888888889
+],
+[
+"which",
+"witch",
+80.0
+],
+[
+"whisper",
+"wisper",
+92.3076923076923
+],
+[
+"wich",
+"witch",
+88.88888888888889
+],
+[
+"wich",
+"wright",
+60.0
+],
+[
+"wich",
+"x",
+0.0
+],
+[
+"witch",
+"write",
+60.0
+],
+[
+"wright",
+"write",
+72.72727272727273
+],
+[
+"x-ray",
+"xray",
+88.88888888888889
+],
+[
+"xylophone",
+"zylophone",
+88.88888888888889
+],
+[
+"yamel",
+"yammel",
+90.9090909090909
+]
+],
+"vocabularies": [
+[
+[
+"Kubernetes",
+[]
+],
+[
+"Parakeet",
+[
+"park it",
+"para keet"
+]
+],
+[
+"Allison",
+[]
+],
+[
+"Visual Studio",
+[]
+],
+[
+"GitHub Actions",
+[]
+],
+[
+"Git",
+[]
+],
+[
+"PostgreSQL",
+[
+"postgres",
+"post gres"
+]
+],
+[
+"Cadent",
+[]
+],
+[
+"Qwen",
+[]
+],
+[
+"Tailscale",
+[
+"tail scale"
+]
+],
+[
+"nginx",
+[
+"engine x"
+]
+],
+[
+"PyTorch",
+[]
+],
+[
+"TypeScript",
+[]
+]
+],
+[
+[
+"Tess",
+[]
+],
+[
+"kernel",
+[]
+],
+[
+"Rust",
+[]
+],
+[
+"cost",
+[]
+],
+[
+"Keeton",
+[
+"keet"
+]
+],
+[
+"Mike",
+[]
+],
+[
+"Claude",
+[]
+],
+[
+"Vulkan",
+[]
+],
+[
+"naïve",
+[]
+],
+[
+"O'Brien",
+[]
+],
+[
+"JSON",
+[]
+]
+]
+],
+"correct": [
+[
+0,
+"deploy it to Kubernetes now",
+"deploy it to Kubernetes now",
+0.85,
+0.9
+],
+[
+0,
+"deploy it to Kubernetes now",
+"deploy it to Kubernetes now",
+0.75,
+0.8
+],
+[
+0,
+"just Park it, please",
+"just Parakeet, please",
+0.85,
+0.9
+],
+[
+0,
+"just Park it, please",
+"just Parakeet, please",
+0.75,
+0.8
+],
+[
+0,
+"deploy to kubernetes.",
+"deploy to Kubernetes.",
+0.85,
+0.9
+],
+[
+0,
+"deploy to kubernetes.",
+"deploy to Kubernetes.",
+0.75,
+0.8
+],
+[
+0,
+"we use github actions here",
+"we use GitHub Actions here",
+0.85,
+0.9
+],
+[
+0,
+"we use github actions here",
+"we use GitHub Actions here",
+0.75,
+0.8
+],
+[
+0,
+"ask alison about it",
+"ask Allison about it",
+0.85,
+0.9
+],
+[
+0,
+"ask alison about it",
+"ask Allison about it",
+0.75,
+0.8
+],
+[
+0,
+"open visuel studio please",
+"open Visual Studio please",
+0.85,
+0.9
+],
+[
+0,
+"open visuel studio please",
+"open Visual Studio please",
+0.75,
+0.8
+],
+[
+0,
+"Tell kubernetis: scale up.",
+"Tell Kubernetes: scale up.",
+0.85,
+0.9
+],
+[
+0,
+"Tell kubernetis: scale up.",
+"Tell Kubernetes: scale up.",
+0.75,
+0.8
+],
+[
+0,
+"the para keet sings",
+"the Parakeet sings",
+0.85,
+0.9
+],
+[
+0,
+"the para keet sings",
+"the Parakeet sings",
+0.75,
+0.8
+],
+[
+0,
+"we test the code daily",
+"we test the code daily",
+0.85,
+0.9
+],
+[
+0,
+"we test the code daily",
+"we test the code daily",
+0.75,
+0.8
+],
+[
+0,
+"the colonel arrived early",
+"the colonel arrived early",
+0.85,
+0.9
+],
+[
+0,
+"the colonel arrived early",
+"the colonel arrived early",
+0.75,
+0.8
+],
+[
+0,
+"get the code from the repo",
+"get the code from the repo",
+0.85,
+0.9
+],
+[
+0,
+"get the code from the repo",
+"get the code from the repo",
+0.75,
+0.8
+],
+[
+0,
+"rest now and ship later",
+"rest now and ship later",
+0.85,
+0.9
+],
+[
+0,
+"rest now and ship later",
+"rest now and ship later",
+0.75,
+0.8
+],
+[
+0,
+"that costs a lot",
+"that costs a lot",
+0.85,
+0.9
+],
+[
+0,
+"that costs a lot",
+"that costs a lot",
+0.75,
+0.8
+],
+[
+0,
+"a parade of options",
+"a parade of options",
+0.85,
+0.9
+],
+[
+0,
+"a parade of options",
+"a parade of options",
+0.75,
+0.8
+],
+[
+0,
+"push to git now",
+"push to Git now",
+0.85,
+0.9
+],
+[
+0,
+"push to git now",
+"push to Git now",
+0.75,
+0.8
+],
+[
+0,
+"I moved the postgres db to post gres, then postgress and Postgre SQL.",
+"I moved the PostgreSQL db to PostgreSQL, then postgress and Postgre SQL.",
+0.85,
+0.9
+],
+[
+0,
+"I moved the postgres db to post gres, then postgress and Postgre SQL.",
+"I moved the PostgreSQL db to PostgreSQL, then postgress and Postgre SQL.",
+0.75,
+0.8
+],
+[
+0,
+"Ask mike, micheal and Mikael about clawed and cloud.",
+"Ask mike, micheal and Mikael about clawed and cloud.",
+0.85,
+0.9
+],
+[
+0,
+"Ask mike, micheal and Mikael about clawed and cloud.",
+"Ask mike, micheal and Mikael about clawed and cloud.",
+0.75,
+0.8
+],
+[
+0,
+"The vulcan backend, the Vulcan one, and vulkan!",
+"The vulcan backend, the Vulcan one, and vulkan!",
+0.85,
+0.9
+],
+[
+0,
+"The vulcan backend, the Vulcan one, and vulkan!",
+"The vulcan backend, the Vulcan one, and vulkan!",
+0.75,
+0.8
+],
+[
+0,
+"it was naive, naïve, and Naive (really).",
+"it was naive, naïve, and Naive (really).",
+0.85,
+0.9
+],
+[
+0,
+"it was naive, naïve, and Naive (really).",
+"it was naive, naïve, and Naive (really).",
+0.75,
+0.8
+],
+[
+0,
+"o'brien said “jason” — not JSON — obrien agreed",
+"o'brien said “jason” — not JSON — obrien agreed",
+0.85,
+0.9
+],
+[
+0,
+"o'brien said “jason” — not JSON — obrien agreed",
+"o'brien said “jason” — not JSON — obrien agreed",
+0.75,
+0.8
+],
+[
+0,
+"tail scale and tailscale; Tail Scale? TAILSCALE.",
+"Tailscale and Tailscale; Tailscale? Tailscale.",
+0.85,
+0.9
+],
+[
+0,
+"tail scale and tailscale; Tail Scale? TAILSCALE.",
+"Tailscale and Tailscale; Tailscale? Tailscale.",
+0.75,
+0.8
+],
+[
+0,
+"engine x serves; Engine-X serves; nginx serves",
+"nginx serves; Engine-X serves; nginx serves",
+0.85,
+0.9
+],
+[
+0,
+"engine x serves; Engine-X serves; nginx serves",
+"nginx serves; Engine-X serves; nginx serves",
+0.75,
+0.8
+],
+[
+0,
+"pie torch and pytorch and Py torch, type script and typescript",
+"pie torch and PyTorch and Py torch, type script and TypeScript",
+0.85,
+0.9
+],
+[
+0,
+"pie torch and pytorch and Py torch, type script and typescript",
+"pie torch and PyTorch and Py torch, type script and TypeScript",
+0.75,
+0.8
+],
+[
+0,
+"kadent cadence cadent CADENT cadent's (cadent)",
+"kadent cadence Cadent Cadent cadent's (Cadent)",
+0.85,
+0.9
+],
+[
+0,
+"kadent cadence cadent CADENT cadent's (cadent)",
+"Cadent cadence Cadent Cadent cadent's (Cadent)",
+0.75,
+0.8
+],
+[
+0,
+"when quen qwen QWEN.",
+"when quen Qwen Qwen.",
+0.85,
+0.9
+],
+[
+0,
+"when quen qwen QWEN.",
+"when quen Qwen Qwen.",
+0.75,
+0.8
+],
+[
+0,
+"   leading   and   trailing   spaces   kubernetes   ",
+"   leading   and   trailing   spaces   Kubernetes   ",
+0.85,
+0.9
+],
+[
+0,
+"   leading   and   trailing   spaces   kubernetes   ",
+"   leading   and   trailing   spaces   Kubernetes   ",
+0.75,
+0.8
+],
+[
+0,
+"…Kubernetis… \"git\" 'Git' [git] {GIT}",
+"…Kubernetes… \"Git\" 'Git' [Git] {Git}",
+0.85,
+0.9
+],
+[
+0,
+"…Kubernetis… \"git\" 'Git' [git] {GIT}",
+"…Kubernetes… \"Git\" 'Git' [Git] {Git}",
+0.75,
+0.8
+],
+[
+0,
+"Keet keeton KEET rust RUST Rust-lang test tess TESS",
+"Keet keeton KEET rust RUST Rust-lang test tess TESS",
+0.85,
+0.9
+],
+[
+0,
+"Keet keeton KEET rust RUST Rust-lang test tess TESS",
+"Keet keeton KEET rust RUST Rust-lang test tess TESS",
+0.75,
+0.8
+],
+[
+1,
+"deploy it to Kubernetes now",
+"deploy it to Kubernetes now",
+0.85,
+0.9
+],
+[
+1,
+"deploy it to Kubernetes now",
+"deploy it to Kubernetes now",
+0.75,
+0.8
+],
+[
+1,
+"just Park it, please",
+"just Park it, please",
+0.85,
+0.9
+],
+[
+1,
+"just Park it, please",
+"just Park it, please",
+0.75,
+0.8
+],
+[
+1,
+"deploy to kubernetes.",
+"deploy to kubernetes.",
+0.85,
+0.9
+],
+[
+1,
+"deploy to kubernetes.",
+"deploy to kubernetes.",
+0.75,
+0.8
+],
+[
+1,
+"we use github actions here",
+"we use github actions here",
+0.85,
+0.9
+],
+[
+1,
+"we use github actions here",
+"we use github actions here",
+0.75,
+0.8
+],
+[
+1,
+"ask alison about it",
+"ask alison about it",
+0.85,
+0.9
+],
+[
+1,
+"ask alison about it",
+"ask alison about it",
+0.75,
+0.8
+],
+[
+1,
+"open visuel studio please",
+"open visuel studio please",
+0.85,
+0.9
+],
+[
+1,
+"open visuel studio please",
+"open visuel studio please",
+0.75,
+0.8
+],
+[
+1,
+"Tell kubernetis: scale up.",
+"Tell kubernetis: scale up.",
+0.85,
+0.9
+],
+[
+1,
+"Tell kubernetis: scale up.",
+"Tell kubernetis: scale up.",
+0.75,
+0.8
+],
+[
+1,
+"the para keet sings",
+"the para Keeton sings",
+0.85,
+0.9
+],
+[
+1,
+"the para keet sings",
+"the para Keeton sings",
+0.75,
+0.8
+],
+[
+1,
+"we test the code daily",
+"we test the code daily",
+0.85,
+0.9
+],
+[
+1,
+"we test the code daily",
+"we test the code daily",
+0.75,
+0.8
+],
+[
+1,
+"the colonel arrived early",
+"the colonel arrived early",
+0.85,
+0.9
+],
+[
+1,
+"the colonel arrived early",
+"the colonel arrived early",
+0.75,
+0.8
+],
+[
+1,
+"get the code from the repo",
+"get the code from the repo",
+0.85,
+0.9
+],
+[
+1,
+"get the code from the repo",
+"get the code from the repo",
+0.75,
+0.8
+],
+[
+1,
+"rest now and ship later",
+"rest now and ship later",
+0.85,
+0.9
+],
+[
+1,
+"rest now and ship later",
+"rest now and ship later",
+0.75,
+0.8
+],
+[
+1,
+"that costs a lot",
+"that costs a lot",
+0.85,
+0.9
+],
+[
+1,
+"that costs a lot",
+"that costs a lot",
+0.75,
+0.8
+],
+[
+1,
+"a parade of options",
+"a parade of options",
+0.85,
+0.9
+],
+[
+1,
+"a parade of options",
+"a parade of options",
+0.75,
+0.8
+],
+[
+1,
+"push to git now",
+"push to git now",
+0.85,
+0.9
+],
+[
+1,
+"push to git now",
+"push to git now",
+0.75,
+0.8
+],
+[
+1,
+"I moved the postgres db to post gres, then postgress and Postgre SQL.",
+"I moved the postgres db to post gres, then postgress and Postgre SQL.",
+0.85,
+0.9
+],
+[
+1,
+"I moved the postgres db to post gres, then postgress and Postgre SQL.",
+"I moved the postgres db to post gres, then postgress and Postgre SQL.",
+0.75,
+0.8
+],
+[
+1,
+"Ask mike, micheal and Mikael about clawed and cloud.",
+"Ask Mike, micheal and Mikael about clawed and cloud.",
+0.85,
+0.9
+],
+[
+1,
+"Ask mike, micheal and Mikael about clawed and cloud.",
+"Ask Mike, micheal and Mikael about clawed and cloud.",
+0.75,
+0.8
+],
+[
+1,
+"The vulcan backend, the Vulcan one, and vulkan!",
+"The vulcan backend, the Vulcan one, and Vulkan!",
+0.85,
+0.9
+],
+[
+1,
+"The vulcan backend, the Vulcan one, and vulkan!",
+"The Vulkan backend, the Vulkan one, and Vulkan!",
+0.75,
+0.8
+],
+[
+1,
+"it was naive, naïve, and Naive (really).",
+"it was naive, naïve, and Naive (really).",
+0.85,
+0.9
+],
+[
+1,
+"it was naive, naïve, and Naive (really).",
+"it was naïve, naïve, and naïve (really).",
+0.75,
+0.8
+],
+[
+1,
+"o'brien said “jason” — not JSON — obrien agreed",
+"O'Brien said “JSON” — not JSON — O'Brien agreed",
+0.85,
+0.9
+],
+[
+1,
+"o'brien said “jason” — not JSON — obrien agreed",
+"O'Brien said “JSON” — not JSON — O'Brien agreed",
+0.75,
+0.8
+],
+[
+1,
+"tail scale and tailscale; Tail Scale? TAILSCALE.",
+"tail scale and tailscale; Tail Scale? TAILSCALE.",
+0.85,
+0.9
+],
+[
+1,
+"tail scale and tailscale; Tail Scale? TAILSCALE.",
+"tail scale and tailscale; Tail Scale? TAILSCALE.",
+0.75,
+0.8
+],
+[
+1,
+"engine x serves; Engine-X serves; nginx serves",
+"engine x serves; Engine-X serves; nginx serves",
+0.85,
+0.9
+],
+[
+1,
+"engine x serves; Engine-X serves; nginx serves",
+"engine x serves; Engine-X serves; nginx serves",
+0.75,
+0.8
+],
+[
+1,
+"pie torch and pytorch and Py torch, type script and typescript",
+"pie torch and pytorch and Py torch, type script and typescript",
+0.85,
+0.9
+],
+[
+1,
+"pie torch and pytorch and Py torch, type script and typescript",
+"pie torch and pytorch and Py torch, type script and typescript",
+0.75,
+0.8
+],
+[
+1,
+"kadent cadence cadent CADENT cadent's (cadent)",
+"kadent cadence cadent CADENT cadent's (cadent)",
+0.85,
+0.9
+],
+[
+1,
+"kadent cadence cadent CADENT cadent's (cadent)",
+"kadent cadence cadent CADENT cadent's (cadent)",
+0.75,
+0.8
+],
+[
+1,
+"when quen qwen QWEN.",
+"when quen qwen QWEN.",
+0.85,
+0.9
+],
+[
+1,
+"when quen qwen QWEN.",
+"when quen qwen QWEN.",
+0.75,
+0.8
+],
+[
+1,
+"   leading   and   trailing   spaces   kubernetes   ",
+"   leading   and   trailing   spaces   kubernetes   ",
+0.85,
+0.9
+],
+[
+1,
+"   leading   and   trailing   spaces   kubernetes   ",
+"   leading   and   trailing   spaces   kubernetes   ",
+0.75,
+0.8
+],
+[
+1,
+"…Kubernetis… \"git\" 'Git' [git] {GIT}",
+"…Kubernetis… \"git\" 'Git' [git] {GIT}",
+0.85,
+0.9
+],
+[
+1,
+"…Kubernetis… \"git\" 'Git' [git] {GIT}",
+"…Kubernetis… \"git\" 'Git' [git] {GIT}",
+0.75,
+0.8
+],
+[
+1,
+"Keet keeton KEET rust RUST Rust-lang test tess TESS",
+"Keeton Keeton Keeton Rust Rust Rust-lang test Tess Tess",
+0.85,
+0.9
+],
+[
+1,
+"Keet keeton KEET rust RUST Rust-lang test tess TESS",
+"Keeton Keeton Keeton Rust Rust Rust-lang test Tess Tess",
+0.75,
+0.8
+]
+]
+}

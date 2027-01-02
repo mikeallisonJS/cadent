@@ -1,6 +1,10 @@
 """Wrap dist/Cadent.app in a drag-to-Applications disk image (#171).
 
 Usage: python scripts/build_dmg.py [--version X.Y.Z]
+                                    [--app PATH] [--stage DIR] [--out-dir DIR]
+
+`--app` wraps another bundle, named after itself on the volume and in the
+file; `--stage` and `--out-dir` move the work and the result out of the repo.
 
 The macOS counterpart of packaging/cadent.iss: where Windows gets a per-user
 Inno installer, a Mac gets the convention it already knows — a disk image
@@ -54,27 +58,35 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--version", default=os.environ.get("CADENT_VERSION", "0.0.0"),
                         help="version for the filename (default: $CADENT_VERSION)")
+    parser.add_argument("--app", type=Path, default=APP,
+                        help="the bundle to wrap (default: dist/Cadent.app)")
+    parser.add_argument("--stage", type=Path, default=STAGE,
+                        help="where the image is laid out (default: build/dmg)")
+    parser.add_argument("--out-dir", type=Path, default=OUT_DIR,
+                        help="where the image is written (default: dist/installer)")
     args = parser.parse_args()
+    app, stage, out_dir = args.app, args.stage, args.out_dir
+    name = app.stem
 
     if sys.platform != "darwin":
         print("build_dmg.py needs macOS — hdiutil and ditto are the tools "
               "that make a correct image", file=sys.stderr)
         return 1
-    if not APP.exists():
-        print(f"{APP} not found — run scripts/build.py first", file=sys.stderr)
+    if not app.exists():
+        print(f"{app} not found — run scripts/build.py first", file=sys.stderr)
         return 1
 
-    if STAGE.exists():
-        shutil.rmtree(STAGE)
-    STAGE.mkdir(parents=True)
-    copy_preserving_signature(APP, STAGE / "Cadent.app")
-    os.symlink("/Applications", STAGE / "Applications")
-    stamp_volume_icon(STAGE, REPO / "packaging" / "icons" / "cadent.icns")
+    if stage.exists():
+        shutil.rmtree(stage)
+    stage.mkdir(parents=True)
+    copy_preserving_signature(app, stage / app.name)
+    os.symlink("/Applications", stage / "Applications")
+    stamp_volume_icon(stage, REPO / "packaging" / "icons" / "cadent.icns")
 
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
-    dmg = OUT_DIR / f"Cadent-{args.version}-{ARCH}.dmg"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    dmg = out_dir / f"{name.replace(' ', '-')}-{args.version}-{ARCH}.dmg"
     dmg.unlink(missing_ok=True)
-    run(["hdiutil", "create", "-volname", "Cadent", "-srcfolder", str(STAGE),
+    run(["hdiutil", "create", "-volname", name, "-srcfolder", str(stage),
          "-ov", "-format", DMG_FORMAT, "-fs", DMG_FS, str(dmg)])
 
     print(f"OK: {dmg} ({dmg.stat().st_size / 1_000_000:.0f} MB)")

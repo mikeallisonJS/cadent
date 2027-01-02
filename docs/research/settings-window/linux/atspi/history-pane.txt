@@ -1,0 +1,25 @@
+application name='cadent-settings'
+  frame name='Cadent — Settings' [focusable focused enabled showing]
+    label [enabled showing]
+    page tab list name='Settings sections' [enabled showing]
+      page tab name='General' [focusable enabled showing selectable] actions=click
+      page tab name='Hotkeys' [focusable enabled showing selectable] actions=click
+      page tab name='Speech & cleanup' [focusable enabled showing selectable] actions=click
+      page tab name='Vocabulary & snippets' [focusable enabled showing selectable] actions=click
+      page tab name='App overrides' [focusable enabled showing selectable] actions=click
+      page tab name='History' [focusable selected enabled showing selectable] actions=click
+      page tab name='About' [focusable enabled showing selectable] actions=click
+    label name='History' [enabled showing]
+    label name='Keep dictations for' [enabled showing]
+    label name='Older transcripts are deleted the next time Cadent starts, and now' [enabled showing]
+    combo box name='Keep dictations for' description='Older transcripts are deleted the next time Cadent starts, and now' [focusable enabled showing] actions=click
+      label name='Keep forever' [enabled showing]
+    label name='RECENT DICTATIONS' [enabled showing]
+    list box name='Recent dictations' [enabled showing]
+      list item name='2026-12-30 12:05, unknown, This one could not be typed anywhere.' [focusable enabled showing selectable] actions=click
+      list item name='2026-12-30 11:05, org.kde.konsole, Remember to check the Wayland session on the laptop.' [focusable enabled showing selectable] actions=click
+      list item name='2026-12-30 10:05, org.mozilla.firefox, The meeting is moved to Thursday at ten.' [focusable enabled showing selectable] actions=click
+      list item name='2026-12-30 09:05, org.kde.kate, Can you pick up milk and eggs on the way home tonight?' [focusable enabled showing selectable] actions=click
+    button name='Copy' [focusable showing] actions=click
+
+# 23 elements: 1 (unnamed) label, 1 application, 1 button, 1 combo box, 1 frame, 6 label, 1 list box, 4 list item, 7 page tab, 1 page tab list

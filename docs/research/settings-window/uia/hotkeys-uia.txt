@@ -1,0 +1,29 @@
+Window "Cadent — Settings" focusable [Window,Transform]
+  Tab "Settings sections" [Selection]
+    TabItem "General" focusable [SelectionItem]
+    TabItem "Hotkeys" selected focusable [SelectionItem]
+    TabItem "Speech & cleanup" focusable [SelectionItem]
+    TabItem "Vocabulary & snippets" focusable [SelectionItem]
+    TabItem "App overrides" focusable [SelectionItem]
+    TabItem "History" focusable [SelectionItem]
+  Text "Hotkeys"
+  Text "Dictation hotkey"
+  Text "Click, then press the keys you'll tap or hold to dictate"
+  Text "The hotkey listener restarts when you change this"
+  Button "Dictation hotkey: Ctrl+Win" focusable disabled [Invoke]
+  Text "Hotkey mode"
+  Text "Held, tapped, or either: a tap latches, a hold releases"
+  Text "The hotkey listener restarts when you change this"
+  ComboBox "Hotkey mode" value='Tap or hold' focusable [Selection,Value,ExpandCollapse]
+  Text "Cleanup hotkey"
+  Text "Click, then tap the keys that turn cleanup on or off"
+  Text "The hotkey listener restarts when you change this"
+  Button "Cleanup hotkey: Ctrl+Shift+Alt" focusable disabled [Invoke]
+  Text "Tell left from right"
+  Text "Record the side you press — Right Ctrl rather than either Ctrl, Left Win rather than either Win"
+  CheckBox "Tell left from right" toggle=Off focusable [Toggle]
+  Text "Minimum hold"
+  Text "Shorter presses are discarded rather than dictated"
+  Text "The hotkey listener restarts when you change this"
+  Spinner "Minimum hold" value='200' range=200[0..2000] focusable [Value,RangeValue]
+  Text "Start Cadent to record a hotkey here."

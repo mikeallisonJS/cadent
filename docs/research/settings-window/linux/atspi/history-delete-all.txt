@@ -1,0 +1,9 @@
+application name='cadent-settings'
+  frame name='Cadent — History' [focusable focused enabled showing]
+    panel name='Delete all history' [enabled showing]
+      label name='Delete all history' [enabled showing]
+      label name='Delete every dictation from history? This cannot be undone.' [enabled showing]
+      button name='Cancel' [focusable enabled showing] actions=click
+      button name='Delete all' [focusable enabled showing] actions=click
+
+# 7 elements: 1 application, 2 button, 1 frame, 2 label, 1 panel

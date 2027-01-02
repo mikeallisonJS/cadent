@@ -1,0 +1,35 @@
+application name='cadent-settings'
+  frame name='Cadent — Settings' [focusable enabled showing]
+    page tab list name='Settings sections' [enabled showing]
+      page tab name='General' [focusable enabled showing selectable] actions=click
+      page tab name='Hotkeys' [focusable enabled showing selectable] actions=click
+      page tab name='Speech & cleanup' [focusable enabled showing selectable] actions=click
+      page tab name='Vocabulary & snippets' [focusable enabled showing selectable] actions=click
+      page tab name='App overrides' [focusable selected enabled showing selectable] actions=click
+      page tab name='History' [focusable enabled showing selectable] actions=click
+      page tab name='About' [focusable enabled showing selectable] actions=click
+    label name='App overrides' [enabled showing]
+    label name='How Cadent inserts text into each app. Overrides Cadent ships, ones it learned, and ones you wrote all look alike here.' [enabled showing]
+    list box name='App overrides' [enabled showing]
+      list item name='kdialog, Paste it, learned' [focusable selected enabled showing selectable] actions=click
+    label name='Strategy' [enabled showing]
+    label name='How Cadent inserts text into kdialog' [enabled showing]
+    combo box name='Strategy' description='How Cadent inserts text into kdialog' [focusable enabled showing] actions=click
+      label name='Paste it' [enabled showing]
+    label name='Paste shortcut' [enabled showing]
+    label name='The shortcut this app uses to paste — e.g. ctrl+shift+v' [enabled showing]
+    entry name='Paste shortcut' description='The shortcut this app uses to paste — e.g. ctrl+shift+v' [focusable editable enabled showing single_line] text=''
+    label name='Wait before restoring the clipboard' [enabled showing]
+    spin button name='Wait before restoring the clipboard' description='In ms' [focusable editable enabled showing single_line] value=150 in 0..5000
+    label name='Put my clipboard back afterwards' [enabled showing]
+    check box name='Put my clipboard back afterwards' [focusable checked enabled showing] actions=click
+    label name='Added automatically after typing failed in this app.' [enabled showing]
+    entry name='Add app' [focusable editable enabled showing single_line] text=''
+    combo box name='Running apps' [focusable enabled showing] actions=click
+    button name='Add app' [focusable enabled showing] actions=click
+    button name='Remove' [focusable enabled showing] actions=click
+    label name='1 app override' [enabled showing]
+    button name='Restore built-in overrides' [focusable enabled showing] actions=click
+    button name='Open config.json' [focusable enabled showing] actions=click
+
+# 33 elements: 1 application, 4 button, 1 check box, 2 combo box, 2 entry, 1 frame, 11 label, 1 list box, 1 list item, 7 page tab, 1 page tab list, 1 spin button

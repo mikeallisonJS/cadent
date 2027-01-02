@@ -1,0 +1,23 @@
+application name='cadent-settings'
+  frame name='Cadent — Settings' [focusable enabled showing]
+    label [enabled showing]
+    page tab list name='Settings sections' [enabled showing]
+      page tab name='General' [focusable enabled showing selectable] actions=click
+      page tab name='Hotkeys' [focusable enabled showing selectable] actions=click
+      page tab name='Speech & cleanup' [focusable enabled showing selectable] actions=click
+      page tab name='Vocabulary & snippets' [focusable enabled showing selectable] actions=click
+      page tab name='App overrides' [focusable enabled showing selectable] actions=click
+      page tab name='History' [focusable enabled showing selectable] actions=click
+      page tab name='About' [focusable selected enabled showing selectable] actions=click
+    label name='About' [enabled showing]
+    label name='Cadent 0.0.0' [enabled showing]
+    label name='Dictation that runs on this PC. Nothing you say is uploaded.' [enabled showing]
+    label name='BUILT WITH' [enabled showing]
+    image name='#MadeWithSlint' [enabled showing]
+    label name='Version 1.19.1\nhttps://slint.dev/' [enabled showing]
+    label name="Cadent's windows are drawn with Slint. Everything else Cadent is built with is listed, with its licence, in the licences folder beside the program." [enabled showing]
+    button name='Open the licences folder' [focusable enabled showing] actions=click
+    check box name='Pause dictation' [focusable enabled showing] actions=click
+    button name='Quit Cadent' [focusable enabled showing] actions=click
+
+# 21 elements: 1 (unnamed) label, 1 application, 2 button, 1 check box, 1 frame, 1 image, 7 label, 7 page tab, 1 page tab list

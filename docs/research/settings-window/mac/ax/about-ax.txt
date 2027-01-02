@@ -1,0 +1,26 @@
+Window (StandardWindow) title="Cadent — Settings" [Raise]
+  Group focusable
+    StaticText value="" focusable
+    TabGroup title="Settings sections" focusable
+      RadioButton (TabButton) title="General" value="False" focusable [Press]
+      RadioButton (TabButton) title="Hotkeys" value="False" focusable [Press]
+      RadioButton (TabButton) title="Speech & cleanup" value="False" focusable [Press]
+      RadioButton (TabButton) title="Vocabulary & snippets" value="False" focusable [Press]
+      RadioButton (TabButton) title="App overrides" value="False" focusable [Press]
+      RadioButton (TabButton) title="History" value="False" focusable [Press]
+      RadioButton (TabButton) title="About" value="True" focusable [Press]
+    StaticText value="About" focusable
+    StaticText value="Cadent 0.0.0" focusable
+    StaticText value="Dictation that runs on this Mac. Nothing you say is uploaded." focusable
+    StaticText value="BUILT WITH" focusable
+    Image title="#MadeWithSlint" focusable
+    StaticText value="Version 1.19.1
+https://slint.dev/" focusable
+    StaticText value="Cadent's windows are drawn with Slint. Everything else Cadent is built with is listed, with its licence, in the licences folder beside the program." focusable
+    Button title="Open the licences folder" focusable [Press]
+  Button (CloseButton) [Press]
+  Button (FullScreenButton) help="this button also has an action to zoom the window" [Press,ZoomWindow,ShowMenu]
+    Group
+      Group
+  Button (MinimizeButton) [Press]
+  StaticText value="Cadent — Settings"

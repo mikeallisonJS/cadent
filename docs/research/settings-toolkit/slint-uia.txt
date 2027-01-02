@@ -1,0 +1,29 @@
+Window "Cadent Settings (slint)" focusable [Window,Transform]
+  Text "General"
+  Text "SETUP"
+  Text "Setup"
+  Text "Walk through microphone, model and hotkey again"
+  Button "Run setup wizard" focusable [Invoke]
+  Text "BASICS"
+  Text "Start with Windows"
+  Text "Run Cadent when you sign in"
+  Button "Start with Windows" toggle=Off [Toggle]
+  Text "Microphone"
+  Text "Which input device dictation records from"
+  ComboBox "Microphone" value='System default' focusable [Selection,Value,ExpandCollapse]
+  Text "Say something to check it"
+  Text "The bars follow your voice"
+  Custom ""
+  Text "Theme"
+  Text "Follows your Windows app colour mode"
+  ComboBox "Theme" value='Follow system' focusable [Selection,Value,ExpandCollapse]
+  Text "OVERLAY"
+  Text "Show overlay while dictating"
+  Text "Failures still appear, so a failed dictation is never silent"
+  Button "Show overlay while dictating" toggle=On [Toggle]
+  Text "Snap to guides"
+  Text "Soft-snap to the centre and the bottom margin when moving it"
+  Button "Snap to guides" toggle=On [Toggle]
+  Text "Overlay position"
+  Text "Drag a stand-in pill; the real one stays click-through"
+  Button "Move overlay…" focusable [Invoke]

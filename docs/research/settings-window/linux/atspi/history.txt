@@ -1,0 +1,14 @@
+application name='cadent-settings'
+  frame name='Cadent — History' [focusable focused enabled showing]
+    entry name='Search dictations' [focusable editable enabled showing single_line] text=''
+    button name='Copy raw' [focusable showing] actions=click
+    button name='Copy cleaned' [focusable showing] actions=click
+    button name='Delete' [focusable showing] actions=click
+    button name='Delete all…' [focusable enabled showing] actions=click
+    list box name='Dictations' [enabled showing]
+      list item name='2026-12-30 12:05, unknown, raw, This one could not be typed anywhere.' [focusable enabled showing selectable] actions=click
+      list item name='2026-12-30 11:05, org.kde.konsole, raw, Remember to check the Wayland session on the laptop.' [focusable enabled showing selectable] actions=click
+      list item name='2026-12-30 10:05, org.mozilla.firefox, cleaned, The meeting is moved to Thursday at ten.' [focusable enabled showing selectable] actions=click
+      list item name='2026-12-30 09:05, org.kde.kate, raw, Can you pick up milk and eggs on the way home tonight?' [focusable enabled showing selectable] actions=click
+
+# 12 elements: 1 application, 4 button, 1 entry, 1 frame, 1 list box, 4 list item

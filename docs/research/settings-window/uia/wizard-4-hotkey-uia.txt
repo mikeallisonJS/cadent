@@ -1,0 +1,9 @@
+Window "Cadent — Setup" focusable [Window,Transform]
+  Text "Your dictation hotkey"
+  Text "Step 4 of 5"
+  Text "Hold Ctrl+Win, say something, then let go. Cadent types it wherever your cursor is."
+  Button "Change hotkey…" focusable [Invoke]
+  Text ""
+  Button "Back" focusable [Invoke]
+  Button "Skip for now" focusable [Invoke]
+  Button "Next" focusable [Invoke]

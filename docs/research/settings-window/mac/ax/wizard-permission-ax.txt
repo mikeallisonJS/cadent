@@ -1,0 +1,17 @@
+Window (StandardWindow) title="Cadent — Setup" [Raise]
+  Group focusable
+    StaticText value="" focusable
+    StaticText value="Accessibility permission" focusable
+    StaticText value="Step 3 of 6" focusable
+    StaticText value="macOS only lets Cadent type into other apps once you grant it Accessibility. In System Settings, turn Cadent on under Privacy & Security → Accessibility, then come back here." focusable
+    Button title="Open System Settings" focusable [Press]
+    StaticText value="Accessibility is granted — Cadent can type for you." focusable
+    StaticText value="" focusable
+    Button title="Back" focusable [Press]
+    Button title="Next" focusable [Press]
+  Button (CloseButton) [Press]
+  Button (FullScreenButton) help="this button also has an action to zoom the window" [Press,ZoomWindow,ShowMenu]
+    Group
+      Group
+  Button (MinimizeButton) [Press]
+  StaticText value="Cadent — Setup"

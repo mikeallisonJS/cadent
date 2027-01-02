@@ -1,0 +1,88 @@
+[package]
+name = "cadent-settings"
+version = "0.0.0"
+edition = "2021"
+license = "MIT"
+description = "Cadent's settings window, first-run wizard and history view: a process of their own, started on demand"
+publish = false
+
+[[bin]]
+name = "cadent-settings"
+path = "src/main.rs"
+
+[dependencies]
+png = "0.18"
+raw-window-handle = "0.6"
+serde_json = { version = "1", features = ["preserve_order"] }
+slint = { version = "1.19", default-features = false, features = ["compat-1-2", "std", "backend-winit", "renderer-software", "accessibility", "raw-window-handle-06", "unstable-winit-030"] }
+
+# The library with no GPU backend where it is built that way for the
+# resident process's own checks, and with Metal on macOS, which is the only
+# way the macOS layer is built. Either way it is the build that already
+# exists, and nothing of the speech runtime is linked into the windows.
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+cadent = { path = "..", default-features = false }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+i-slint-backend-winit = { version = "=1.19.1", default-features = false }
+cadent = { path = "..", default-features = false, features = ["metal"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_System_Registry",
+    "Win32_System_SystemInformation",
+    "Win32_System_Time",
+    "Win32_UI_Accessibility",
+    "Win32_UI_Controls_Dialogs",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[target.'cfg(target_os = "macos")'.dependencies.objc2]
+version = "0.6"
+
+[target.'cfg(target_os = "macos")'.dependencies.objc2-foundation]
+version = "0.3"
+default-features = false
+features = ["std", "NSArray", "NSGeometry", "NSObject", "NSString", "NSURL", "NSUserDefaults"]
+
+[target.'cfg(target_os = "macos")'.dependencies.objc2-app-kit]
+version = "0.3"
+default-features = false
+features = [
+    "std",
+    "objc2-core-foundation",
+    "NSAccessibility",
+    "NSApplication",
+    "NSColor",
+    "NSColorSpace",
+    "NSEvent",
+    "NSMenu",
+    "NSMenuItem",
+    "NSOpenPanel",
+    "NSPanel",
+    "NSResponder",
+    "NSSavePanel",
+    "NSScreen",
+    "NSWindow",
+    "NSWorkspace",
+]
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+# The toolkit's own Wayland library, to export a window's surface on the
+# toolkit's connection so that a portal's dialog can be kept over it, and to
+# spend an activation token on it.
+[target.'cfg(target_os = "linux")'.dependencies]
+wayland-client = { version = "0.31", features = ["system"] }
+wayland-protocols = { version = "0.32", features = ["client", "unstable"] }
+
+[dev-dependencies]
+i-slint-backend-testing = "=1.19.1"
+
+[build-dependencies]
+slint-build = "1.19"

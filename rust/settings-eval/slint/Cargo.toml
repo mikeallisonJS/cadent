@@ -1,0 +1,19 @@
+[package]
+name = "cadent-settings-slint"
+version = "0.0.0"
+edition = "2021"
+publish = false
+description = "Toolkit evidence: Cadent's General settings page in slint, drawn in software"
+
+[workspace]
+
+[dependencies]
+slint = { version = "1.19", default-features = false, features = ["compat-1-2", "std", "backend-winit", "renderer-software", "accessibility"] }
+
+[build-dependencies]
+slint-build = "1.19"
+
+[profile.release]
+opt-level = 2
+lto = "thin"
+strip = true

@@ -1,0 +1,371 @@
+# Build, test and lint the Rust app in rust/ on the three systems it targets:
+# the resident process and its speech worker, and `cadent-settings`, the
+# process that is the settings window, the wizard and the history view.
+#
+# The branch is written on three machines that cannot run each other's code,
+# so this is the one place where every platform layer is compiled together.
+#
+# Kept cheap on purpose:
+#
+#   - No GPU backend on Windows and Linux. The `vulkan` feature changes no
+#     Rust code, only how the speech engine's C++ is built, and building it
+#     needs the Vulkan SDK. macOS builds Metal, which needs nothing but Xcode
+#     and is the only arrangement the macOS layer is built with.
+#   - No model is downloaded and nothing is run against one. The tests that
+#     need a model, a microphone, a desktop or the keyboard live in rust/bench
+#     and are run by hand.
+#   - No window is opened. What the windows say and do is tested as plain
+#     data; drawing them needs a desktop, and that too is in rust/bench.
+#   - Build output is cached per system, so a push that leaves Cargo.lock
+#     alone recompiles only this crate.
+#
+# The `package` job builds what a person would install, and publishes nothing:
+# no release, no tag, no signing, no secret, no upload anywhere but this run's
+# own artifacts, which GitHub deletes after two weeks. It is here so a change
+# that breaks packaging is seen on the pull request and not on release day.
+# It is a matrix with one row per system, each with the steps that build its
+# package under an `if: matrix.system == '...'`, naming in `files` what the
+# last step uploads. The Linux row runs on `ubuntu-24.04`, named and not
+# `ubuntu-latest`, because the runner's glibc is the oldest the files will
+# start on (ADR 0011: 2.39); it makes the tarball and the AppImage. The pacman
+# package is not built here: it is a repack of that tarball by `makepkg`, on
+# Arch.
+#
+# Not watched by rerun-unacquired.yml, which names the workflows it re-runs
+# and is read from the default branch. A macOS job that GitHub never gives a
+# runner ends cancelled with no step run; re-run it by hand.
+
+name: rust
+
+on:
+  pull_request:
+    paths:
+      - "rust/**"
+      - "packaging/icons/png/**"
+      - ".github/workflows/rust.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: rust-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            features: --no-default-features
+          - os: windows-latest
+            features: --no-default-features
+          - os: macos-26
+            features: --no-default-features --features metal
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    # bash on every system, Windows included: a step here runs two commands,
+    # and PowerShell, the default there, reports only the last one's result,
+    # so a failing `cargo test` followed by a passing one was a green step.
+    defaults:
+      run:
+        working-directory: rust
+        shell: bash
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install the Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake pkg-config libasound2-dev libdbus-1-dev \
+            libfontconfig1-dev libxkbcommon-dev
+
+      - name: Install the toolchain's lint and format components
+        run: rustup component add clippy rustfmt
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+          key: ${{ matrix.features }}
+
+      - name: Format
+        run: cargo fmt --all --check
+
+      - name: Lint
+        run: |
+          cargo clippy --locked --all-targets ${{ matrix.features }} -- -D warnings
+          cargo clippy --locked --all-targets -p cadent-settings -- -D warnings
+
+      - name: Test
+        run: |
+          cargo test --locked ${{ matrix.features }}
+          cargo test --locked -p cadent-settings
+
+
+  package:
+    name: package (${{ matrix.system }}, unsigned, not published)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: windows
+            os: windows-latest
+            artifact: cadent-rust-preview-windows-unsigned
+            files: rust-package/installer/*.exe
+          - system: macos
+            os: macos-26
+            artifact: cadent-rust-preview-macos-unsigned
+            files: rust-package/*.dmg
+          - system: linux
+            os: ubuntu-24.04
+            artifact: cadent-rust-preview-linux-unsigned
+            files: |
+              rust-package/*.tar.zst
+              rust-package/*.AppImage
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+          key: package-${{ matrix.system }}
+
+      # The speech engine's Vulkan backend is compiled from source and needs
+      # the SDK's headers, its shader compiler and vulkan-1.lib. Copied into
+      # the runner's temporary folder; nothing is installed system-wide.
+      - name: Fetch the Vulkan SDK (Windows)
+        if: matrix.system == 'windows'
+        shell: pwsh
+        run: |
+          $version = '1.4.370.0'
+          $sha256 = '05b984f7279c82b5e4cee9db326ade1f759230fa07a37f5f1f486f158f3a4102'
+          $setup = "$env:RUNNER_TEMP\vulkan_sdk.exe"
+          $root = "$env:RUNNER_TEMP\VulkanSDK"
+          Invoke-WebRequest -UseBasicParsing -OutFile $setup `
+            "https://sdk.lunarg.com/sdk/download/$version/windows/vulkan_sdk.exe"
+          $actual = (Get-FileHash $setup -Algorithm SHA256).Hash
+          if ($actual -ne $sha256) {
+            Write-Host "::error::Vulkan SDK $version hashes to $actual, expected $sha256"
+            exit 1
+          }
+          $process = Start-Process -FilePath $setup -Wait -PassThru -ArgumentList `
+            '--root', $root, '--accept-licenses', '--default-answer', '--confirm-command', 'install', 'copy_only=1'
+          if ($process.ExitCode -ne 0) {
+            Write-Host "::error::the Vulkan SDK installer exited $($process.ExitCode)"
+            exit 1
+          }
+          "VULKAN_SDK=$root" >> $env:GITHUB_ENV
+          "LIB=$root\Lib" >> $env:GITHUB_ENV
+          "$root\Bin" >> $env:GITHUB_PATH
+
+      # llama.cpp's own published build, the one the cleanup step was measured
+      # with. The package takes llama-server and the libraries it loads.
+      - name: Fetch llama-server (Windows)
+        if: matrix.system == 'windows'
+        shell: pwsh
+        run: |
+          $build = 'b13842'
+          $sha256 = 'b1c734dc22d56592f142b4632a7d6d7e8ad6f9c597006472ff2661998d2c9d17'
+          $zip = "$env:RUNNER_TEMP\llama.zip"
+          Invoke-WebRequest -UseBasicParsing -OutFile $zip `
+            "https://github.com/ggml-org/llama.cpp/releases/download/$build/llama-$build-bin-win-vulkan-x64.zip"
+          $actual = (Get-FileHash $zip -Algorithm SHA256).Hash
+          if ($actual -ne $sha256) {
+            Write-Host "::error::llama.cpp $build hashes to $actual, expected $sha256"
+            exit 1
+          }
+          Expand-Archive $zip "$env:RUNNER_TEMP\llama-server"
+
+      # The same pinned Inno Setup as build-installer.yml, unpacked into the
+      # runner's temporary folder.
+      - name: Fetch Inno Setup (Windows)
+        if: matrix.system == 'windows'
+        id: inno
+        shell: pwsh
+        run: |
+          $version = '7.1.1'
+          $sha256 = '8a5a6711c3766a6e5fb74f280ba0e3551e719ce94538d901fdbd1f8f9920b3f0'
+          $setup = "$env:RUNNER_TEMP\innosetup-$version-x64.exe"
+          $root = "$env:RUNNER_TEMP\innosetup"
+          $tag = "is-$($version -replace '\.', '_')"
+          Invoke-WebRequest -UseBasicParsing -OutFile $setup `
+            "https://github.com/jrsoftware/issrc/releases/download/$tag/innosetup-$version-x64.exe"
+          $actual = (Get-FileHash $setup -Algorithm SHA256).Hash
+          if ($actual -ne $sha256) {
+            Write-Host "::error::Inno Setup $version hashes to $actual, expected $sha256"
+            exit 1
+          }
+          $process = Start-Process -FilePath $setup -Wait -PassThru `
+            -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=`"$root`""
+          if ($process.ExitCode -ne 0) {
+            Write-Host "::error::Inno Setup install exited $($process.ExitCode)"
+            exit 1
+          }
+          "iscc=$root\ISCC.exe" >> $env:GITHUB_OUTPUT
+
+      - name: Build the installer (Windows)
+        if: matrix.system == 'windows'
+        shell: pwsh
+        run: |
+          $llama = (Get-ChildItem "$env:RUNNER_TEMP\llama-server" -Recurse -Filter llama-server.exe | Select-Object -First 1).DirectoryName
+          rust\packaging\windows\build.ps1 -Out "$env:GITHUB_WORKSPACE\rust-package" `
+            -LlamaServer $llama -Iscc "${{ steps.inno.outputs.iscc }}"
+
+      - name: Show what the speech worker needs to start (Windows)
+        if: matrix.system == 'windows'
+        shell: pwsh
+        run: python rust\bench\win\imports.py rust-package\app\cadent-speech.exe
+
+      # llama.cpp's own published build for Apple silicon, Metal included: the
+      # one the cleanup step was measured with on a Mac.
+      - name: Fetch llama-server (macOS)
+        if: matrix.system == 'macos'
+        run: |
+          build=b13842
+          sha256=521315441466304bd7af15533003b6f95eb5e0ef6e204c7c5f1b9327a756b3bd
+          archive="$RUNNER_TEMP/llama.tar.gz"
+          curl --fail --silent --show-error --location --output "$archive" \
+            "https://github.com/ggml-org/llama.cpp/releases/download/$build/llama-$build-bin-macos-arm64.tar.gz"
+          actual=$(shasum -a 256 "$archive" | cut -d' ' -f1)
+          if [ "$actual" != "$sha256" ]; then
+            echo "::error::llama.cpp $build hashes to $actual, expected $sha256"
+            exit 1
+          fi
+          mkdir "$RUNNER_TEMP/llama"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/llama"
+
+      # The bundle is signed ad hoc, which is the least an Apple silicon Mac
+      # will load and needs no identity. The disk image is today's script's.
+      - name: Build the disk image (macOS)
+        if: matrix.system == 'macos'
+        run: |
+          (cd rust && cargo build --release --locked --workspace --no-default-features --features metal)
+          rust/packaging/macos/build_app.sh rust/target/release "$RUNNER_TEMP/llama/llama-b13842" \
+            "$GITHUB_WORKSPACE/rust-package/app"
+          version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' \
+            "rust-package/app/Cadent Rust.app/Contents/Info.plist")
+          python3 scripts/build_dmg.py --version "$version" --app "rust-package/app/Cadent Rust.app" \
+            --stage "$RUNNER_TEMP/dmg" --out-dir "$GITHUB_WORKSPACE/rust-package"
+          codesign --verify --deep --strict --verbose=2 "rust-package/app/Cadent Rust.app"
+
+      - name: Install the Linux build dependencies (Linux)
+        if: matrix.system == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake pkg-config libasound2-dev libdbus-1-dev \
+            libfontconfig1-dev libxkbcommon-dev libvulkan-dev zstd
+
+      # The same SDK version as the Windows row, for its headers and its
+      # shader compiler: Ubuntu 24.04's own are two years older than the
+      # engine's shaders were written for. Unpacked into the runner's
+      # temporary folder; nothing is installed system-wide. The Linux SDK has
+      # no loader in it, so the build links against Ubuntu's (`libvulkan-dev`,
+      # above), from which the worker takes nothing: it defines the functions
+      # the engine names and starts without a loader.
+      - name: Fetch the Vulkan SDK (Linux)
+        if: matrix.system == 'linux'
+        run: |
+          version=1.4.370.0
+          sha256=bb620dd5874ca198e07aebaff9a5824af6dc15074927dc93c43dc525bf42fdc4
+          archive="$RUNNER_TEMP/vulkan-sdk.tar.xz"
+          curl --fail --silent --show-error --location --output "$archive" \
+            "https://sdk.lunarg.com/sdk/download/$version/linux/vulkansdk-linux-x86_64-$version.tar.xz"
+          actual=$(sha256sum "$archive" | cut -d' ' -f1)
+          if [ "$actual" != "$sha256" ]; then
+            echo "::error::Vulkan SDK $version hashes to $actual, expected $sha256"
+            exit 1
+          fi
+          mkdir "$RUNNER_TEMP/vulkan-sdk"
+          tar -xJf "$archive" -C "$RUNNER_TEMP/vulkan-sdk"
+          root="$RUNNER_TEMP/vulkan-sdk/$version/x86_64"
+          {
+            echo "VULKAN_SDK=$root"
+            echo "CMAKE_PREFIX_PATH=$root"
+          } >> "$GITHUB_ENV"
+          echo "$root/bin" >> "$GITHUB_PATH"
+
+      # llama.cpp's own published build, the one the cleanup step was measured
+      # with on Linux.
+      - name: Fetch llama-server (Linux)
+        if: matrix.system == 'linux'
+        run: |
+          build=b13842
+          sha256=0a772665022f125b53fbbdbeec3c20e70b6cc033e94c3af75eddfba43e530495
+          archive="$RUNNER_TEMP/llama.tar.gz"
+          curl --fail --silent --show-error --location --output "$archive" \
+            "https://github.com/ggml-org/llama.cpp/releases/download/$build/llama-$build-bin-ubuntu-vulkan-x64.tar.gz"
+          actual=$(sha256sum "$archive" | cut -d' ' -f1)
+          if [ "$actual" != "$sha256" ]; then
+            echo "::error::llama.cpp $build hashes to $actual, expected $sha256"
+            exit 1
+          fi
+          mkdir "$RUNNER_TEMP/llama"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/llama"
+
+      # appimagetool fetches a runtime by itself when it is handed none, and
+      # that download is not pinned. Both are pinned here.
+      - name: Fetch appimagetool and its runtime (Linux)
+        if: matrix.system == 'linux'
+        run: |
+          fetch() {
+            curl --fail --silent --show-error --location --output "$2" "$1"
+            actual=$(sha256sum "$2" | cut -d' ' -f1)
+            if [ "$actual" != "$3" ]; then
+              echo "::error::$1 hashes to $actual, expected $3"
+              exit 1
+            fi
+          }
+          fetch https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage \
+            "$RUNNER_TEMP/appimagetool" ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
+          fetch https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64 \
+            "$RUNNER_TEMP/appimage-runtime" 2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
+          chmod +x "$RUNNER_TEMP/appimagetool"
+
+      # The preview's identity is compiled in, so the package sits beside an
+      # installed Cadent with a desktop id and a data folder of its own. On
+      # Linux the engine is otherwise built for the processor it is built on
+      # (`-march=native`), which here would be the runner's; with that off it
+      # asks for AVX2, FMA, F16C and BMI2 and nothing newer.
+      - name: Build the tarball and the AppImage (Linux)
+        if: matrix.system == 'linux'
+        env:
+          TRANSCRIBE_CMAKE_ARGS: -DGGML_NATIVE=OFF
+        run: |
+          . rust/packaging/linux/identity.env
+          (cd rust && cargo build --release --locked --workspace)
+          APPIMAGETOOL="$RUNNER_TEMP/appimagetool" APPIMAGE_RUNTIME="$RUNNER_TEMP/appimage-runtime" \
+            rust/packaging/linux/build.sh rust/target/release "$RUNNER_TEMP/llama/llama-b13842" \
+            "$GITHUB_WORKSPACE/rust-package"
+
+      # Fails where the glibc floor is above ADR 0011's, or where the speech
+      # worker is linked against the Vulkan loader, which a machine may not
+      # have. The last line starts the worker on this runner as it is.
+      - name: Show what each executable needs to start (Linux)
+        if: matrix.system == 'linux'
+        run: |
+          app=$(ls -d rust-package/cadent-rs-*-x86_64)
+          rust/packaging/linux/needs.sh "$app" 2.39
+          ldconfig -p | grep -c libvulkan || echo "this runner has no Vulkan loader"
+          code=0
+          "$app/cadent-speech" bring-over \
+            --from "$RUNNER_TEMP/llama" --to "$RUNNER_TEMP/no-such-folder" || code=$?
+          echo "the worker started and left with $code"
+          [ "$code" -lt 126 ]
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.artifact }}-${{ github.sha }}
+          path: ${{ matrix.files }}
+          if-no-files-found: error
+          retention-days: 14

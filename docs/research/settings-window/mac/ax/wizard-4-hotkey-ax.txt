@@ -1,0 +1,17 @@
+Window (StandardWindow) title="Cadent — Setup" [Raise]
+  Group focusable
+    StaticText value="" focusable
+    StaticText value="Your dictation hotkey" focusable
+    StaticText value="Step 4 of 5" focusable
+    StaticText value="Hold Ctrl+Cmd, say something, then let go. Cadent types it wherever your cursor is." focusable
+    Button title="Change hotkey…" focusable [Press]
+    StaticText value="" focusable
+    Button title="Back" focusable [Press]
+    Button title="Skip for now" focusable [Press]
+    Button title="Next" focusable [Press]
+  Button (CloseButton) [Press]
+  Button (FullScreenButton) help="this button also has an action to zoom the window" [Press,ZoomWindow,ShowMenu]
+    Group
+      Group
+  Button (MinimizeButton) [Press]
+  StaticText value="Cadent — Setup"

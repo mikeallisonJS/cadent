@@ -1,0 +1,23 @@
+Window (StandardWindow) title="Cadent — Setup" [Raise]
+  Group focusable
+    StaticText value="" focusable
+    StaticText value="Microphone & basics" focusable
+    StaticText value="Step 2 of 5" focusable
+    StaticText value="Microphone" focusable
+    StaticText value="Which input device dictation records from" focusable
+    PopUpButton title="Microphone" help="Which input device dictation records from" value="System default" focusable [Press]
+    StaticText value="Say something to check it" focusable
+    StaticText value="The bars follow your voice" focusable
+    ProgressIndicator title="Microphone level" value="0.0" focusable
+    StaticText value="Start at login" focusable
+    StaticText value="Run Cadent when you sign in" focusable
+    CheckBox title="Start at login" help="Run Cadent when you sign in" value="False" focusable [Press]
+    StaticText value="" focusable
+    Button title="Back" focusable [Press]
+    Button title="Next" focusable [Press]
+  Button (CloseButton) [Press]
+  Button (FullScreenButton) help="this button also has an action to zoom the window" [Press,ZoomWindow,ShowMenu]
+    Group
+      Group
+  Button (MinimizeButton) [Press]
+  StaticText value="Cadent — Setup"

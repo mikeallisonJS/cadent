@@ -1,0 +1,11 @@
+application name='cadent-settings'
+  frame name='Cadent — History' [focusable focused enabled showing]
+    panel name='Dictation 2026-12-30 12:05' [enabled showing]
+      label name='Dictation 2026-12-30 12:05' [enabled showing]
+      label name='2026-12-30 12:05 · unknown · raw mode' [enabled showing]
+      label name='Raw transcript' [enabled showing]
+      button name='Copy raw transcript' [focusable enabled showing] actions=click
+      entry name='Raw transcript' [focusable showing multi_line read_only] text='This one could not be typed anywhere.'
+      button name='Close' [focusable enabled showing] actions=click
+
+# 9 elements: 1 application, 2 button, 1 entry, 1 frame, 3 label, 1 panel

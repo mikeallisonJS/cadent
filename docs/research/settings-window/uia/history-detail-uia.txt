@@ -1,0 +1,11 @@
+Window "Cadent — History" focusable [Window,Transform]
+  Group "Dictation 2026-12-30 16:41"
+    Text "Dictation 2026-12-30 16:41"
+    Text "2026-12-30 16:41 · code.exe · flow mode"
+    Text "Raw transcript"
+    Button "Copy raw transcript" focusable [Invoke]
+    Edit "Raw transcript" value='um so the quick brown fox jumps over the lazy dog' focusable [Value,Text]
+    Text "Inserted text"
+    Button "Copy inserted text" focusable [Invoke]
+    Edit "Inserted text" value='The quick brown fox jumps over the lazy dog.' focusable [Value,Text]
+    Button "Close" focusable [Invoke]

@@ -1,0 +1,35 @@
+Window (StandardWindow) title="Cadent — Settings" [Raise]
+  Group focusable
+    StaticText value="" focusable
+    TabGroup title="Settings sections" focusable
+      RadioButton (TabButton) title="General" value="False" focusable [Press]
+      RadioButton (TabButton) title="Hotkeys" value="False" focusable [Press]
+      RadioButton (TabButton) title="Speech & cleanup" value="False" focusable [Press]
+      RadioButton (TabButton) title="Vocabulary & snippets" value="False" focusable [Press]
+      RadioButton (TabButton) title="App overrides" value="False" focusable [Press]
+      RadioButton (TabButton) title="History" value="True" focusable [Press]
+      RadioButton (TabButton) title="About" value="False" focusable [Press]
+    StaticText value="History" focusable
+    StaticText value="Keep dictations for" focusable
+    StaticText value="Older transcripts are deleted the next time Cadent starts, and now" focusable
+    PopUpButton title="Keep dictations for" help="Older transcripts are deleted the next time Cadent starts, and now" value="Keep forever" focusable [Press]
+    StaticText value="RECENT DICTATIONS" focusable
+    List title="Recent dictations" focusable
+      StaticText value="2026-12-30 16:11, com.carriez.rustdesk, Okay, so can you send me the report by noon?" focusable [Pick,Press]
+      StaticText value="2026-12-30 16:10, com.carriez.rustdesk, So I think we should ship it on Friday." focusable [Pick,Press]
+      StaticText value="2026-12-30 16:10, com.carriez.rustdesk, Start with two cups of flour and a teaspoon of salt. Add water slowly while mixing. Let it…" focusable [Pick,Press]
+      StaticText value="2026-12-30 16:10, com.carriez.rustdesk, Okay, draft a reply to Tom and say that I read the proposal and agree with most of it, but…" focusable [Pick,Press]
+      StaticText value="2026-12-30 16:10, com.carriez.rustdesk, Note to self: The garage called and said the car needs new brake pads and a filter and it …" focusable [Pick,Press]
+      StaticText value="2026-12-30 16:10, com.carriez.rustdesk, For the quarterly review, I want to cover three things: first, the numbers, which are up a…" focusable [Pick,Press]
+      StaticText value="2026-12-30 16:10, com.carriez.rustdesk, Okay, so here is what I want to say to the customer: first of all, thank them for their pa…" focusable [Pick,Press]
+      StaticText value="2026-12-30 16:10, com.carriez.rustdesk, I think the best option is to keep the old database for now and migrate the users in batch…" focusable [Pick,Press]
+      StaticText value="2026-12-30 16:10, com.carriez.rustdesk, Can you let the team know that the standup is cancelled tomorrow and instead we will do a …" focusable [Pick,Press]
+      StaticText value="2026-12-30 16:10, com.carriez.rustdesk, I talked to Sarah and she said that the budget is fine, but we need to cut the travel line…" focusable [Pick,Press]
+      StaticText value="2026-12-30 16:10, com.carriez.rustdesk, The plan is to finish the draft today and then tomorrow send it to legal and wait for thei…" focusable [Pick,Press]
+    Button title="Copy" focusable disabled [Press]
+  Button (CloseButton) [Press]
+  Button (FullScreenButton) help="this button also has an action to zoom the window" [Press,ZoomWindow,ShowMenu]
+    Group
+      Group
+  Button (MinimizeButton) [Press]
+  StaticText value="Cadent — Settings"

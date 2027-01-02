@@ -1,0 +1,7 @@
+Window "Cadent — Setup" focusable [Window,Transform]
+  Text "Welcome to Cadent"
+  Text "Step 1 of 5"
+  Text "Hold a key, speak, release — Cadent types what you said. Everything runs on this PC; nothing you dictate is uploaded."
+  Text ""
+  Button "Back" focusable disabled [Invoke]
+  Button "Next" focusable [Invoke]

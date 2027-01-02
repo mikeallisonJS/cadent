@@ -1,0 +1,206 @@
+import { Button, Switch, ComboBox, ScrollView, Palette } from "std-widgets.slint";
+
+struct Scheme {
+    bg: color,
+    surface: color,
+    border: color,
+    text: color,
+    dim: color,
+    accent: color,
+}
+
+component Caps inherits Text {
+    in property <Scheme> scheme;
+    color: scheme.dim;
+    font-size: 11px;
+    font-weight: 600;
+    accessible-role: text;
+}
+
+component Row inherits Rectangle {
+    in property <Scheme> scheme;
+    in property <string> title;
+    in property <string> desc;
+    in property <bool> last;
+    height: 64px;
+    HorizontalLayout {
+        padding-left: 18px;
+        padding-right: 18px;
+        spacing: 16px;
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: root.title;
+                color: root.scheme.text;
+                font-size: 14px;
+            }
+            Text {
+                text: root.desc;
+                color: root.scheme.dim;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+        }
+        HorizontalLayout {
+            alignment: end;
+            VerticalLayout {
+                alignment: center;
+                @children
+            }
+        }
+    }
+    Rectangle {
+        y: parent.height - 1px;
+        height: root.last ? 0px : 1px;
+        background: root.scheme.border;
+    }
+}
+
+component Card inherits Rectangle {
+    in property <Scheme> scheme;
+    background: scheme.surface;
+    border-color: scheme.border;
+    border-width: 1px;
+    border-radius: 10px;
+    VerticalLayout {
+        @children
+    }
+}
+
+component Meter inherits Rectangle {
+    in property <Scheme> scheme;
+    width: 81px;
+    height: 22px;
+    accessible-role: none;
+    for level[index] in [0.45, 0.62, 0.80, 0.95, 1.00, 0.92, 0.78, 0.70, 0.82, 0.95, 0.86, 0.68, 0.52, 0.40]: Rectangle {
+        x: index * 6px;
+        width: 3px;
+        height: max(3px, 22px * level * 0.6);
+        y: (parent.height - self.height) / 2;
+        border-radius: 1.5px;
+        background: root.scheme.accent;
+    }
+}
+
+export component General inherits Window {
+    in property <string> theme: "dark";
+    property <Scheme> scheme: theme == "light" ? {
+        bg: #f1eff7, surface: #ffffff, border: #e6e2f0, text: #1b1826, dim: #57506e, accent: #7a5cff
+    } : theme == "contrast" ? {
+        bg: #000000, surface: #000000, border: #ffffff, text: #ffffff, dim: #ffffff, accent: #ffff00
+    } : {
+        bg: #14111a, surface: #1c1726, border: #302943, text: #edeaf6, dim: #a79fc0, accent: #7a5cff
+    };
+    title: "Cadent Settings (slint)";
+    preferred-width: 720px;
+    preferred-height: 700px;
+    background: scheme.bg;
+    init => {
+        Palette.color-scheme = root.theme == "light" ? ColorScheme.light : ColorScheme.dark;
+    }
+    ScrollView {
+        VerticalLayout {
+            padding: 28px;
+            spacing: 10px;
+            alignment: start;
+            Text {
+                text: "General";
+                color: root.scheme.text;
+                font-size: 22px;
+                font-weight: 600;
+                accessible-role: text;
+            }
+            Caps { text: "SETUP"; scheme: root.scheme; }
+            Card {
+                scheme: root.scheme;
+                Row {
+                    scheme: root.scheme;
+                    title: "Setup";
+                    desc: "Walk through microphone, model and hotkey again";
+                    last: true;
+                    Button {
+                        text: "Run setup wizard";
+                        accessible-description: "Walk through microphone, model and hotkey again";
+                    }
+                }
+            }
+            Caps { text: "BASICS"; scheme: root.scheme; }
+            Card {
+                scheme: root.scheme;
+                Row {
+                    scheme: root.scheme;
+                    title: "Start with Windows";
+                    desc: "Run Cadent when you sign in";
+                    Switch {
+                        accessible-label: "Start with Windows";
+                        accessible-description: "Run Cadent when you sign in";
+                    }
+                }
+                Row {
+                    scheme: root.scheme;
+                    title: "Microphone";
+                    desc: "Which input device dictation records from";
+                    ComboBox {
+                        width: 260px;
+                        model: ["System default", "Microphone (USB Audio Device)", "Headset (Bluetooth)"];
+                        accessible-label: "Microphone";
+                        accessible-description: "Which input device dictation records from";
+                    }
+                }
+                Row {
+                    scheme: root.scheme;
+                    title: "Say something to check it";
+                    desc: "The bars follow your voice";
+                    Meter { scheme: root.scheme; }
+                }
+                Row {
+                    scheme: root.scheme;
+                    title: "Theme";
+                    desc: "Follows your Windows app colour mode";
+                    last: true;
+                    ComboBox {
+                        width: 260px;
+                        model: ["Follow system", "Light", "Dark"];
+                        accessible-label: "Theme";
+                        accessible-description: "Follows your Windows app colour mode";
+                    }
+                }
+            }
+            Caps { text: "OVERLAY"; scheme: root.scheme; }
+            Card {
+                scheme: root.scheme;
+                Row {
+                    scheme: root.scheme;
+                    title: "Show overlay while dictating";
+                    desc: "Failures still appear, so a failed dictation is never silent";
+                    Switch {
+                        checked: true;
+                        accessible-label: "Show overlay while dictating";
+                        accessible-description: "Failures still appear, so a failed dictation is never silent";
+                    }
+                }
+                Row {
+                    scheme: root.scheme;
+                    title: "Snap to guides";
+                    desc: "Soft-snap to the centre and the bottom margin when moving it";
+                    Switch {
+                        checked: true;
+                        accessible-label: "Snap to guides";
+                        accessible-description: "Soft-snap to the centre and the bottom margin when moving it";
+                    }
+                }
+                Row {
+                    scheme: root.scheme;
+                    title: "Overlay position";
+                    desc: "Drag a stand-in pill; the real one stays click-through";
+                    last: true;
+                    Button {
+                        text: "Move overlay…";
+                        accessible-description: "Drag a stand-in pill; the real one stays click-through";
+                    }
+                }
+            }
+        }
+    }
+}

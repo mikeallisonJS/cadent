@@ -1,0 +1,33 @@
+Window "Cadent — Settings" focusable [Window,Transform]
+  Tab "Settings sections" [Selection]
+    TabItem "General" focusable [SelectionItem]
+    TabItem "Hotkeys" focusable [SelectionItem]
+    TabItem "Speech & cleanup" focusable [SelectionItem]
+    TabItem "Vocabulary & snippets" selected focusable [SelectionItem]
+    TabItem "App overrides" focusable [SelectionItem]
+    TabItem "History" focusable [SelectionItem]
+  Text "Vocabulary & snippets"
+  Text "VOCABULARY"
+  Edit "Filter terms" value='' help='Filter terms…' focusable [Value,Text]
+  List "Vocabulary terms" [Selection]
+    ListItem "Kubernetes" focusable [SelectionItem]
+    ListItem "Cadent, kay dent, cadence" selected focusable [SelectionItem]
+    ListItem "PyTorch" focusable [SelectionItem]
+    ListItem "Anthropic, an tropic" focusable [SelectionItem]
+  Text "Term"
+  Text "The word as it should be written"
+  Edit "Term" value='Cadent' focusable [Value,Text]
+  Text "Sounds like"
+  Text "What Cadent hears instead, separated by commas"
+  Edit "Sounds like" value='kay dent, cadence' focusable [Value,Text]
+  Text "Order is priority: terms higher in the list are hinted to the speech model first."
+  Button "Add term" focusable [Invoke]
+  Button "Move up" focusable [Invoke]
+  Button "Move down" focusable [Invoke]
+  Button "Remove" focusable [Invoke]
+  Text "4 terms"
+  Button "Open vocabulary.json" focusable [Invoke]
+  Text "SNIPPETS"
+  List "Snippet triggers" [Selection]
+    ListItem "my address, 1 Main Street Springfield" selected focusable [SelectionItem]
+    ListItem "sign off, Thanks, Mike" focusable [SelectionItem]

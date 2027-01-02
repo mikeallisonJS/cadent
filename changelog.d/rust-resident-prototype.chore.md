@@ -1,0 +1,1 @@
+Added a prototype of Cadent's resident process in Rust for Linux and Windows, and of its settings, setup and history windows as a process of their own, under `rust/`. Nothing in the shipped app changes.

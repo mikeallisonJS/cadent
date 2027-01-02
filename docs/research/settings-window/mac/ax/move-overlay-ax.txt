@@ -1,0 +1,15 @@
+Window (StandardWindow) title="Cadent — Settings" [Raise]
+  Group focusable
+    StaticText value="" focusable
+    Group (ApplicationGroup) title="Move overlay" focusable
+      StaticText value="Move overlay" focusable
+      StaticText value="Drag the pill to where you want it, then choose Done." focusable
+      Slider title="Overlay position" help="Arrow keys move the overlay" value="50% across, 100% down" focusable
+      Button title="Reset" focusable [Press]
+      Button title="Done" focusable [Press]
+  Button (CloseButton) [Press]
+  Button (FullScreenButton) help="this button also has an action to zoom the window" [Press,ZoomWindow,ShowMenu]
+    Group
+      Group
+  Button (MinimizeButton) [Press]
+  StaticText value="Cadent — Settings"

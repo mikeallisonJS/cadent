@@ -1,0 +1,37 @@
+application name='cadent-settings'
+  frame name='Cadent — Settings' [focusable focused enabled showing]
+    label [enabled showing]
+    page tab list name='Settings sections' [enabled showing]
+      page tab name='General' [focusable selected enabled showing selectable] actions=click
+      page tab name='Hotkeys' [focusable enabled showing selectable] actions=click
+      page tab name='Speech & cleanup' [focusable enabled showing selectable] actions=click
+      page tab name='Vocabulary & snippets' [focusable enabled showing selectable] actions=click
+      page tab name='App overrides' [focusable enabled showing selectable] actions=click
+      page tab name='History' [focusable enabled showing selectable] actions=click
+      page tab name='About' [focusable enabled showing selectable] actions=click
+    label name='General' [enabled showing]
+    label name='SETUP' [enabled showing]
+    label name='Setup' [enabled showing]
+    label name='Walk through microphone, model and hotkey again' [enabled showing]
+    button name='Run setup wizard' description='Walk through microphone, model and hotkey again' [focusable enabled showing] actions=click
+    label name='BASICS' [enabled showing]
+    label name='Start at login' [enabled showing]
+    label name='Run Cadent when you sign in' [enabled showing]
+    check box name='Start at login' description='Run Cadent when you sign in' [focusable enabled showing] actions=click
+    label name='Microphone' [enabled showing]
+    label name='Which input device dictation records from' [enabled showing]
+    label name='Capture retargets to the new device on the next dictation' [enabled showing]
+    combo box name='Microphone' description='Which input device dictation records from' [focusable enabled showing] actions=click
+      label name='System default' [enabled showing]
+    label name='Say something to check it' [enabled showing]
+    label name='The bars follow your voice' [enabled showing]
+    progress bar name='Microphone level' [enabled showing] value=0 in 0..100
+    label name='Theme' [enabled showing]
+    label name="Follows your desktop's colour scheme" [enabled showing]
+    combo box name='Theme' description="Follows your desktop's colour scheme" [focusable enabled showing] actions=click
+      label name='Follow system' [enabled showing]
+    label name='SESSION' [enabled showing]
+    label name='Support' [enabled showing]
+    label name="Wayland session on KDE Plasma — Portal support: your desktop owns the hotkey, Cadent won't learn on its own which apps need pasting, and there's no overlay." [enabled showing]
+
+# 35 elements: 1 (unnamed) label, 1 application, 1 button, 1 check box, 2 combo box, 1 frame, 20 label, 7 page tab, 1 page tab list, 1 progress bar

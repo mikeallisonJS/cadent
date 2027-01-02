@@ -1,0 +1,34 @@
+application name='cadent-settings'
+  frame name='Cadent — Settings' [focusable focused enabled showing]
+    label [enabled showing]
+    page tab list name='Settings sections' [enabled showing]
+      page tab name='General' [focusable enabled showing selectable] actions=click
+      page tab name='Hotkeys' [focusable selected enabled showing selectable] actions=click
+      page tab name='Speech & cleanup' [focusable enabled showing selectable] actions=click
+      page tab name='Vocabulary & snippets' [focusable enabled showing selectable] actions=click
+      page tab name='App overrides' [focusable enabled showing selectable] actions=click
+      page tab name='History' [focusable enabled showing selectable] actions=click
+      page tab name='About' [focusable enabled showing selectable] actions=click
+    label name='Hotkeys' [enabled showing]
+    label name="Your desktop owns this shortcut. Cadent asked for the chord below; change it in your desktop's shortcut settings, not here." [enabled showing]
+    label name="Your config.json names a chord a desktop shortcut can't use, so Cadent is asking for its default this session. The file is left as it is." [enabled showing]
+    label name='Dictation hotkey' [enabled showing]
+    label name="Click, then press the keys you'll tap or hold to dictate" [enabled showing]
+    label name='Ctrl+Super+Space' [enabled showing]
+    label name='Hotkey mode' [enabled showing]
+    label name='Held, tapped, or either: a tap latches, a hold releases' [enabled showing]
+    label name='The hotkey listener restarts when you change this' [enabled showing]
+    combo box name='Hotkey mode' description='Held, tapped, or either: a tap latches, a hold releases' [focusable enabled showing] actions=click
+      label name='Tap or hold' [enabled showing]
+    label name='Cleanup hotkey' [enabled showing]
+    label name='Click, then tap the keys that turn cleanup on or off' [enabled showing]
+    label name='Ctrl+Super+C' [enabled showing]
+    label name='Tell left from right' [enabled showing]
+    label name='Record the side you press — Right Ctrl rather than either Ctrl, Left Super rather than either Super' [enabled showing]
+    check box name='Tell left from right' description='Record the side you press — Right Ctrl rather than either Ctrl, Left Super rather than either Super' [focusable enabled showing] actions=click
+    label name='Minimum hold' [enabled showing]
+    label name='Shorter presses are discarded rather than dictated' [enabled showing]
+    label name='The hotkey listener restarts when you change this' [enabled showing]
+    spin button name='Minimum hold' description='Shorter presses are discarded rather than dictated — in ms' [focusable editable enabled showing single_line] value=200 in 0..2000
+
+# 32 elements: 1 (unnamed) label, 1 application, 1 check box, 1 combo box, 1 frame, 19 label, 7 page tab, 1 page tab list, 1 spin button

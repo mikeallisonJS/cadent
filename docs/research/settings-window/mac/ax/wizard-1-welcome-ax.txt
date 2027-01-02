@@ -1,0 +1,15 @@
+Window (StandardWindow) title="Cadent — Setup" [Raise]
+  Group focusable
+    StaticText value="" focusable
+    StaticText value="Welcome to Cadent" focusable
+    StaticText value="Step 1 of 5" focusable
+    StaticText value="Hold a key, speak, release — Cadent types what you said. Everything runs on this Mac; nothing you dictate is uploaded." focusable
+    StaticText value="" focusable
+    Button title="Back" focusable disabled [Press]
+    Button title="Next" focusable [Press]
+  Button (CloseButton) [Press]
+  Button (FullScreenButton) help="this button also has an action to zoom the window" [Press,ZoomWindow,ShowMenu]
+    Group
+      Group
+  Button (MinimizeButton) [Press]
+  StaticText value="Cadent — Setup"

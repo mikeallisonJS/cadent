@@ -1,0 +1,15 @@
+Window "Cadent — Setup" focusable [Window,Transform]
+  Text "Microphone & basics"
+  Text "Step 2 of 5"
+  Text "Microphone"
+  Text "Which input device dictation records from"
+  ComboBox "Microphone" value='System default' focusable [Selection,Value,ExpandCollapse]
+  Text "Say something to check it"
+  Text "The bars follow your voice"
+  Custom ""
+  Text "Start with Windows"
+  Text "Run Cadent when you sign in"
+  CheckBox "Start with Windows" toggle=Off focusable [Toggle]
+  Text ""
+  Button "Back" focusable [Invoke]
+  Button "Next" focusable [Invoke]

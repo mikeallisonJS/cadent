@@ -1,0 +1,18 @@
+Window "Cadent — Settings" focusable [Window,Transform]
+  Tab "Settings sections" [Selection]
+    TabItem "General" focusable [SelectionItem]
+    TabItem "Hotkeys" focusable [SelectionItem]
+    TabItem "Speech & cleanup" focusable [SelectionItem]
+    TabItem "Vocabulary & snippets" focusable [SelectionItem]
+    TabItem "App overrides" focusable [SelectionItem]
+    TabItem "History" focusable [SelectionItem]
+    TabItem "About" selected focusable [SelectionItem]
+  Text "About"
+  Text "Cadent 0.0.0"
+  Text "Dictation that runs on this PC. Nothing you say is uploaded."
+  Text "BUILT WITH"
+  Image "#MadeWithSlint"
+  Text "Version 1.19.1
+https://slint.dev/"
+  Text "Cadent's windows are drawn with Slint. Everything else Cadent is built with is listed, with its licence, in the licences folder beside the program."
+  Button "Open the licences folder" focusable [Invoke]

@@ -1,0 +1,6 @@
+Window "Cadent — History" focusable [Window,Transform]
+  Group "Delete all history"
+    Text "Delete all history"
+    Text "Delete every dictation from history? This cannot be undone."
+    Button "Cancel" focusable [Invoke]
+    Button "Delete all" focusable [Invoke]
