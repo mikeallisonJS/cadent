@@ -11,7 +11,7 @@ import sys
 import gi
 
 gi.require_version("Atspi", "2.0")
-from gi.repository import Atspi, GLib
+from gi.repository import Atspi, GLib  # noqa: E402
 
 pid, seconds = int(sys.argv[1]), float(sys.argv[2])
 POLITENESS = {0: "none", 1: "polite", 2: "assertive"}

@@ -568,6 +568,40 @@ fn settings_for_a_first_start(
     (raw, changed)
 }
 
+/// Today's Cadent on Linux names a microphone as PortAudio does
+/// (`HDA Intel PCH: ALC898 Analog (hw:0,0)`, `pulse`) and this app as ALSA
+/// describes it (`HDA Intel PCH, ALC898 Analog`, `PulseAudio Sound Server`).
+/// The chosen one is renamed where it can be found here, and otherwise left
+/// to the default, and either way it is said.
+#[cfg(target_os = "linux")]
+fn microphone_as_named_here(
+    mut raw: serde_json::Map<String, Value>,
+    mut changed: Vec<String>,
+) -> (serde_json::Map<String, Value>, Vec<String>) {
+    use crate::platform::linux::{todays_microphone_here, Microphone};
+    let Some(name) = raw
+        .get("input_device")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+    else {
+        return (raw, changed);
+    };
+    match todays_microphone_here(&name, &crate::audio::input_devices()) {
+        Microphone::Same => {}
+        Microphone::Named(here) => {
+            changed.push(format!("The microphone '{name}' is '{here}' here."));
+            raw.insert("input_device".into(), Value::String(here));
+        }
+        Microphone::Default(why) => {
+            changed.push(format!(
+                "The microphone '{name}' {why}, so the default one is used."
+            ));
+            raw.insert("input_device".into(), Value::Null);
+        }
+    }
+    (raw, changed)
+}
+
 /// Build everything in `staging`, then move it into `to`: the two word
 /// files and the history first and `config.json` last, so that a start that
 /// was cut short finds no settings and does it again from the beginning.
@@ -612,6 +646,8 @@ fn arrive(from: &Path, to: &Path, staging: &Path, stamp: &str) -> Result<Arrival
             Part::Settings => match object(&from.join(name)) {
                 Some(raw) => {
                     let (settings, changed) = settings_for_a_first_start(raw, from, to);
+                    #[cfg(target_os = "linux")]
+                    let (settings, changed) = microphone_as_named_here(settings, changed);
                     arrival.brought.push(count(settings.len(), "setting", "settings"));
                     arrival.changed.extend(changed);
                     store::write_atomically(&staging.join(name), &store::to_text(&settings))
@@ -1137,6 +1173,92 @@ mod tests {
         assert_eq!(arrival.changed.len(), 2);
         assert!(!f.to.join("config.json").exists() && !f.to.join("history.db").exists());
         assert!(f.to.join("vocabulary.json").exists() && f.to.join(MARKER).exists());
+    }
+
+    /// Every value today's Linux build can have written (`cadent/config.py`,
+    /// `cadent/platform/keycodes.py` and `cadent/platform/linux/__init__.py`)
+    /// arrives as something this app runs with.
+    #[test]
+    fn what_todays_linux_build_writes_arrives_as_something_that_works() {
+        let (from, to) = (Path::new("/old"), Path::new("/new"));
+        let arrives = |key: &str, value: Value| {
+            let mut raw = serde_json::Map::new();
+            raw.insert(key.to_string(), value);
+            settings_for_a_first_start(raw, from, to)
+        };
+        for chord in [
+            "<ctrl>+<cmd>",
+            "<ctrl>+<shift>+<alt>",
+            "<ctrl>+<cmd>+space",
+            "<ctrl>+<cmd>+c",
+            "<lctrl>+<rshift>+a",
+            "<ctrl_l>+<alt_r>+f9",
+            "<shift_r>+<cmd_l>+7",
+            "<rcmd>+f24",
+            "f13",
+        ] {
+            let (kept, changed) = arrives("hotkey", json!(chord));
+            assert_eq!(kept.get("hotkey"), Some(&json!(chord)), "{chord}");
+            assert!(changed.is_empty(), "{chord}: {changed:?}");
+        }
+        for (device, expected) in [("auto", "auto"), ("cpu", "cpu"), ("cuda", "auto")] {
+            assert_eq!(
+                arrives("stt_device", json!(device)).0.get("stt_device"),
+                Some(&json!(expected))
+            );
+        }
+        for runtime in ["auto", "cpu"] {
+            assert!(arrives("llm_runtime", json!(runtime)).1.is_empty());
+        }
+        for method in [
+            "type",
+            "clipboard",
+            "clipboard-no-restore",
+            "notify-only",
+            "sendinput",
+        ] {
+            let (kept, changed) = arrives("injection_method", json!(method));
+            assert!(changed.is_empty());
+            let cfg = crate::config::parse(&Value::Object(kept));
+            assert!(
+                crate::config::INJECTION_STRATEGIES.contains(&cfg.injection_method.as_deref().unwrap_or("")),
+                "{method}"
+            );
+        }
+        for (engine, model, expected) in [
+            ("faster-whisper", "tiny.en", "parakeet-tdt-0.6b-v2"),
+            ("faster-whisper", "distil-small.en", "parakeet-tdt-0.6b-v2"),
+            ("parakeet", "parakeet-tdt-0.6b-v2", "parakeet-tdt-0.6b-v2"),
+        ] {
+            let mut raw = serde_json::Map::new();
+            raw.insert("stt_engine".into(), json!(engine));
+            raw.insert("stt_model".into(), json!(model));
+            let (kept, _) = settings_for_a_first_start(raw, from, to);
+            assert_eq!(kept.get("stt_model"), Some(&json!(expected)), "{model}");
+            assert_eq!(kept.get("stt_engine"), Some(&json!("parakeet")));
+        }
+        let rule = json!([{"process": "org.kde.konsole", "strategy": "clipboard", "paste_chord": "ctrl+shift+v", "learned": true}]);
+        let (kept, _) = arrives("app_overrides", rule.clone());
+        let cfg = crate::config::parse(&Value::Object(kept));
+        assert_eq!(cfg.app_overrides[0].process, "org.kde.konsole");
+        assert_eq!(cfg.app_overrides[0].paste_chord, "ctrl+shift+v");
+    }
+
+    /// Scratch XDG folders alone keep a run away from the real home: with an
+    /// absolute `XDG_DATA_HOME`, today's folder is looked for under it and
+    /// `HOME` is not even asked for.
+    #[test]
+    fn an_absolute_xdg_data_home_is_where_linux_looks_and_home_is_never_read() {
+        let (var, asked) = looked_up(&[("XDG_DATA_HOME", "/scratch/data"), ("HOME", "/home/a")]);
+        assert_eq!(
+            first_start_source(System::Linux, &var),
+            Some(PathBuf::from("/scratch/data/Cadent"))
+        );
+        assert!(
+            !asked.borrow().iter().any(|name| name == "HOME"),
+            "{:?}",
+            asked.borrow()
+        );
     }
 
     #[test]

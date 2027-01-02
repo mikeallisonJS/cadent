@@ -475,6 +475,58 @@ impl Autostart for XdgAutostart {
     }
 }
 
+/// What became of a microphone today's Cadent had chosen.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Microphone {
+    /// This app lists it under the same name.
+    Same,
+    /// It is this one here.
+    Named(String),
+    /// It is not one this app can name, for this reason.
+    Default(&'static str),
+}
+
+/// A microphone as today's Cadent stored it, found among `here`, the names
+/// this app lists. Today's names are PortAudio's: a hardware device is
+/// `<card>: <device> (hw:C,D)`, and an ALSA plugin goes by its short name.
+/// This app's are ALSA's descriptions: `<card>, <device>`, and a sentence
+/// for a plugin. `default` and `sysdefault` are the default under another
+/// name, and so is a converter plugin, which is no microphone.
+pub fn todays_microphone_here(todays: &str, here: &[String]) -> Microphone {
+    if here.iter().any(|name| name == todays) {
+        return Microphone::Same;
+    }
+    let plugin = match todays {
+        "pipewire" => Some("PipeWire Sound Server"),
+        "pulse" => Some("PulseAudio Sound Server"),
+        "jack" => Some("JACK Audio Connection Kit"),
+        _ => None,
+    };
+    if let Some(described) = plugin {
+        return match here.iter().find(|name| name.as_str() == described) {
+            Some(name) => Microphone::Named(name.clone()),
+            None => Microphone::Default("isn't offered here"),
+        };
+    }
+    if matches!(todays, "default" | "sysdefault") {
+        return Microphone::Default("is the system's default");
+    }
+    let hardware = todays
+        .rsplit_once(" (hw:")
+        .filter(|(_, address)| address.ends_with(')'))
+        .and_then(|(named, _)| named.split_once(": "));
+    match hardware {
+        Some((card, device)) => {
+            let described = format!("{card}, {device}");
+            match here.iter().find(|name| **name == described) {
+                Some(name) => Microphone::Named(name.clone()),
+                None => Microphone::Default("isn't connected"),
+            }
+        }
+        None => Microphone::Default("isn't one this app lists"),
+    }
+}
+
 /// Physical cores, as `/proc/cpuinfo` pairs packages with core ids.
 pub fn physical_cores() -> Option<usize> {
     let text = std::fs::read_to_string("/proc/cpuinfo").ok()?;
@@ -804,6 +856,47 @@ mod tests {
         assert_eq!(heard_knock(b"settings"), None);
         assert_eq!(heard_knock(b"settings \n"), None);
         assert_eq!(heard_knock(b"quit\n"), None);
+    }
+
+    #[test]
+    fn a_microphone_today_named_is_found_under_this_apps_name_for_it() {
+        let here: Vec<String> = [
+            "Default ALSA Output (currently PipeWire Media Server)",
+            "HDA Intel PCH, ALC898 Analog",
+            "PipeWire Sound Server",
+            "PulseAudio Sound Server",
+            "Rate Converter Plugin Using Speex Resampler",
+        ]
+        .map(String::from)
+        .to_vec();
+        let found = |name: &str| todays_microphone_here(name, &here);
+        assert_eq!(
+            found("HDA Intel PCH: ALC898 Analog (hw:0,0)"),
+            Microphone::Named("HDA Intel PCH, ALC898 Analog".into())
+        );
+        assert_eq!(
+            found("pipewire"),
+            Microphone::Named("PipeWire Sound Server".into())
+        );
+        assert_eq!(
+            found("pulse"),
+            Microphone::Named("PulseAudio Sound Server".into())
+        );
+        assert_eq!(found("PipeWire Sound Server"), Microphone::Same);
+        assert_eq!(found("default"), Microphone::Default("is the system's default"));
+        assert_eq!(
+            found("sysdefault"),
+            Microphone::Default("is the system's default")
+        );
+        assert_eq!(
+            found("Blue Yeti: USB Audio (hw:2,0)"),
+            Microphone::Default("isn't connected")
+        );
+        assert_eq!(found("jack"), Microphone::Default("isn't offered here"));
+        assert_eq!(
+            found("speexrate"),
+            Microphone::Default("isn't one this app lists")
+        );
     }
 
     #[test]

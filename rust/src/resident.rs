@@ -576,6 +576,8 @@ struct App {
     pill_preview: bool,
     /// Where a click on the notification now showing leads, if anywhere.
     notice_leads_to: std::cell::RefCell<Option<String>>,
+    /// When to say that the desktop's permission is still owed, once.
+    permission_notice_due: Option<Instant>,
 }
 
 /// What changed between two readings of `config.json`, by what has to be
@@ -644,6 +646,25 @@ impl App {
     fn toast_leading_to(&self, pane: &str, title: &str, body: &str, tone: Tone) {
         self.toast(title, body, tone);
         self.notice_leads_to.replace(Some(pane.to_string()));
+    }
+
+    /// A start with setup already finished has no wizard to ask the desktop
+    /// for its permission, which is how settings brought from today's Cadent
+    /// arrive: that app's grant is under its own id and does not come with
+    /// them. So a permission still owed a few seconds after the start is
+    /// said once, in a notice that leads to Settings, where the banner asks.
+    fn say_permission_owed(&mut self) {
+        if !self
+            .permission_notice_due
+            .is_some_and(|due| Instant::now() >= due)
+        {
+            return;
+        }
+        self.permission_notice_due = None;
+        if self.hotkey_ok && !self.focused_app.permission_granted() {
+            crate::info!("permission: still owed after the start; said so");
+            self.toast_leading_to("general", PERMISSION_OWED.0, PERMISSION_OWED.1, Tone::Warning);
+        }
     }
 
     fn standing(&self) -> Standing {
@@ -1577,7 +1598,7 @@ impl App {
     /// How long the loop may sleep before something it owns comes due.
     fn next_wake(&self, poll: Duration) -> Duration {
         let now = Instant::now();
-        [self.pill_due, self.recording_until]
+        [self.pill_due, self.recording_until, self.permission_notice_due]
             .into_iter()
             .flatten()
             .map(|due| due.saturating_duration_since(now))
@@ -1593,6 +1614,15 @@ fn dead_microphone_hint(audio: &[f32], on_a_mac: bool) -> Option<&'static str> {
     (on_a_mac && !audio.is_empty() && audio.iter().all(|sample| *sample == 0.0))
         .then_some(facts::MAC_MICROPHONE_HINT)
 }
+
+/// How long a desktop gets to answer for a grant it already holds before
+/// the start says that one is owed. A restore token is honoured in well
+/// under a second.
+const PERMISSION_NOTICE_AFTER: Duration = Duration::from_secs(5);
+const PERMISSION_OWED: (&str, &str) = (
+    "Cadent — your desktop's permission is needed",
+    "Cadent can't hear its shortcut or type for you until your desktop allows it. Choose \"Ask my desktop\" in Cadent's tray menu, or click here and use the button in Settings.",
+);
 
 fn empty_report() -> Report {
     Report {
@@ -1903,6 +1933,7 @@ fn run_loop() -> i32 {
         setup_owed: false,
         pill_preview: false,
         notice_leads_to: std::cell::RefCell::new(None),
+        permission_notice_due: None,
         policy: Policy::new(cfg.show_overlay),
         data_dir,
         cfg,
@@ -1947,6 +1978,9 @@ fn run_loop() -> i32 {
         app.open_window(Window::Wizard, "");
     } else {
         app.lead_to_the_permission();
+        if cfg!(target_os = "linux") && app.permission_poll {
+            app.permission_notice_due = Some(Instant::now() + PERMISSION_NOTICE_AFTER);
+        }
         app.ensure_speech();
         app.reconcile_cleanup();
     }
@@ -1958,6 +1992,7 @@ fn run_loop() -> i32 {
             Err(RecvTimeoutError::Timeout) => {
                 app.pill_timer();
                 app.max_utterance();
+                app.say_permission_owed();
                 if app.permission_poll {
                     app.refresh();
                 }
@@ -1973,6 +2008,7 @@ fn run_loop() -> i32 {
         }
         app.pill_timer();
         app.max_utterance();
+        app.say_permission_owed();
     }
     crate::info!("quitting");
     app.windows.close_all();

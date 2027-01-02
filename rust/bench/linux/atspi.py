@@ -11,7 +11,7 @@ import time
 import gi
 
 gi.require_version("Atspi", "2.0")
-from gi.repository import Atspi
+from gi.repository import Atspi  # noqa: E402
 
 STATES = ("FOCUSABLE", "FOCUSED", "CHECKED", "SELECTED", "EXPANDABLE", "EXPANDED", "EDITABLE", "ENABLED",
           "SHOWING", "SELECTABLE", "MULTI_LINE", "SINGLE_LINE", "READ_ONLY")

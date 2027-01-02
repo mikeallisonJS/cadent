@@ -445,4 +445,20 @@ if want v3; then NAME=v3; echo "=== Parakeet v3, fetched and run on the processo
   quit
   [ -d "$S/models-v3" ] || { mkdir -p "$S/models-v3"; mv "$D/models/transcribe-cpp/"*v3* "$S/models-v3/" 2>/dev/null; }; fi
 
+if want arrived; then NAME=arrived; echo "=== a first start that brings settings from a made-up Cadent folder (bench/todays_folder.py)"
+  REPO=$(cd "$H/../../.." && pwd); OLD=$S/todays-folder-behave; case "$OLD" in *scratch*) rm -rf "$OLD";; esac
+  (cd "$REPO" && env -u WAYLAND_DISPLAY -u DISPLAY -u DBUS_SESSION_BUS_ADDRESS XDG_SESSION_TYPE=tty "${CADENT_PY:-$REPO/.venv/bin/python}" rust/bench/todays_folder.py "$OLD" >/dev/null)
+  sed -i 's/"cleanup_mode": true/"cleanup_mode": false/; s/"stt_model": "[^"]*"/"stt_model": "parakeet-tdt_ctc-110m"/; s/"stt_device": "[^"]*"/"stt_device": "cpu"/' "$OLD/config.json"
+  BEFORE=$(cd "$OLD" && find . -type f | sort | xargs sha256sum | sha256sum)
+  rm -rf "$D"; mkdir -p "$D/models"; ln -s "$S/data-pkg/models/transcribe-cpp" "$D/models/transcribe-cpp"
+  B=$(cat "$OUT/notices.log" 2>/dev/null | wc -l)
+  start env CADENT_BRING_OVER_FROM="$OLD" CADENT_FAKE_MIC="$S/clips/jfk.wav" CADENT_ONLY_APP=nothing-at-all; ready; sleep 7
+  said 'first start' 400
+  echo "windows: $(window | wc -l); setup_complete: $(grep -c '"setup_complete": true' "$D/config.json"); autostart in config.json: $(grep -c '"autostart"' "$D/config.json"); login entries: $(ls "$XDG_CONFIG_HOME/autostart" 2>/dev/null | wc -l); permission notices: $(said 'permission: still owed' | wc -l)"
+  tail -n +$((B + 1)) "$OUT/notices.log" | grep 'came with you' | awk '{ print "the notice, as the service got it (" length($0) " characters with its title): " $0 }' | cut -c1-520
+  hold 1.5; sleep 6; said 'dictation: audio_s' 200; quit
+  : > "$D/cadent-rs.log"; start env CADENT_BRING_OVER_FROM="$OLD" CADENT_ONLY_APP=nothing-at-all; ready; sleep 2
+  echo "a second start: $(said 'first start' | wc -l) 'first start' lines; windows: $(window | wc -l)"; quit
+  [ "$BEFORE" = "$(cd "$OLD" && find . -type f | sort | xargs sha256sum | sha256sum)" ] && echo "the made-up folder hashes as before" || echo "the made-up folder CHANGED"; fi
+
 kill $N $R $X 2>/dev/null

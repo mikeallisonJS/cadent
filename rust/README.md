@@ -3622,6 +3622,66 @@ test driver, every character, and a dictation typed by the resident process, whi
 the virtual keyboard by itself (`typing through the compositor's virtual keyboard`). GNOME
 is not installed.
 
+### Settings that come across, and the cleanup floor
+
+The two decisions of 2027-01-01 (above, under "Two decisions"), checked on seven. Every run
+was on a scratch data folder with the source named by `CADENT_BRING_OVER_FROM`: a folder
+made by `bench/todays_folder.py`. The installed Cadent's folder was not read, listed or
+touched in any way.
+
+- **Where today's app keeps things on Linux**, from `cadent/config.py`: one folder,
+  `platformdirs.user_data_dir("Cadent", appauthor=False)`, which is `$XDG_DATA_HOME/Cadent`
+  or `~/.local/share/Cadent`. Settings, vocabulary, snippets, history, models, the CUDA
+  pack, portal tokens, the lock and the log are all in it; nothing of these is under
+  `~/.config` but the login entry. `bring_over::todays_folder` looks in the same place, with
+  one difference: a relative `XDG_DATA_HOME` is ignored, as the XDG specification says,
+  where `platformdirs` uses it. A packaged preview's own folder is `…/Cadent Rust`. A plain
+  build's folder is today's, and then nothing is brought (same folder).
+- **Scratch XDG variables alone.** With an absolute `XDG_DATA_HOME` the source is looked for
+  under it and `HOME` is never asked for
+  (`an_absolute_xdg_data_home_is_where_linux_looks_and_home_is_never_read`). With only
+  `XDG_CONFIG_HOME`, `XDG_CACHE_HOME` or `XDG_RUNTIME_DIR` pointed at scratch the real
+  folder would be read, so a test sets `CADENT_DATA_DIR`, which turns the search off
+  altogether. Every script under `bench/linux` and `packaging` that starts the resident
+  app sets it or `--data-dir`, and `nest.sh` sets an absolute scratch `XDG_DATA_HOME` as
+  well; none needed a fix.
+- **End to end** (`nest.sh linux/arrive.sh`, and `behave.sh arrived` on the X11 tier): 29
+  settings, 2 terms, 1 snippet and 3 dictations came across; no wizard opened; speech and
+  cleanup loaded on the GTX 1060 and a clip was dictated; `autostart` and `paused` were
+  absent from the new `config.json` and no login entry was written; a second start with
+  `hotkey` changed by hand brought nothing and kept it; a start on an empty folder with no
+  source opened the wizard and wrote no marker; the made-up folder's five files hashed the
+  same before and after; nothing was left running.
+- **Values that differ on Linux.** Today's Linux build writes chords in `keycodes.py`'s
+  grammar, `stt_device` `auto`/`cuda`/`cpu`, `llm_runtime` `auto`/`cpu`, four injection
+  methods and the `sendinput` alias, and desktop ids in overrides; all arrive as something
+  this app runs with (`what_todays_linux_build_writes_arrives_as_something_that_works`).
+  `cuda` becomes Automatic and is said. There is no ydotool or wtype choice in today's
+  settings. **The microphone was the one that did not carry**: today's app names it as
+  PortAudio does (`HDA Intel PCH: ALC898 Analog (hw:0,0)`, `pipewire`, `default`), this one
+  as ALSA describes it (`HDA Intel PCH, ALC898 Analog`, `PipeWire Sound Server`). At the
+  first start on Linux the name is now found under this app's name for it, or set to the
+  default when it is not there, and either is said
+  (`platform::linux::todays_microphone_here`; `cadent microphones` lists this app's names).
+- **A grant with no wizard.** Settings that arrive with setup finished skip the wizard,
+  and the desktop's permission does not come with them: today's is under today's app id.
+  The tray said "permission needed" and offered "Ask my desktop", and the window's banner
+  had the button, but nothing told a person who only pressed the shortcut. Now a start on
+  Wayland with setup finished and the permission still owed five seconds in says so once,
+  in a notice that leads to Settings (`arrive.sh`: the notice, the tray entry and the
+  banner, after a bring-over). X11 needs no permission and says nothing.
+- **The notice.** Title 36 characters, body at most 250. The stand-in service in
+  `behave.sh` received it whole, and Plasma 6.8.2's own service accepted the same words
+  from the real session (an id came back; it was closed again). With more than two changes
+  the body ends "And 1 more: see brought-over.json"; the whole list is in that file in the
+  data folder and in the log's `first start:` line. Nothing in the settings window shows it.
+- **"Cleanup must keep at least"** (`nest.sh linux/floor.sh`): a spin button with that
+  name and its description in the AT-SPI tree, 40 to 100. On the GTX 1060 with Qwen3 4B, a
+  clip that says a sentence twice came back as one sentence: kept 0.52, set aside at the
+  default 0.70, the words went in as spoken. The control was set to 40 through AT-SPI, and
+  the same process's next dictation took the shorter text. The model that first showed a
+  dropped clause (Llama 3.2 1B) is not in seven's scratch and was not downloaded.
+
 ### What seven showed to be wrong, and the fix
 
 - **A second launch did not bring the window forward on a real session.** A second launch
@@ -3656,6 +3716,9 @@ table), `src/platform/mod.rs` (one `mod` line). Everything else is in Linux-only
   `/var/log/pacman.log`.
 - Plasma's notification history holds one notice from the preview and KDE's own "remote
   control" notices for its sessions.
+- For the settings that come across: one notification with the arrival notice's words was
+  sent to the real session's service and closed six seconds later. Nothing else ran
+  outside the nested session, and nothing went wrong.
 
 ### Still by hand
 
@@ -3673,5 +3736,13 @@ table), `src/platform/mod.rs` (one `mod` line). Everything else is in Linux-only
 - **Sway or Hyprland**: a dictation typed into an application. niri stood in.
 - **GNOME**: the Reduced tier's pages, its text size and its high contrast in a real GNOME
   Shell, GTK's file dialog.
+- **The real first start**: the installed preview package started for the first time by
+  Mike, with his own Cadent settings beside it. What to see: the notice, and whether
+  Plasma's popup shows all of it; no wizard; the permission notice a few seconds later,
+  "Ask my desktop", and a dictation afterwards; his microphone chosen by its new name on
+  the General page; Start at login off; today's Cadent still running and its folder as it
+  was. No test here read his folder, so his own values have not been through it.
+- **A click on the permission notice** opening Settings: the notice is sent with the pane
+  it leads to, as the "learned" one is, and was not clicked here.
 - **A second person at the keyboard**: a key setting a chord in the desktop's shortcut
   editor, and a dictation spoken on purpose.

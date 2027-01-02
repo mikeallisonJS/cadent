@@ -9,6 +9,12 @@ fn driver(args: &[String]) -> Option<i32> {
     match args.first().map(String::as_str) {
         Some("leash") => Some(platform::linux::leash(pid())),
         Some("live") => Some(platform::live::run()),
+        Some("microphones") => {
+            for name in cadent::audio::input_devices() {
+                println!("{name}");
+            }
+            Some(0)
+        }
         Some("x11-shot") => Some(platform::live::x11_shot(
             args.get(1).map(String::as_str).unwrap_or(""),
             args.get(2).map(String::as_str).unwrap_or("shot.ppm"),

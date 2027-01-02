@@ -6,6 +6,7 @@
     python atspi_act.py press APP_NAME ROLE NAME      the first action of the element of ROLE named NAME
     python atspi_act.py fill APP_NAME ROLE NAME TEXT  put TEXT into the element of ROLE named NAME
     python atspi_act.py focus APP_NAME ROLE NAME      give that element the keyboard focus
+    python atspi_act.py value APP_NAME ROLE NAME N    read the element's value, and set it to N when N is given
 
 It only ever touches the accessibility bus of the session it is run in.
 """
@@ -16,7 +17,7 @@ import time
 import gi
 
 gi.require_version("Atspi", "2.0")
-from gi.repository import Atspi
+from gi.repository import Atspi  # noqa: E402
 
 
 def apps():
@@ -82,6 +83,11 @@ def main():
         print("set:", node.get_editable_text_iface().set_text_contents(sys.argv[4]))
     elif verb == "fill":
         print("fill:", node.get_editable_text_iface().set_text_contents(sys.argv[5]))
+    elif verb == "value":
+        value = node.get_value_iface()
+        if len(sys.argv) > 5:
+            print("value set:", value.set_current_value(float(sys.argv[5])))
+        print(f"value: {value.get_current_value():g} ({value.get_minimum_value():g} to {value.get_maximum_value():g})")
     elif verb == "focus":
         print("focus:", node.get_component_iface().grab_focus())
     else:
