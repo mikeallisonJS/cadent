@@ -1573,6 +1573,37 @@ pub fn run() -> i32 {
     platform::host(run_loop)
 }
 
+/// At the first start, bring a person's settings, words and history across
+/// from today's Cadent (`bring_over::first_start`). Before anything else
+/// reads or writes this app's folder, and never on a later start.
+fn settings_from_cadent(data_dir: &Path) -> Option<crate::bring_over::Arrival> {
+    use crate::bring_over::{first_start, first_start_source, System};
+    let var = |name: &str| {
+        std::env::var_os(name)
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+    };
+    let from = first_start_source(System::this(), &var);
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs())
+        .to_string();
+    let arrival = first_start(data_dir, from.as_deref(), &stamp)?;
+    match &arrival.rolled_back {
+        Some(why) => crate::warn!("first start: nothing was brought from Cadent: {why}"),
+        None => crate::info!(
+            "first start: brought from Cadent: {}; {}",
+            arrival.brought.join(", "),
+            if arrival.changed.is_empty() {
+                "nothing changed on the way".to_string()
+            } else {
+                arrival.changed.join(" ")
+            }
+        ),
+    }
+    Some(arrival)
+}
+
 fn run_loop() -> i32 {
     let data_dir = config::data_dir();
     let _ = std::fs::create_dir_all(&data_dir);
@@ -1590,6 +1621,7 @@ fn run_loop() -> i32 {
         return 0;
     }
     platform::keep_full_speed();
+    let arrival = settings_from_cadent(&data_dir);
     let (events, inbox) = channel::<Event>();
     watch_signals(events.clone());
     platform::on_asked({
@@ -1858,6 +1890,14 @@ fn run_loop() -> i32 {
         if app.hotkey_ok { "bound" } else { "unavailable" }
     );
     app.refresh();
+    if let Some(arrival) = &arrival {
+        let tone = if arrival.rolled_back.is_some() {
+            Tone::Warning
+        } else {
+            Tone::Information
+        };
+        app.toast(arrival.title(), &arrival.body(), tone);
+    }
     if app.needs_setup() {
         app.set_setup_owed(true);
         app.open_window(Window::Wizard, "");

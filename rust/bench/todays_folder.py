@@ -40,7 +40,7 @@ def main() -> int:
     model = folder / "models" / "llm" / "Qwen3-1.7B-Q4_K_M.gguf"
     store.set_many(
         {
-            "hotkey": "<ctrl>+<alt>+<f9>",
+            "hotkey": "<ctrl>+<alt>+f9",
             "cleanup_mode": True,
             "llm_model_path": str(model),
             "history_retention_days": 3650,

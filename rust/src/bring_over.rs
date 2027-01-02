@@ -363,6 +363,306 @@ pub fn bring(
         .collect())
 }
 
+/// The system whose folders are being talked about. A parameter, and not
+/// `cfg!`, so that each system's answer can be tested on any of them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum System {
+    Windows,
+    Mac,
+    Linux,
+}
+
+impl System {
+    pub fn this() -> System {
+        if cfg!(windows) {
+            System::Windows
+        } else if cfg!(target_os = "macos") {
+            System::Mac
+        } else {
+            System::Linux
+        }
+    }
+}
+
+/// Names a folder to bring from at the first start, in place of today's.
+/// For tests: it is the only way a run on a data folder of its own brings
+/// anything.
+pub const SOURCE_OVERRIDE: &str = "CADENT_BRING_OVER_FROM";
+/// Written in this app's folder once the first start has looked, so that it
+/// never looks again.
+pub const MARKER: &str = "brought-over.json";
+const STAGING: &str = ".bringing-over";
+/// What Windows shows of a notification's text, less a little.
+const NOTICE_ROOM: usize = 250;
+const TODAYS_NAME: &str = "Cadent";
+
+/// Where today's Cadent keeps its files on `system`: what `platformdirs`
+/// answers for `user_data_dir("Cadent", appauthor=False)`. `var` reads an
+/// environment variable as a path, or nothing when it is unset or empty.
+pub fn todays_folder(system: System, var: &dyn Fn(&str) -> Option<PathBuf>) -> Option<PathBuf> {
+    let base = match system {
+        System::Windows => {
+            var("LOCALAPPDATA").or_else(|| Some(var("USERPROFILE")?.join("AppData").join("Local")))?
+        }
+        System::Mac => var("HOME")?.join("Library").join("Application Support"),
+        System::Linux => var("XDG_DATA_HOME")
+            .filter(|dir| dir.is_absolute())
+            .or_else(|| Some(var("HOME")?.join(".local").join("share")))?,
+    };
+    Some(base.join(TODAYS_NAME))
+}
+
+/// The folder the first start brings from, or none. A run that was given a
+/// data folder of its own (`CADENT_DATA_DIR`, which `--data-dir` sets) is a
+/// test or a second copy: it is never pointed at today's real folder, and
+/// the variables that would locate that folder are not even read. Only
+/// `CADENT_BRING_OVER_FROM` gives such a run something to bring.
+pub fn first_start_source(system: System, var: &dyn Fn(&str) -> Option<PathBuf>) -> Option<PathBuf> {
+    if let Some(named) = var(SOURCE_OVERRIDE) {
+        return Some(named);
+    }
+    if var("CADENT_DATA_DIR").is_some() {
+        return None;
+    }
+    todays_folder(system, var)
+}
+
+/// What the first start brought, for the one notice that says so.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Arrival {
+    /// What came across, a phrase each: "31 settings", "2 terms".
+    pub brought: Vec<String>,
+    /// What was changed on the way, or left, and why. A sentence each.
+    pub changed: Vec<String>,
+    /// Set when nothing was brought because this folder could not be
+    /// written: everything was put back as it was.
+    pub rolled_back: Option<String>,
+}
+
+impl Arrival {
+    pub fn title(&self) -> &'static str {
+        if self.rolled_back.is_some() {
+            "Cadent — your settings could not be brought over"
+        } else {
+            "Cadent — your settings came with you"
+        }
+    }
+
+    /// The notice, in one paragraph, kept short: Windows shows 255
+    /// characters of one. The same words are in the log and in the marker.
+    pub fn body(&self) -> String {
+        if let Some(why) = &self.rolled_back {
+            return format!(
+                "Nothing was brought from Cadent and nothing here was changed ({why}). Cadent's own files are untouched. `cadent-speech bring-over` can try again."
+            );
+        }
+        let mut words = format!("Brought from Cadent: {}.", self.brought.join(", "));
+        for (said, change) in self.changed.iter().enumerate() {
+            let left = self.changed.len() - said;
+            let rest = format!(" And {left} more: see {MARKER}.");
+            let room = if left > 1 { rest.chars().count() } else { 0 };
+            if words.chars().count() + 1 + change.chars().count() + room > NOTICE_ROOM {
+                words.push_str(&rest);
+                break;
+            }
+            words.push(' ');
+            words.push_str(change);
+        }
+        words
+    }
+}
+
+/// The settings as this app should start with them, and what was changed.
+fn settings_for_a_first_start(
+    mut raw: serde_json::Map<String, Value>,
+    from: &Path,
+    to: &Path,
+) -> (serde_json::Map<String, Value>, Vec<String>) {
+    let mut changed = Vec::new();
+    // Start at login: today's Cadent still has its own entry, and this app
+    // registering a second would start both. Left off, and said.
+    if raw.remove("autostart") == Some(Value::Bool(true)) {
+        changed.push("Start at login is off here while Cadent still starts at login.".to_string());
+    }
+    // Paused is where the old app happened to be left, not a choice to carry.
+    raw.remove("paused");
+    // setup_complete comes across as it is: somebody who finished setup is
+    // not walked through it again. The speech model this engine needs is
+    // fetched at start when it is missing, with its own notice.
+    let text = |raw: &serde_json::Map<String, Value>, key: &str| {
+        raw.get(key).and_then(Value::as_str).map(str::to_string)
+    };
+    if let Some(model) = text(&raw, "stt_model") {
+        let nearest = if model.ends_with(".gguf") || model.contains("110m") {
+            model.clone()
+        } else if crate::models::is_multilingual(&model) {
+            "parakeet-tdt-0.6b-v3".to_string()
+        } else {
+            "parakeet-tdt-0.6b-v2".to_string()
+        };
+        if nearest != model {
+            changed.push(format!("Speech model '{model}' became Parakeet v2."));
+            raw.insert("stt_model".into(), Value::String(nearest));
+        }
+    }
+    if raw.contains_key("stt_engine") {
+        raw.insert("stt_engine".into(), Value::String("parakeet".into()));
+    }
+    for (key, what) in [("stt_device", "speech"), ("llm_runtime", "cleanup")] {
+        if let Some(runtime) = text(&raw, key).filter(|r| r != "auto" && r != "cpu") {
+            changed.push(format!("The {what} runtime '{runtime}' became Automatic."));
+            raw.insert(key.into(), Value::String("auto".into()));
+        }
+    }
+    for (key, what) in [("hotkey", "dictation"), ("cleanup_hotkey", "cleanup")] {
+        if let Some(chord) = text(&raw, key).filter(|chord| crate::keys::parse_combo(chord).is_err()) {
+            changed.push(format!("The {what} hotkey '{chord}' became the usual one."));
+            raw.remove(key);
+        }
+    }
+    if let Some(model) = text(&raw, "llm_model_path") {
+        if let Ok(inside) = Path::new(&model).strip_prefix(from) {
+            raw.insert(
+                "llm_model_path".into(),
+                Value::String(to.join(inside).to_string_lossy().into_owned()),
+            );
+            if raw.get("cleanup_mode") == Some(&Value::Bool(true)) && !to.join(inside).is_file() {
+                changed.push("The cleanup model downloads again.".to_string());
+            }
+        }
+    }
+    (raw, changed)
+}
+
+/// Build everything in `staging`, then move it into `to`: the two word
+/// files and the history first and `config.json` last, so that a start that
+/// was cut short finds no settings and does it again from the beginning.
+fn arrive(from: &Path, to: &Path, staging: &Path, stamp: &str) -> Result<Arrival, String> {
+    let _ = std::fs::remove_dir_all(staging);
+    std::fs::create_dir_all(staging).map_err(|e| e.to_string())?;
+    let mut arrival = Arrival::default();
+    let mut ready: Vec<&str> = Vec::new();
+    for found in survey(from) {
+        let name = found.part.file();
+        match found.part {
+            Part::Models => {}
+            Part::Vocabulary | Part::Snippets => match std::fs::read(from.join(name)) {
+                Ok(bytes) => {
+                    std::fs::write(staging.join(name), bytes).map_err(|e| e.to_string())?;
+                    ready.push(name);
+                    arrival.brought.push(found.what);
+                }
+                Err(e) => arrival.changed.push(format!(
+                    "The {} could not be read and was left ({e}).",
+                    found.part.name()
+                )),
+            },
+            Part::History => {
+                let snapshot = staging.join(name).to_string_lossy().into_owned();
+                match read_only(&from.join(name)).and_then(|old| {
+                    old.execute("VACUUM INTO ?1", [&snapshot])
+                        .map_err(|e| e.to_string())
+                }) {
+                    Ok(_) => {
+                        ready.push(name);
+                        arrival.brought.push(found.what);
+                    }
+                    Err(e) => {
+                        let _ = std::fs::remove_file(staging.join(name));
+                        arrival
+                            .changed
+                            .push(format!("The history could not be read and was left ({e})."));
+                    }
+                }
+            }
+            Part::Settings => match object(&from.join(name)) {
+                Some(raw) => {
+                    let (settings, changed) = settings_for_a_first_start(raw, from, to);
+                    arrival.brought.push(count(settings.len(), "setting", "settings"));
+                    arrival.changed.extend(changed);
+                    store::write_atomically(&staging.join(name), &store::to_text(&settings))
+                        .map_err(|e| e.to_string())?;
+                }
+                None => arrival.changed.push(
+                    "Cadent's config.json could not be read, so this app starts with its own settings."
+                        .to_string(),
+                ),
+            },
+        }
+    }
+    ready.extend(staging.join("config.json").is_file().then_some("config.json"));
+    place(staging, to, &ready, stamp)?;
+    let _ = std::fs::remove_dir_all(staging);
+    Ok(arrival)
+}
+
+/// Move the staged files into place, all of them or none: when one cannot
+/// be moved, the ones already moved are taken out again and whatever they
+/// displaced is put back.
+fn place(staging: &Path, to: &Path, names: &[&str], stamp: &str) -> Result<(), String> {
+    let aside = |name: &str| to.join(format!("{name}.before-bring-over-{stamp}"));
+    let mut placed: Vec<&str> = Vec::new();
+    let moved = names.iter().try_for_each(|name| {
+        let target = to.join(name);
+        if target.exists() {
+            std::fs::rename(&target, aside(name))?;
+        }
+        std::fs::rename(staging.join(name), &target)?;
+        placed.push(name);
+        Ok::<(), std::io::Error>(())
+    });
+    if let Err(e) = moved {
+        for name in placed {
+            let _ = std::fs::remove_file(to.join(name));
+        }
+        for name in names {
+            if aside(name).exists() && !to.join(name).exists() {
+                let _ = std::fs::rename(aside(name), to.join(name));
+            }
+        }
+        return Err(e.to_string());
+    }
+    Ok(())
+}
+
+/// Bring a person's settings, words and history from today's Cadent, once,
+/// at the first start of this app, without asking. Mike, 2027-01-01: "I
+/// think we should migrate the existing settings every time without user
+/// input"; read here as every user, with no prompt, once.
+///
+/// It runs only when this folder has no `config.json` and no marker, and
+/// `from` holds something of Cadent's. `from` is only read. What it leaves
+/// behind in `to` is either everything it brought and the marker, or, when
+/// this folder could not be written, the marker alone. Returns what to tell
+/// the person, or nothing when it did not run.
+pub fn first_start(to: &Path, from: Option<&Path>, stamp: &str) -> Option<Arrival> {
+    let from = from?;
+    if to.join(MARKER).exists() || to.join("config.json").exists() || same_folder(from, to) {
+        return None;
+    }
+    if !survey(from).iter().any(|found| found.part != Part::Models) {
+        return None;
+    }
+    let staging = to.join(STAGING);
+    let arrival = arrive(from, to, &staging, stamp).unwrap_or_else(|why| {
+        let _ = std::fs::remove_dir_all(&staging);
+        Arrival {
+            rolled_back: Some(why),
+            ..Arrival::default()
+        }
+    });
+    let record = serde_json::json!({
+        "_comment": "Written once, when this app first started and looked for settings from Cadent. While this file is here it never looks again.",
+        "when": stamp,
+        "from": from.to_string_lossy(),
+        "brought": arrival.brought,
+        "changed": arrival.changed,
+        "rolled_back": arrival.rolled_back,
+    });
+    let _ = store::write_atomically(&to.join(MARKER), &store::to_text(record.as_object()?));
+    Some(arrival)
+}
+
 const USAGE: &str = "usage: cadent-speech bring-over --from FOLDER [--to FOLDER] \
 [--only settings,vocabulary,snippets,history,models] [--apply]
 Lists what FOLDER holds and what would be brought into this app's data folder.
@@ -532,6 +832,295 @@ mod tests {
              INSERT INTO dictations (ts, raw_text, mode) VALUES (10.0, 'first', 'raw'), (20.0, 'second', 'raw');",
         )
         .unwrap();
+    }
+
+    type Asked = std::rc::Rc<std::cell::RefCell<Vec<String>>>;
+
+    fn looked_up(given: &[(&str, &str)]) -> (impl Fn(&str) -> Option<PathBuf>, Asked) {
+        let asked = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let given: Vec<(String, PathBuf)> = given
+            .iter()
+            .map(|(k, v)| (k.to_string(), PathBuf::from(v)))
+            .collect();
+        let seen = asked.clone();
+        let var = move |name: &str| {
+            seen.borrow_mut().push(name.to_string());
+            given
+                .iter()
+                .find(|(key, _)| key == name)
+                .map(|(_, value)| value.clone())
+        };
+        (var, asked)
+    }
+
+    #[test]
+    fn todays_folder_is_where_todays_app_keeps_it_on_each_system() {
+        let (var, _) = looked_up(&[("LOCALAPPDATA", "C:/Users/a/AppData/Local"), ("HOME", "/home/a")]);
+        assert_eq!(
+            todays_folder(System::Windows, &var),
+            Some(PathBuf::from("C:/Users/a/AppData/Local").join("Cadent"))
+        );
+        assert_eq!(
+            todays_folder(System::Mac, &var),
+            Some(PathBuf::from("/home/a/Library/Application Support/Cadent"))
+        );
+        assert_eq!(
+            todays_folder(System::Linux, &var),
+            Some(PathBuf::from("/home/a/.local/share/Cadent"))
+        );
+        let (var, _) = looked_up(&[("USERPROFILE", "C:/Users/a")]);
+        assert_eq!(
+            todays_folder(System::Windows, &var),
+            Some(
+                PathBuf::from("C:/Users/a")
+                    .join("AppData")
+                    .join("Local")
+                    .join("Cadent")
+            )
+        );
+        assert_eq!(todays_folder(System::Mac, &var), None);
+        let xdg = if cfg!(windows) { "C:/data" } else { "/data" };
+        let (var, _) = looked_up(&[("XDG_DATA_HOME", xdg), ("HOME", "/home/a")]);
+        assert_eq!(
+            todays_folder(System::Linux, &var),
+            Some(PathBuf::from(xdg).join("Cadent"))
+        );
+        let (var, _) = looked_up(&[("XDG_DATA_HOME", "relative/data"), ("HOME", "/home/a")]);
+        assert_eq!(
+            todays_folder(System::Linux, &var),
+            Some(PathBuf::from("/home/a/.local/share/Cadent"))
+        );
+    }
+
+    #[test]
+    fn a_run_on_a_data_folder_of_its_own_never_looks_for_todays_real_folder() {
+        for system in [System::Windows, System::Mac, System::Linux] {
+            let (var, asked) = looked_up(&[
+                ("CADENT_DATA_DIR", "/scratch/data"),
+                ("LOCALAPPDATA", "C:/Users/a/AppData/Local"),
+                ("USERPROFILE", "C:/Users/a"),
+                ("HOME", "/home/a"),
+                ("XDG_DATA_HOME", "/home/a/.local/share"),
+            ]);
+            assert_eq!(first_start_source(system, &var), None);
+            assert_eq!(
+                *asked.borrow(),
+                [SOURCE_OVERRIDE, "CADENT_DATA_DIR"],
+                "{system:?}"
+            );
+        }
+        let f = folders("own-folder");
+        an_old_folder(&f);
+        assert_eq!(first_start(&f.to, None, "T"), None);
+        assert!(everything_in(&f.to).is_empty());
+    }
+
+    #[test]
+    fn only_the_override_gives_such_a_run_something_to_bring_and_a_plain_run_gets_todays() {
+        let (var, _) = looked_up(&[
+            (SOURCE_OVERRIDE, "/scratch/old"),
+            ("CADENT_DATA_DIR", "/scratch/data"),
+        ]);
+        assert_eq!(
+            first_start_source(System::Linux, &var),
+            Some(PathBuf::from("/scratch/old"))
+        );
+        let (var, _) = looked_up(&[("HOME", "/home/a")]);
+        assert_eq!(
+            first_start_source(System::Mac, &var),
+            Some(PathBuf::from("/home/a/Library/Application Support/Cadent"))
+        );
+    }
+
+    fn a_set_up_cadent(f: &Folders) {
+        an_old_folder(f);
+        write(
+            &f.from.join("config.json"),
+            json!({
+                "_comment": "kept",
+                "hotkey": "<ctrl>+<alt>+d",
+                "cleanup_hotkey": "<ctrl>+<nonsense>",
+                "autostart": true,
+                "paused": true,
+                "setup_complete": true,
+                "stt_engine": "faster-whisper",
+                "stt_model": "distil-small.en",
+                "stt_device": "cuda",
+                "llm_runtime": "cpu",
+                "cleanup_mode": true,
+                "llm_model_path": f.from.join("models/llm/small.gguf").to_string_lossy(),
+                "app_overrides": [{"process": "code.exe", "strategy": "clipboard", "learned": true}],
+                "a_key_this_app_does_not_know": 7,
+            }),
+        );
+    }
+
+    #[test]
+    fn the_first_start_brings_settings_words_and_history_and_leaves_cadents_folder_as_it_was() {
+        let f = folders("first-start");
+        a_set_up_cadent(&f);
+        let before = everything_in(&f.from);
+        let arrival = first_start(&f.to, Some(&f.from), "T").unwrap();
+        assert_eq!(everything_in(&f.from), before);
+        assert_eq!(arrival.rolled_back, None);
+        assert_eq!(
+            arrival.brought,
+            ["11 settings", "2 terms", "1 snippet", "2 dictations"]
+        );
+
+        let config = store::read_raw(&f.to.join("config.json")).unwrap();
+        assert_eq!(config["hotkey"], "<ctrl>+<alt>+d");
+        assert_eq!(config["setup_complete"], true);
+        assert_eq!(config["app_overrides"][0]["process"], "code.exe");
+        assert_eq!(config["a_key_this_app_does_not_know"], 7);
+        assert_eq!(config["_comment"], "kept");
+        assert_eq!(config["llm_runtime"], "cpu");
+        for left in ["autostart", "paused", "cleanup_hotkey"] {
+            assert!(!config.contains_key(left), "{left}");
+        }
+        assert_eq!(config["stt_model"], "parakeet-tdt-0.6b-v2");
+        assert_eq!(config["stt_engine"], "parakeet");
+        assert_eq!(config["stt_device"], "auto");
+        assert_eq!(
+            Path::new(config["llm_model_path"].as_str().unwrap()),
+            f.to.join("models/llm/small.gguf")
+        );
+        assert!(
+            !f.to.join("models").exists(),
+            "no model is copied at a first start"
+        );
+        let parsed = crate::config::parse(&Value::Object(config));
+        assert!(!parsed.autostart && !parsed.paused && parsed.setup_complete);
+        assert_eq!(
+            parsed.cleanup_hotkey,
+            crate::config::Config::default().cleanup_hotkey
+        );
+
+        let said = arrival.changed.join("\n");
+        for part in [
+            "Start at login is off here",
+            "'distil-small.en' became Parakeet v2",
+            "speech runtime 'cuda' became Automatic",
+            "cleanup hotkey '<ctrl>+<nonsense>' became the usual one",
+            "cleanup model downloads again",
+        ] {
+            assert!(said.contains(part), "{part}\n{said}");
+        }
+        assert_eq!(arrival.changed.len(), 5);
+        assert!(arrival
+            .body()
+            .starts_with("Brought from Cadent: 11 settings, 2 terms, 1 snippet, 2 dictations."));
+        assert!(arrival.body().chars().count() <= 250, "{}", arrival.body());
+        assert!(
+            arrival.body().ends_with(" more: see brought-over.json."),
+            "{}",
+            arrival.body()
+        );
+        let few = Arrival {
+            brought: vec!["29 settings".into()],
+            changed: vec!["Speech model 'distil-small.en' became Parakeet v2.".into()],
+            rolled_back: None,
+        };
+        assert_eq!(
+            few.body(),
+            "Brought from Cadent: 29 settings. Speech model 'distil-small.en' became Parakeet v2."
+        );
+
+        assert!(std::fs::read_to_string(f.to.join("vocabulary.json"))
+            .unwrap()
+            .contains("Kubernetes"));
+        assert!(f.to.join("snippets.json").exists());
+        drop(History::open(&f.to.join("history.db")).unwrap());
+        assert_eq!(rows(&f.to.join("history.db")).len(), 2);
+        assert!(!f.to.join(STAGING).exists());
+        let marker = store::read_raw(&f.to.join(MARKER)).unwrap();
+        assert_eq!(marker["when"], "T");
+        assert_eq!(marker["brought"].as_array().unwrap().len(), 4);
+        assert_eq!(marker["rolled_back"], Value::Null);
+    }
+
+    #[test]
+    fn it_happens_once_and_a_later_start_or_a_reset_setting_is_never_written_over() {
+        let f = folders("once");
+        a_set_up_cadent(&f);
+        assert!(first_start(&f.to, Some(&f.from), "1").is_some());
+        write(&f.to.join("config.json"), json!({"hotkey": "<ctrl>+<alt>+r"}));
+        let after = everything_in(&f.to);
+        assert_eq!(first_start(&f.to, Some(&f.from), "2"), None);
+        assert_eq!(everything_in(&f.to), after);
+        std::fs::remove_file(f.to.join("config.json")).unwrap();
+        assert_eq!(first_start(&f.to, Some(&f.from), "3"), None);
+        assert!(!f.to.join("config.json").exists());
+    }
+
+    #[test]
+    fn a_folder_that_has_settings_already_or_a_source_with_nothing_of_cadents_is_left_alone() {
+        let f = folders("already");
+        a_set_up_cadent(&f);
+        write(&f.to.join("config.json"), json!({"hotkey": "<ctrl>+<alt>+r"}));
+        let before = everything_in(&f.to);
+        assert_eq!(first_start(&f.to, Some(&f.from), "T"), None);
+        assert_eq!(everything_in(&f.to), before);
+
+        let g = folders("nothing-there");
+        assert_eq!(first_start(&g.to, Some(&g.from), "T"), None);
+        assert_eq!(
+            first_start(&g.to, Some(&g.root.join("no-such-folder")), "T"),
+            None
+        );
+        std::fs::write(g.from.join("models/llm/only.gguf"), b"GGUF").unwrap();
+        assert_eq!(first_start(&g.to, Some(&g.from), "T"), None);
+        assert!(everything_in(&g.to).is_empty());
+        assert_eq!(first_start(&g.from, Some(&g.from), "T"), None);
+    }
+
+    #[test]
+    fn what_cannot_be_read_is_left_and_said_and_the_rest_still_comes() {
+        let f = folders("unreadable");
+        a_set_up_cadent(&f);
+        std::fs::write(f.from.join("config.json"), "{not json").unwrap();
+        std::fs::write(f.from.join("history.db"), "not a database").unwrap();
+        let arrival = first_start(&f.to, Some(&f.from), "T").unwrap();
+        assert_eq!(arrival.rolled_back, None);
+        assert_eq!(arrival.brought, ["2 terms", "1 snippet"]);
+        assert_eq!(arrival.changed.len(), 2);
+        assert!(!f.to.join("config.json").exists() && !f.to.join("history.db").exists());
+        assert!(f.to.join("vocabulary.json").exists() && f.to.join(MARKER).exists());
+    }
+
+    #[test]
+    fn a_first_start_that_cannot_finish_puts_everything_back_and_says_so_once() {
+        let f = folders("rolled-back");
+        a_set_up_cadent(&f);
+        std::fs::write(f.to.join("history.db"), "what was here").unwrap();
+        let in_the_way = f.to.join("history.db.before-bring-over-T");
+        std::fs::create_dir_all(in_the_way.join("kept")).unwrap();
+        let old = everything_in(&f.from);
+        let arrival = first_start(&f.to, Some(&f.from), "T").unwrap();
+        assert!(arrival.rolled_back.is_some());
+        assert!(arrival.brought.is_empty());
+        assert!(arrival
+            .body()
+            .starts_with("Nothing was brought from Cadent and nothing here was changed"));
+        assert_eq!(
+            arrival.title(),
+            "Cadent — your settings could not be brought over"
+        );
+        assert_eq!(
+            std::fs::read_to_string(f.to.join("history.db")).unwrap(),
+            "what was here"
+        );
+        for name in ["config.json", "vocabulary.json", "snippets.json", STAGING] {
+            assert!(!f.to.join(name).exists(), "{name}");
+        }
+        assert_eq!(everything_in(&f.from), old);
+        assert_eq!(
+            store::read_raw(&f.to.join(MARKER)).unwrap()["rolled_back"]
+                .as_str()
+                .map(str::is_empty),
+            Some(false)
+        );
+        assert_eq!(first_start(&f.to, Some(&f.from), "U"), None);
     }
 
     #[test]
