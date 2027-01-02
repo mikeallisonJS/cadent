@@ -188,6 +188,7 @@ fn tab_reaches_every_control_on_the_speech_page_with_advanced_open() {
             "download",
             "cleanup_mode",
             "llm_model_path",
+            "cleanup_min_kept",
             "advanced",
             "stt_device",
             "llm_runtime"

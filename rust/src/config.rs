@@ -156,6 +156,10 @@ pub struct Config {
     pub cleanup_hotkey: String,
     pub llm_model_path: String,
     pub llm_max_tokens: u64,
+    /// The least a cleanup may keep of what was said, fillers and stutters
+    /// aside, before it is set aside for the words as spoken. Not a key of
+    /// today's app: see `cleanup.rs`.
+    pub cleanup_min_kept: f64,
     pub llm_runtime: String,
     pub injection_method: Option<String>,
     pub app_overrides: Vec<AppOverride>,
@@ -202,6 +206,7 @@ impl Default for Config {
             cleanup_hotkey: "<ctrl>+<shift>+<alt>".into(),
             llm_model_path: default_llm_model_path(&data_dir()),
             llm_max_tokens: 1024,
+            cleanup_min_kept: crate::cleanup::DEFAULT_MIN_KEPT,
             llm_runtime: "auto".into(),
             injection_method: None,
             app_overrides: default_overrides(),
@@ -452,6 +457,12 @@ pub fn parse(raw: &Value) -> Config {
     if let Some(v) = string(raw, "llm_model_path") {
         cfg.llm_model_path = v;
     }
+    if let Some(v) = number(raw, "cleanup_min_kept") {
+        let (least, most) = crate::cleanup::MIN_KEPT_RANGE;
+        if (least..=most).contains(&v) {
+            cfg.cleanup_min_kept = v;
+        }
+    }
     if let Some(v) = unsigned(raw, "llm_max_tokens") {
         cfg.llm_max_tokens = v;
     }
@@ -503,6 +514,7 @@ impl Config {
             "cleanup_hotkey": self.cleanup_hotkey,
             "llm_model_path": self.llm_model_path,
             "llm_max_tokens": self.llm_max_tokens,
+            "cleanup_min_kept": self.cleanup_min_kept,
             "llm_runtime": self.llm_runtime,
             "injection_method": injection,
             "app_overrides": self.overrides_to_raw(),
@@ -652,6 +664,24 @@ mod tests {
             let plist = format!("<key>CadentDataFolder</key><string>{unsafe_name}</string>");
             assert_eq!(data_folder_named_in(&plist), None, "{unsafe_name:?}");
         }
+    }
+
+    #[test]
+    fn the_cleanup_floor_is_taken_between_todays_and_everything_and_reported_outside() {
+        use crate::cleanup::DEFAULT_MIN_KEPT;
+        assert_eq!(parse(&json!({})).cleanup_min_kept, DEFAULT_MIN_KEPT);
+        assert_eq!(parse(&json!({"cleanup_min_kept": 0.4})).cleanup_min_kept, 0.4);
+        assert_eq!(parse(&json!({"cleanup_min_kept": 1})).cleanup_min_kept, 1.0);
+        for unusable in [json!(0.39), json!(1.01), json!(70), json!("most"), json!(true)] {
+            let raw = json!({ "cleanup_min_kept": unusable });
+            assert_eq!(parse(&raw).cleanup_min_kept, DEFAULT_MIN_KEPT, "{unusable}");
+            let found = issues(&raw, "type");
+            assert_eq!(found.len(), 1, "{unusable}");
+            assert_eq!(found[0].field, "cleanup_min_kept");
+            assert_eq!(found[0].used, DEFAULT_MIN_KEPT.to_string());
+        }
+        assert!(issues(&json!({"cleanup_min_kept": 0.85}), "type").is_empty());
+        assert!(issues(&json!({}), "type").is_empty());
     }
 
     #[test]

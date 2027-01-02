@@ -5,6 +5,14 @@
 //! a generation still running, a crash, the deadline, an answer that is not
 //! plausibly the same utterance) the raw text is what gets inserted, and
 //! nothing is said about it.
+//!
+//! One rule is not today's. Today's guard lets a cleanup keep as few as four
+//! words in ten of what was heard, which let a model drop a whole clause. On
+//! 2027-01-01 Mike said: "let's raise the floor, but allow a setting for it".
+//! The floor here is `cleanup_min_kept`, and it is measured against what was
+//! said once the fillers and stutters a cleanup is meant to remove are left
+//! out, so that removing them costs nothing. Set to today's 0.4 it can never
+//! refuse what today's rule accepts, and the guard is today's again.
 
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
@@ -23,6 +31,15 @@ const WORD_RATIO_RANGE: (f64, f64) = (0.4, 1.5);
 const MAX_NOVEL_FRACTION: f64 = 0.2;
 const SHORT_INPUT_WORDS: usize = 3;
 const FILLERS: [&str; 5] = ["um", "uh", "like", "okay", "so"];
+
+/// Today's floor: a cleanup may be as short as 0.4 of the words heard.
+pub const TODAYS_MIN_KEPT: f64 = 0.4;
+/// This app's, unless `config.json` says otherwise. The table it was chosen
+/// from is in `docs/research/rust-parity.md`.
+pub const DEFAULT_MIN_KEPT: f64 = 0.70;
+/// What the setting may be: from today's rule to "remove nothing but fillers
+/// and stutters".
+pub const MIN_KEPT_RANGE: (f64, f64) = (TODAYS_MIN_KEPT, 1.0);
 const ASCII_PUNCTUATION: &str = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~";
 
 pub fn system_prompt(no_think: bool) -> String {
@@ -105,8 +122,37 @@ pub fn sequence_ratio(a: &[String], b: &[String]) -> f64 {
     2.0 * matched as f64 / total as f64
 }
 
-/// True when the cleanup is plausibly the same utterance, only cleaner.
-pub fn diff_guard_ok(raw: &str, cleaned: &str) -> bool {
+/// How many words were said, once what a cleanup is asked to remove is left
+/// out: the filler words, and a word said twice running.
+fn said_once(words: &[String]) -> usize {
+    let mut count = 0;
+    let mut last: Option<&str> = None;
+    for word in words {
+        if FILLERS.contains(&word.as_str()) || last == Some(word.as_str()) {
+            continue;
+        }
+        count += 1;
+        last = Some(word);
+    }
+    count
+}
+
+/// The words a cleanup wrote, as a share of the words that were said once
+/// fillers and stutters are left out. Never less than the plain share of
+/// words kept, since leaving words out of the count can only shrink what it
+/// is measured against. Where nothing was said but fillers it is 1.
+pub fn kept_share(raw: &str, cleaned: &str) -> f64 {
+    let (input, output) = (norm_words(raw), norm_words(cleaned));
+    match said_once(&input) {
+        0 => 1.0,
+        said => output.len() as f64 / said as f64,
+    }
+}
+
+/// True when the cleanup is plausibly the same utterance, only cleaner, and
+/// keeps at least `min_kept` of what was said (`kept_share`). Everything but
+/// that last test is today's rule.
+pub fn diff_guard_ok(raw: &str, cleaned: &str, min_kept: f64) -> bool {
     let (input, output) = (norm_words(raw), norm_words(cleaned));
     if output.is_empty() {
         return false;
@@ -127,7 +173,7 @@ pub fn diff_guard_ok(raw: &str, cleaned: &str) -> bool {
         return false;
     }
     let ratio = output.len() as f64 / input.len() as f64;
-    (WORD_RATIO_RANGE.0..=WORD_RATIO_RANGE.1).contains(&ratio)
+    (WORD_RATIO_RANGE.0..=WORD_RATIO_RANGE.1).contains(&ratio) && kept_share(raw, cleaned) >= min_kept
 }
 
 /// The hard deadline for one cleanup: about twice what a warm CPU takes.
@@ -180,7 +226,13 @@ pub trait Cleaner: Send + Sync {
 }
 
 /// One cleanup under the safety contract, over whatever generator is given.
-pub fn clean_with(generator: &dyn Generator, raw: &str, no_think: bool, max_tokens: u32) -> String {
+pub fn clean_with(
+    generator: &dyn Generator,
+    raw: &str,
+    no_think: bool,
+    max_tokens: u32,
+    min_kept: f64,
+) -> String {
     if raw.trim().is_empty() {
         return raw.to_string();
     }
@@ -192,7 +244,14 @@ pub fn clean_with(generator: &dyn Generator, raw: &str, no_think: bool, max_toke
         cleanup_timeout(words),
     );
     match answer.map(|text| tidy(&text)) {
-        Ok(cleaned) if !cleaned.is_empty() && diff_guard_ok(raw, &cleaned) => cleaned,
+        Ok(cleaned) if !cleaned.is_empty() && diff_guard_ok(raw, &cleaned, min_kept) => cleaned,
+        Ok(cleaned) if !cleaned.is_empty() => {
+            crate::info!(
+                "cleanup: the answer was set aside by the guard (kept {:.2} of what was said, floor {min_kept:.2}); the words as spoken were used",
+                kept_share(raw, &cleaned)
+            );
+            raw.to_string()
+        }
         _ => raw.to_string(),
     }
 }
@@ -268,16 +327,20 @@ mod tests {
         ];
         for (answer, expected) in cases {
             let generator = Canned::new(answer);
-            assert_eq!(clean_with(&generator, RAW, false, 1024), expected, "{answer:?}");
+            assert_eq!(
+                clean_with(&generator, RAW, false, 1024, TODAYS_MIN_KEPT),
+                expected,
+                "{answer:?}"
+            );
         }
     }
 
     #[test]
     fn the_model_is_sent_the_hardened_prompt_and_a_bounded_budget() {
         let generator = Canned::new(Ok("x"));
-        clean_with(&generator, RAW, false, 1024);
-        clean_with(&generator, RAW, true, 80);
-        clean_with(&generator, "  ", false, 1024);
+        clean_with(&generator, RAW, false, 1024, TODAYS_MIN_KEPT);
+        clean_with(&generator, RAW, true, 80, TODAYS_MIN_KEPT);
+        clean_with(&generator, "  ", false, 1024, TODAYS_MIN_KEPT);
         let asked = generator.asked.lock().unwrap();
         assert_eq!(asked.len(), 2);
         assert_eq!(asked[0].0, SYSTEM_PROMPT);
@@ -288,12 +351,85 @@ mod tests {
         assert_eq!(asked[1].2, 80);
     }
 
+    const JFK: &str = "And so, my fellow Americans, ask not what your country can do for you, ask what you can do for your country.";
+
+    #[test]
+    fn a_dropped_clause_is_refused_by_default_and_accepted_at_todays_floor() {
+        for shorter in [
+            "And so, my fellow Americans, ask what you can do for your country.",
+            "And so my fellow Americans, ask what you can do for your country.",
+        ] {
+            assert!(diff_guard_ok(JFK, shorter, TODAYS_MIN_KEPT), "{shorter}");
+            assert!(!diff_guard_ok(JFK, shorter, DEFAULT_MIN_KEPT), "{shorter}");
+        }
+        let dana =
+            "Send the contract to Dana, not to the whole team, and ask her to sign it, not just read it.";
+        assert!(!diff_guard_ok(
+            dana,
+            "Send the contract to Dana and ask her to sign it.",
+            DEFAULT_MIN_KEPT
+        ));
+        assert!(diff_guard_ok(JFK, JFK, 1.0));
+    }
+
+    #[test]
+    fn taking_out_fillers_and_stutters_costs_nothing_against_the_floor() {
+        let cases = [
+            (
+                "okay so like the the meeting is at three",
+                "The meeting is at three.",
+            ),
+            (
+                "um so I think we should uh ship it on friday",
+                "I think we should ship it on Friday.",
+            ),
+            (
+                "we need to to fix the the bug in the parser before before release",
+                "We need to fix the bug in the parser before release.",
+            ),
+        ];
+        for (raw, cleaned) in cases {
+            assert_eq!(kept_share(raw, cleaned), 1.0, "{raw}");
+            assert!(diff_guard_ok(raw, cleaned, 1.0), "{raw}");
+        }
+        assert_eq!(kept_share("um uh", "anything"), 1.0);
+    }
+
+    #[test]
+    fn the_floor_never_refuses_at_0_4_what_todays_rule_accepts() {
+        let vectors: Value = serde_json::from_str(include_str!("testdata/cleanup_parity.json")).unwrap();
+        for case in vectors["guard"].as_array().unwrap() {
+            let (raw, cleaned) = (case[0].as_str().unwrap(), case[1].as_str().unwrap());
+            let (heard, written) = (norm_words(raw), norm_words(cleaned));
+            if heard.is_empty() {
+                continue;
+            }
+            let plain = written.len() as f64 / heard.len() as f64;
+            assert!(
+                kept_share(raw, cleaned) >= plain.min(1.0),
+                "{raw:?} -> {cleaned:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_refused_cleanup_inserts_the_words_as_spoken() {
+        let shorter = "And so, my fellow Americans, ask what you can do for your country.";
+        let generator = Canned::new(Ok(shorter));
+        assert_eq!(clean_with(&generator, JFK, false, 1024, DEFAULT_MIN_KEPT), JFK);
+        assert_eq!(clean_with(&generator, JFK, false, 1024, TODAYS_MIN_KEPT), shorter);
+    }
+
     #[test]
     fn a_short_input_skips_the_shape_checks_but_not_the_novelty_check() {
-        assert!(diff_guard_ok("send it", "Send it."));
-        assert!(diff_guard_ok("one two three", "three two one"));
-        assert!(!diff_guard_ok("send it", "The capital of France is Paris."));
-        assert!(!diff_guard_ok("hello", ""));
+        assert!(diff_guard_ok("send it", "Send it.", DEFAULT_MIN_KEPT));
+        assert!(diff_guard_ok("one two three", "three two one", DEFAULT_MIN_KEPT));
+        assert!(!diff_guard_ok(
+            "send it",
+            "The capital of France is Paris.",
+            DEFAULT_MIN_KEPT
+        ));
+        assert!(!diff_guard_ok("hello", "", DEFAULT_MIN_KEPT));
     }
 
     /// Vectors written by today's app: 300 verdicts of the guard, 42 ratios
@@ -306,7 +442,7 @@ mod tests {
         for case in vectors["guard"].as_array().unwrap() {
             let (raw, cleaned) = (case[0].as_str().unwrap(), case[1].as_str().unwrap());
             assert_eq!(
-                diff_guard_ok(raw, cleaned),
+                diff_guard_ok(raw, cleaned, TODAYS_MIN_KEPT),
                 case[2].as_bool().unwrap(),
                 "{raw:?} -> {cleaned:?}"
             );

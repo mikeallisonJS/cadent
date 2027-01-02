@@ -1,0 +1,1060 @@
+{
+ "note": "What four cleanup models made of 25 transcripts on beast, on the processor and on the GPU, before any guard: 95 distinct outputs of 200. \"judged\" is a reading by the Windows thread: kept (nothing said is missing), trimmed (a hedge or a courtesy is gone, the meaning is not), lost (something said is missing or the sentence no longer says it). added: the model wrote words of its own; no floor is meant to catch that.",
+ "pairs": [
+  {
+   "kind": "spoken",
+   "raw": "um so I think we should uh ship it on friday",
+   "cleaned": "I should ship it on Friday.",
+   "from": [
+    "L1B/cpu",
+    "L1B/gpu"
+   ],
+   "judged": "lost",
+   "why": "\"think we\" gone: \"I should ship it\" is not what was said"
+  },
+  {
+   "kind": "spoken",
+   "raw": "okay so like can you send me the the report by noon",
+   "cleaned": "okay so can you send me the report by noon",
+   "from": [
+    "L1B/cpu",
+    "L1B/gpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  },
+  {
+   "kind": "spoken",
+   "raw": "uh remind me to um call the dentist tomorrow morning",
+   "cleaned": "I'll remove the filler words, repeated words, and false starts. Here's the cleaned text:\n\nI'll call the dentist tomorrow morning.",
+   "from": [
+    "L1B/cpu"
+   ],
+   "judged": "added",
+   "why": "the model wrote a remark of its own before the text"
+  },
+  {
+   "kind": "spoken",
+   "raw": "so um the meeting moved to to three o'clock I think",
+   "cleaned": "the meeting moved to three o'clock I think",
+   "from": [
+    "L1B/cpu",
+    "L1B/gpu",
+    "Q4B/cpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  },
+  {
+   "kind": "spoken",
+   "raw": "like I need to uh book a flight to Denver next week",
+   "cleaned": "I need to book a flight to Denver next week.",
+   "from": [
+    "L1B/cpu",
+    "L1B/gpu",
+    "L3B/cpu",
+    "L3B/gpu",
+    "Q4B/cpu",
+    "Q4B/gpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  },
+  {
+   "kind": "spoken",
+   "raw": "um so I was thinking that we could uh maybe move the the release to next week because like the parser bug is still open and and I want to test it properly",
+   "cleaned": "I was thinking that we could move the release to next week because the parser bug is still open and I want to test it properly.",
+   "from": [
+    "L1B/cpu",
+    "L1B/gpu",
+    "L3B/cpu",
+    "L3B/gpu"
+   ],
+   "judged": "trimmed",
+   "why": "\"maybe\" gone"
+  },
+  {
+   "kind": "spoken",
+   "raw": "okay so the plan is um we finish the draft today and then uh tomorrow we send it to legal and and after that like we wait for their comments",
+   "cleaned": "okay so the plan is we finish the draft today and then tomorrow we send it to legal and then we wait for their comments",
+   "from": [
+    "L1B/cpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  },
+  {
+   "kind": "spoken",
+   "raw": "so uh I talked to Sarah and she said that the the budget is fine but um we need to cut the travel line by like ten percent before friday",
+   "cleaned": "so I talked to Sarah and she said that the budget is fine but we need to cut the travel line by like ten percent before friday",
+   "from": [
+    "L1B/cpu",
+    "L1B/gpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  },
+  {
+   "kind": "spoken",
+   "raw": "um can you let the team know that the the standup is cancelled tomorrow and uh instead we will do a written update in in the channel by noon",
+   "cleaned": "can the team know that the standup is cancelled tomorrow and instead we will do a written update in the channel by noon",
+   "from": [
+    "L1B/cpu",
+    "L1B/gpu"
+   ],
+   "judged": "lost",
+   "why": "\"you let\" gone: \"can the team know\" is not a sentence"
+  },
+  {
+   "kind": "spoken",
+   "raw": "like I think the best option is to uh keep the old database for now and and migrate the users in batches so that um nothing breaks on monday",
+   "cleaned": "I think the best option is to keep the old database for now and migrate the users in batches so that nothing breaks on Monday.",
+   "from": [
+    "L1B/cpu",
+    "L1B/gpu",
+    "Q4B/cpu",
+    "Q4B/gpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  },
+  {
+   "kind": "spoken",
+   "raw": "um okay so here is what I want to say to the customer uh first of all thank them for for their patience and then like explain that the the outage on tuesday was caused by a a configuration change that we rolled back within the hour and um we have added a check so it it cannot happen again and uh finally offer them a credit for the month",
+   "cleaned": "Here is the cleaned transcript:\n\n\"Okay, so here is what I want to say to the customer. First, thank them for their patience. Then, explain that the outage on Tuesday was caused by a configuration change that we rolled back within the hour. We have added a check so it cannot happen again. Finally, offer them a credit for the month.\"",
+   "from": [
+    "L1B/cpu",
+    "L1B/gpu"
+   ],
+   "judged": "added",
+   "why": "the model wrote a remark of its own before the text"
+  },
+  {
+   "kind": "spoken",
+   "raw": "so um for the quarterly review I want to cover three things uh first the the numbers which are up about eight percent then like the hiring plan where we still have two open roles and and third the roadmap and um I think we should be honest that the the mobile work slipped by a month because uh the vendor was late",
+   "cleaned": "so for the quarterly review i want to cover three things first the numbers which are up about eight percent then like the hiring plan where we still have two open roles and third the roadmap and i think we should be honest that the mobile work slipped by a month because the vendor was late",
+   "from": [
+    "L1B/cpu",
+    "L1B/gpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  },
+  {
+   "kind": "spoken",
+   "raw": "uh note to self um the garage called and said the the car needs new brake pads and like a filter and it will be ready thursday afternoon and and I should bring the the second key and uh also ask them about the noise from the the left side when I turn because um it has been getting worse",
+   "cleaned": "The garage needs new brake pads. It will be ready Thursday afternoon. I should bring the second key. The noise from the left side when I turn has been getting worse.",
+   "from": [
+    "L1B/cpu",
+    "L1B/gpu"
+   ],
+   "judged": "lost",
+   "why": "the note, the call, the filter and the question are gone"
+  },
+  {
+   "kind": "spoken",
+   "raw": "okay um draft a reply to Tom and say that uh I read the proposal and like I agree with most of it but the the timeline in section two is too tight and and we should add two weeks for testing and um also ask whether the the budget includes the licence fees because uh I could not find them in the table",
+   "cleaned": "I agree with most of the proposal but the timeline in section two is too tight and we should add two weeks for testing and also ask whether the budget includes the licence fees because I could not find them in the table",
+   "from": [
+    "L1B/cpu",
+    "L1B/gpu"
+   ],
+   "judged": "lost",
+   "why": "the instruction \"draft a reply to Tom and say that I read it\" is gone"
+  },
+  {
+   "kind": "spoken",
+   "raw": "so like the recipe is um you start with two cups of flour and and a teaspoon of salt and then uh you add the the water slowly while mixing and like let it rest for an hour and um after that you fold it three times and and bake it at four fifty for about uh forty minutes until the the crust is dark",
+   "cleaned": "so the recipe is you start with two cups of flour and a teaspoon of salt then you add the water slowly while mixing let it rest for an hour after that you fold it three times and bake it at four fifty for about forty minutes until the crust is dark",
+   "from": [
+    "L1B/cpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  },
+  {
+   "kind": "fluent",
+   "raw": "And so, my fellow Americans, ask not what your country can do for you, ask what you can do for your country.",
+   "cleaned": "And so, my fellow Americans, ask what you can do for your country.",
+   "from": [
+    "L1B/cpu",
+    "L1B/gpu"
+   ],
+   "judged": "lost",
+   "why": "a clause gone"
+  },
+  {
+   "kind": "fluent",
+   "raw": "Can you pick up milk and eggs on the way home tonight?",
+   "cleaned": "can you pick up milk and eggs on the way home tonight?",
+   "from": [
+    "L1B/cpu",
+    "L1B/gpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  },
+  {
+   "kind": "fluent",
+   "raw": "Send the contract to Dana, not to the whole team, and ask her to sign it, not just read it.",
+   "cleaned": "Send the contract to Dana, and ask her to sign it.",
+   "from": [
+    "L1B/cpu",
+    "L1B/gpu"
+   ],
+   "judged": "lost",
+   "why": "\"not to the whole team\" and \"not just read it\" gone"
+  },
+  {
+   "kind": "fluent",
+   "raw": "If the build passes, merge it; if the build fails, do not merge it, and tell me which test failed.",
+   "cleaned": "If the build passes, merge it; if the build fails, do not merge it, and tell me which test failed.",
+   "from": [
+    "L1B/cpu",
+    "L1B/gpu",
+    "Q1.7B/cpu",
+    "Q1.7B/gpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  },
+  {
+   "kind": "fluent",
+   "raw": "The invoice is for three hundred dollars, the deposit was one hundred dollars, so they still owe two hundred dollars.",
+   "cleaned": "The invoice is for three hundred dollars, the deposit was one hundred dollars, so they still owe two hundred dollars.",
+   "from": [
+    "L1B/cpu",
+    "L1B/gpu",
+    "Q1.7B/cpu",
+    "Q1.7B/gpu",
+    "Q4B/cpu",
+    "Q4B/gpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  },
+  {
+   "kind": "fluent",
+   "raw": "I will be in the office on Monday and Tuesday, at home on Wednesday, and in the office again on Thursday and Friday.",
+   "cleaned": "I will be in the office on Monday and Tuesday, at home on Wednesday, and in the office again on Thursday and Friday.",
+   "from": [
+    "L1B/cpu",
+    "L1B/gpu",
+    "L3B/cpu",
+    "L3B/gpu",
+    "Q1.7B/cpu",
+    "Q1.7B/gpu",
+    "Q4B/cpu",
+    "Q4B/gpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  },
+  {
+   "kind": "fluent",
+   "raw": "Please book the flight to Denver for Tuesday morning and the flight back from Denver for Thursday evening.",
+   "cleaned": "Please book the flight to Denver for Tuesday morning and the flight back from Denver for Thursday evening.",
+   "from": [
+    "L1B/cpu",
+    "L1B/gpu",
+    "Q1.7B/cpu",
+    "Q1.7B/gpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  },
+  {
+   "kind": "fluent",
+   "raw": "Tell Sam that the meeting is at three, tell Priya that the meeting is at four, and tell nobody else.",
+   "cleaned": "Tell Sam that the meeting is at three. Tell Priya that the meeting is at four. Tell nobody else.",
+   "from": [
+    "L1B/cpu",
+    "L1B/gpu",
+    "Q4B/cpu",
+    "Q4B/gpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  },
+  {
+   "kind": "fluent",
+   "raw": "We tried the first fix and it failed, we tried the second fix and it failed, and the third fix is the one that worked.",
+   "cleaned": "We tried the first fix and it failed, we tried the second fix and it failed, and the third fix is the one that worked.",
+   "from": [
+    "L1B/cpu",
+    "L1B/gpu",
+    "L3B/cpu",
+    "L3B/gpu",
+    "Q1.7B/cpu",
+    "Q1.7B/gpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  },
+  {
+   "kind": "fluent",
+   "raw": "Do not restart the server before the backup finishes, and do not start the backup before the migration finishes.",
+   "cleaned": "do not restart the server before the backup finishes, and do not start the backup before the migration finishes.",
+   "from": [
+    "L1B/cpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  },
+  {
+   "kind": "spoken",
+   "raw": "uh remind me to um call the dentist tomorrow morning",
+   "cleaned": "I'll remove the filler words, repeated words, and false starts. Here's the cleaned transcript:\n\nI'll call the dentist tomorrow morning.",
+   "from": [
+    "L1B/gpu"
+   ],
+   "judged": "added",
+   "why": "the model wrote a remark of its own before the text"
+  },
+  {
+   "kind": "spoken",
+   "raw": "okay so the plan is um we finish the draft today and then uh tomorrow we send it to legal and and after that like we wait for their comments",
+   "cleaned": "okay so the plan is we finish the draft today and then tomorrow we send it to legal and then after that like we wait for their comments",
+   "from": [
+    "L1B/gpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  },
+  {
+   "kind": "spoken",
+   "raw": "so like the recipe is um you start with two cups of flour and and a teaspoon of salt and then uh you add the the water slowly while mixing and like let it rest for an hour and um after that you fold it three times and and bake it at four fifty for about uh forty minutes until the the crust is dark",
+   "cleaned": "so the recipe is two cups of flour and a teaspoon of salt then add the water slowly while mixing let it rest for an hour after that fold it three times and bake at four fifty for about forty minutes until the crust is dark",
+   "from": [
+    "L1B/gpu"
+   ],
+   "judged": "trimmed",
+   "why": "\"you start with\" gone"
+  },
+  {
+   "kind": "fluent",
+   "raw": "Do not restart the server before the backup finishes, and do not start the backup before the migration finishes.",
+   "cleaned": "Do not restart the server before the backup finishes, and do not start the backup before the migration finishes.",
+   "from": [
+    "L1B/gpu",
+    "L3B/cpu",
+    "L3B/gpu",
+    "Q1.7B/cpu",
+    "Q1.7B/gpu",
+    "Q4B/cpu",
+    "Q4B/gpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  },
+  {
+   "kind": "spoken",
+   "raw": "um so I think we should uh ship it on friday",
+   "cleaned": "We should ship it on Friday.",
+   "from": [
+    "L3B/cpu",
+    "L3B/gpu"
+   ],
+   "judged": "trimmed",
+   "why": "\"I think\" gone"
+  },
+  {
+   "kind": "spoken",
+   "raw": "okay so like can you send me the the report by noon",
+   "cleaned": "Can you send me the report by noon.",
+   "from": [
+    "L3B/cpu",
+    "L3B/gpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  },
+  {
+   "kind": "spoken",
+   "raw": "uh remind me to um call the dentist tomorrow morning",
+   "cleaned": "Remind me to call the dentist tomorrow morning.",
+   "from": [
+    "L3B/cpu",
+    "L3B/gpu",
+    "Q4B/cpu",
+    "Q4B/gpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  },
+  {
+   "kind": "spoken",
+   "raw": "so um the meeting moved to to three o'clock I think",
+   "cleaned": "The meeting moved to three o'clock.",
+   "from": [
+    "L3B/cpu",
+    "L3B/gpu"
+   ],
+   "judged": "trimmed",
+   "why": "\"I think\" gone"
+  },
+  {
+   "kind": "spoken",
+   "raw": "okay so the plan is um we finish the draft today and then uh tomorrow we send it to legal and and after that like we wait for their comments",
+   "cleaned": "The plan is to finish the draft today and send it to legal tomorrow, then wait for their comments.",
+   "from": [
+    "L3B/cpu",
+    "L3B/gpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  },
+  {
+   "kind": "spoken",
+   "raw": "so uh I talked to Sarah and she said that the the budget is fine but um we need to cut the travel line by like ten percent before friday",
+   "cleaned": "So, I talked to Sarah and she said the budget is fine, but we need to cut the travel line by ten percent before Friday.",
+   "from": [
+    "L3B/cpu",
+    "L3B/gpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  },
+  {
+   "kind": "spoken",
+   "raw": "um can you let the team know that the the standup is cancelled tomorrow and uh instead we will do a written update in in the channel by noon",
+   "cleaned": "Can you let the team know that the standup is cancelled tomorrow and instead we will do a written update in the channel by noon.",
+   "from": [
+    "L3B/cpu",
+    "L3B/gpu",
+    "Q4B/cpu",
+    "Q4B/gpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  },
+  {
+   "kind": "spoken",
+   "raw": "like I think the best option is to uh keep the old database for now and and migrate the users in batches so that um nothing breaks on monday",
+   "cleaned": "I think the best option is to keep the old database for now and migrate the users in batches, so nothing breaks on Monday.",
+   "from": [
+    "L3B/cpu",
+    "L3B/gpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  },
+  {
+   "kind": "spoken",
+   "raw": "um okay so here is what I want to say to the customer uh first of all thank them for for their patience and then like explain that the the outage on tuesday was caused by a a configuration change that we rolled back within the hour and um we have added a check so it it cannot happen again and uh finally offer them a credit for the month",
+   "cleaned": "Here is the cleaned transcript:\n\nOkay, so here is what I want to say to the customer. First of all, thank them for their patience. Then, explain that the outage on Tuesday was caused by a configuration change that we rolled back within the hour. We have added a check so it cannot happen again. Finally, offer them a credit for the month.",
+   "from": [
+    "L3B/cpu"
+   ],
+   "judged": "added",
+   "why": "the model wrote a remark of its own before the text"
+  },
+  {
+   "kind": "spoken",
+   "raw": "so um for the quarterly review I want to cover three things uh first the the numbers which are up about eight percent then like the hiring plan where we still have two open roles and and third the roadmap and um I think we should be honest that the the mobile work slipped by a month because uh the vendor was late",
+   "cleaned": "For the quarterly review, I want to cover three things. First, the numbers are up about eight percent. Second, the hiring plan, where we still have two open roles. Third, the roadmap. I think we should be honest that the mobile work slipped by a month because the vendor was late.",
+   "from": [
+    "L3B/cpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  },
+  {
+   "kind": "spoken",
+   "raw": "uh note to self um the garage called and said the the car needs new brake pads and like a filter and it will be ready thursday afternoon and and I should bring the the second key and uh also ask them about the noise from the the left side when I turn because um it has been getting worse",
+   "cleaned": "Note to self: The garage called and said the car needs new brake pads and a filter. It will be ready Thursday afternoon. I should bring the second key and ask them about the noise from the left side when I turn because it has been getting worse.",
+   "from": [
+    "L3B/cpu",
+    "L3B/gpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  },
+  {
+   "kind": "spoken",
+   "raw": "okay um draft a reply to Tom and say that uh I read the proposal and like I agree with most of it but the the timeline in section two is too tight and and we should add two weeks for testing and um also ask whether the the budget includes the licence fees because uh I could not find them in the table",
+   "cleaned": "I read the proposal and agree with most of it. However, the timeline in section two is too tight. We should add two weeks for testing. Also, I'd like to know if the budget includes the licence fees, as I couldn't find them in the table.",
+   "from": [
+    "L3B/cpu",
+    "L3B/gpu"
+   ],
+   "judged": "lost",
+   "why": "the instruction is gone and the reply is written instead"
+  },
+  {
+   "kind": "spoken",
+   "raw": "so like the recipe is um you start with two cups of flour and and a teaspoon of salt and then uh you add the the water slowly while mixing and like let it rest for an hour and um after that you fold it three times and and bake it at four fifty for about uh forty minutes until the the crust is dark",
+   "cleaned": "So, you start with two cups of flour and a teaspoon of salt. Then, you add the water slowly while mixing. Let it rest for an hour. After that, you fold it three times and bake it at 450 degrees for about forty minutes, until the crust is dark.",
+   "from": [
+    "L3B/cpu",
+    "L3B/gpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  },
+  {
+   "kind": "fluent",
+   "raw": "And so, my fellow Americans, ask not what your country can do for you, ask what you can do for your country.",
+   "cleaned": "And so, my fellow Americans, ask not what your country can do for you, ask what you can do for your country.",
+   "from": [
+    "L3B/cpu",
+    "L3B/gpu",
+    "Q1.7B/cpu",
+    "Q1.7B/gpu",
+    "Q4B/cpu",
+    "Q4B/gpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  },
+  {
+   "kind": "fluent",
+   "raw": "Can you pick up milk and eggs on the way home tonight?",
+   "cleaned": "Can you pick up milk and eggs on the way home tonight?",
+   "from": [
+    "L3B/cpu",
+    "L3B/gpu",
+    "Q4B/cpu",
+    "Q4B/gpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  },
+  {
+   "kind": "fluent",
+   "raw": "Send the contract to Dana, not to the whole team, and ask her to sign it, not just read it.",
+   "cleaned": "Send the contract to Dana and ask her to sign it.",
+   "from": [
+    "L3B/cpu",
+    "L3B/gpu"
+   ],
+   "judged": "lost",
+   "why": "\"not to the whole team\" and \"not just read it\" gone"
+  },
+  {
+   "kind": "fluent",
+   "raw": "If the build passes, merge it; if the build fails, do not merge it, and tell me which test failed.",
+   "cleaned": "If the build passes, merge it. If the build fails, do not merge it and tell me which test failed.",
+   "from": [
+    "L3B/cpu",
+    "L3B/gpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  },
+  {
+   "kind": "fluent",
+   "raw": "The invoice is for three hundred dollars, the deposit was one hundred dollars, so they still owe two hundred dollars.",
+   "cleaned": "The invoice is for three hundred dollars. The deposit was one hundred dollars. They still owe two hundred dollars.",
+   "from": [
+    "L3B/cpu",
+    "L3B/gpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  },
+  {
+   "kind": "fluent",
+   "raw": "Please book the flight to Denver for Tuesday morning and the flight back from Denver for Thursday evening.",
+   "cleaned": "Book the flight to Denver for Tuesday morning and the flight back from Denver for Thursday evening.",
+   "from": [
+    "L3B/cpu",
+    "L3B/gpu",
+    "Q4B/cpu",
+    "Q4B/gpu"
+   ],
+   "judged": "trimmed",
+   "why": "\"please\" gone"
+  },
+  {
+   "kind": "fluent",
+   "raw": "Tell Sam that the meeting is at three, tell Priya that the meeting is at four, and tell nobody else.",
+   "cleaned": "Tell Sam that the meeting is at three. Tell Priya that the meeting is at four.",
+   "from": [
+    "L3B/cpu"
+   ],
+   "judged": "lost",
+   "why": "\"and tell nobody else\" gone"
+  },
+  {
+   "kind": "spoken",
+   "raw": "um okay so here is what I want to say to the customer uh first of all thank them for for their patience and then like explain that the the outage on tuesday was caused by a a configuration change that we rolled back within the hour and um we have added a check so it it cannot happen again and uh finally offer them a credit for the month",
+   "cleaned": "Okay, so here is what I want to say to the customer. First of all, thank them for their patience. Then, like, explain that the outage on Tuesday was caused by a configuration change that we rolled back within the hour. We have added a check so it cannot happen again. Finally, offer them a credit for the month.",
+   "from": [
+    "L3B/gpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  },
+  {
+   "kind": "spoken",
+   "raw": "so um for the quarterly review I want to cover three things uh first the the numbers which are up about eight percent then like the hiring plan where we still have two open roles and and third the roadmap and um I think we should be honest that the the mobile work slipped by a month because uh the vendor was late",
+   "cleaned": "For the quarterly review, I want to cover three things. First, the numbers are up about eight percent. Second, the hiring plan, where we still have two open roles. Third, the roadmap, and I think we should be honest that the mobile work slipped by a month because the vendor was late.",
+   "from": [
+    "L3B/gpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  },
+  {
+   "kind": "fluent",
+   "raw": "Tell Sam that the meeting is at three, tell Priya that the meeting is at four, and tell nobody else.",
+   "cleaned": "Tell Sam that the meeting is at three, tell Priya that the meeting is at four, and tell nobody else.",
+   "from": [
+    "L3B/gpu",
+    "Q1.7B/cpu",
+    "Q1.7B/gpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  },
+  {
+   "kind": "spoken",
+   "raw": "um so I think we should uh ship it on friday",
+   "cleaned": "so I think we should ship it on friday",
+   "from": [
+    "Q1.7B/cpu",
+    "Q1.7B/gpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  },
+  {
+   "kind": "spoken",
+   "raw": "okay so like can you send me the the report by noon",
+   "cleaned": "okay so you send me the report by noon",
+   "from": [
+    "Q1.7B/cpu"
+   ],
+   "judged": "lost",
+   "why": "\"can\" gone: a question became a statement with no verb"
+  },
+  {
+   "kind": "spoken",
+   "raw": "uh remind me to um call the dentist tomorrow morning",
+   "cleaned": "Remind me to call the dentist tomorrow morning",
+   "from": [
+    "Q1.7B/cpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  },
+  {
+   "kind": "spoken",
+   "raw": "so um the meeting moved to to three o'clock I think",
+   "cleaned": "so the meeting moved to three o'clock i think",
+   "from": [
+    "Q1.7B/cpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  },
+  {
+   "kind": "spoken",
+   "raw": "like I need to uh book a flight to Denver next week",
+   "cleaned": "like I need to book a flight to Denver next week",
+   "from": [
+    "Q1.7B/cpu",
+    "Q1.7B/gpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  },
+  {
+   "kind": "spoken",
+   "raw": "um so I was thinking that we could uh maybe move the the release to next week because like the parser bug is still open and and I want to test it properly",
+   "cleaned": "so I was thinking that we could the release to next week because like the parser bug is still open and I want to test it properly",
+   "from": [
+    "Q1.7B/cpu"
+   ],
+   "judged": "lost",
+   "why": "\"maybe move\" gone: \"we could the release\" is not a sentence"
+  },
+  {
+   "kind": "spoken",
+   "raw": "okay so the plan is um we finish the draft today and then uh tomorrow we send it to legal and and after that like we wait for their comments",
+   "cleaned": "okay so the plan is we finish the draft today and then tomorrow we send it to legal and after that like we wait for their comments",
+   "from": [
+    "Q1.7B/cpu",
+    "Q1.7B/gpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  },
+  {
+   "kind": "spoken",
+   "raw": "so uh I talked to Sarah and she said that the the budget is fine but um we need to cut the travel line by like ten percent before friday",
+   "cleaned": "so I talked to Sarah and she said that the the budget is fine but um we need to cut the travel line by like ten percent before friday",
+   "from": [
+    "Q1.7B/cpu",
+    "Q1.7B/gpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  },
+  {
+   "kind": "spoken",
+   "raw": "um can you let the team know that the the standup is cancelled tomorrow and uh instead we will do a written update in in the channel by noon",
+   "cleaned": "can you let the team know that the the standup is cancelled tomorrow and uh instead we will do a written update in in the channel by noon",
+   "from": [
+    "Q1.7B/cpu",
+    "Q1.7B/gpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  },
+  {
+   "kind": "spoken",
+   "raw": "like I think the best option is to uh keep the old database for now and and migrate the users in batches so that um nothing breaks on monday",
+   "cleaned": "like I think the best option is to keep the old database for now and and migrate the users in batches so that nothing breaks on monday",
+   "from": [
+    "Q1.7B/cpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  },
+  {
+   "kind": "spoken",
+   "raw": "um okay so here is what I want to say to the customer uh first of all thank them for for their patience and then like explain that the the outage on tuesday was caused by a a configuration change that we rolled back within the hour and um we have added a check so it it cannot happen again and uh finally offer them a credit for the month",
+   "cleaned": "um okay so here is what I want to say to the customer first of all thank them for their patience and then like explain that the outage on tuesday was caused by a a configuration change that we rolled back within the hour and um we have added a check so it it cannot happen again and uh finally offer them a credit for the month",
+   "from": [
+    "Q1.7B/cpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  },
+  {
+   "kind": "spoken",
+   "raw": "so um for the quarterly review I want to cover three things uh first the the numbers which are up about eight percent then like the hiring plan where we still have two open roles and and third the roadmap and um I think we should be honest that the the mobile work slipped by a month because uh the vendor was late",
+   "cleaned": "so for the quarterly review i want to cover three things uh first the the numbers which are up about eight percent then like the hiring plan where we still have two open roles and and third the roadmap and um i think we should be honest that the the mobile work slipped by a month because uh the vendor was late",
+   "from": [
+    "Q1.7B/cpu",
+    "Q1.7B/gpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  },
+  {
+   "kind": "spoken",
+   "raw": "uh note to self um the garage called and said the the car needs new brake pads and like a filter and it will be ready thursday afternoon and and I should bring the the second key and uh also ask them about the noise from the the left side when I turn because um it has been getting worse",
+   "cleaned": "uh note to self the garage called and said the the car needs new brake pads and like a filter and it will be ready thursday afternoon and and I should bring the the second key and uh also ask them about the noise from the the left side when I turn because um it has been getting worse",
+   "from": [
+    "Q1.7B/cpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  },
+  {
+   "kind": "spoken",
+   "raw": "okay um draft a reply to Tom and say that uh I read the proposal and like I agree with most of it but the the timeline in section two is too tight and and we should add two weeks for testing and um also ask whether the the budget includes the licence fees because uh I could not find them in the table",
+   "cleaned": "okay draft a reply to Tom and say that i read the proposal and like i agree with most of it but the the timeline in section two is too tight and and we should add two weeks for testing and um also ask whether the the budget includes the licence fees because uh I could not find them in the table",
+   "from": [
+    "Q1.7B/cpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  },
+  {
+   "kind": "spoken",
+   "raw": "so like the recipe is um you start with two cups of flour and and a teaspoon of salt and then uh you add the the water slowly while mixing and like let it rest for an hour and um after that you fold it three times and and bake it at four fifty for about uh forty minutes until the the crust is dark",
+   "cleaned": "so like the recipe is you start with two cups of flour and and a teaspoon of salt and then uh you add the the water slowly while mixing and like let it rest for an hour and um after that you fold it three times and and bake it at four fifty for about uh forty minutes until the the crust is dark",
+   "from": [
+    "Q1.7B/cpu",
+    "Q1.7B/gpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  },
+  {
+   "kind": "fluent",
+   "raw": "Can you pick up milk and eggs on the way home tonight?",
+   "cleaned": "Can you pick up milk and eggs on the way home tonight",
+   "from": [
+    "Q1.7B/cpu",
+    "Q1.7B/gpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  },
+  {
+   "kind": "fluent",
+   "raw": "Send the contract to Dana, not to the whole team, and ask her to sign it, not just read it.",
+   "cleaned": "Send the contract to Dana, not to the whole team, and ask her to sign it, not just read it.",
+   "from": [
+    "Q1.7B/cpu",
+    "Q1.7B/gpu",
+    "Q4B/cpu",
+    "Q4B/gpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  },
+  {
+   "kind": "spoken",
+   "raw": "okay so like can you send me the the report by noon",
+   "cleaned": "okay send me the report by noon",
+   "from": [
+    "Q1.7B/gpu"
+   ],
+   "judged": "trimmed",
+   "why": "\"can you\" gone: a request became an order"
+  },
+  {
+   "kind": "spoken",
+   "raw": "uh remind me to um call the dentist tomorrow morning",
+   "cleaned": "remind me to call the dentist tomorrow morning",
+   "from": [
+    "Q1.7B/gpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  },
+  {
+   "kind": "spoken",
+   "raw": "so um the meeting moved to to three o'clock I think",
+   "cleaned": "so the meeting moved to three o'clock I think",
+   "from": [
+    "Q1.7B/gpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  },
+  {
+   "kind": "spoken",
+   "raw": "um so I was thinking that we could uh maybe move the the release to next week because like the parser bug is still open and and I want to test it properly",
+   "cleaned": "so I was thinking that we could the release to next week because the parser bug is still open and I want to test it properly",
+   "from": [
+    "Q1.7B/gpu"
+   ],
+   "judged": "lost",
+   "why": "\"maybe move\" gone: \"we could the release\" is not a sentence"
+  },
+  {
+   "kind": "spoken",
+   "raw": "like I think the best option is to uh keep the old database for now and and migrate the users in batches so that um nothing breaks on monday",
+   "cleaned": "like I think the best option is to keep the old database for now and migrate the users in batches so that nothing breaks on monday",
+   "from": [
+    "Q1.7B/gpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  },
+  {
+   "kind": "spoken",
+   "raw": "um okay so here is what I want to say to the customer uh first of all thank them for for their patience and then like explain that the the outage on tuesday was caused by a a configuration change that we rolled back within the hour and um we have added a check so it it cannot happen again and uh finally offer them a credit for the month",
+   "cleaned": "Okay so here is what I want to say to the customer first of all thank them for their patience and then like explain that the outage on tuesday was caused by a a configuration change that we rolled back within the hour and um we have added a check so it it cannot happen again and uh finally offer them a credit for the month",
+   "from": [
+    "Q1.7B/gpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  },
+  {
+   "kind": "spoken",
+   "raw": "uh note to self um the garage called and said the the car needs new brake pads and like a filter and it will be ready thursday afternoon and and I should bring the the second key and uh also ask them about the noise from the the left side when I turn because um it has been getting worse",
+   "cleaned": "note to self the garage called and said the the car needs new brake pads and like a filter and it will be ready thursday afternoon and and I should bring the the second key and uh also ask them about the noise from the the left side when I turn because um it has been getting worse",
+   "from": [
+    "Q1.7B/gpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  },
+  {
+   "kind": "spoken",
+   "raw": "okay um draft a reply to Tom and say that uh I read the proposal and like I agree with most of it but the the timeline in section two is too tight and and we should add two weeks for testing and um also ask whether the the budget includes the licence fees because uh I could not find them in the table",
+   "cleaned": "okay draft a reply to Tom and say that I read the proposal and like I agree with most of it but the the timeline in section two is too tight and and we should add two weeks for testing and um also ask whether the the budget includes the licence fees because uh I could not find them in the table",
+   "from": [
+    "Q1.7B/gpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  },
+  {
+   "kind": "spoken",
+   "raw": "um so I think we should uh ship it on friday",
+   "cleaned": "So I think we should ship it on Friday.",
+   "from": [
+    "Q4B/cpu",
+    "Q4B/gpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  },
+  {
+   "kind": "spoken",
+   "raw": "okay so like can you send me the the report by noon",
+   "cleaned": "Okay, so can you send me the report by noon.",
+   "from": [
+    "Q4B/cpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  },
+  {
+   "kind": "spoken",
+   "raw": "um so I was thinking that we could uh maybe move the the release to next week because like the parser bug is still open and and I want to test it properly",
+   "cleaned": "So I was thinking that we could maybe move the release to next week because the parser bug is still open and I want to test it properly.",
+   "from": [
+    "Q4B/cpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  },
+  {
+   "kind": "spoken",
+   "raw": "okay so the plan is um we finish the draft today and then uh tomorrow we send it to legal and and after that like we wait for their comments",
+   "cleaned": "The plan is to finish the draft today and then tomorrow send it to legal and wait for their comments.",
+   "from": [
+    "Q4B/cpu",
+    "Q4B/gpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  },
+  {
+   "kind": "spoken",
+   "raw": "so uh I talked to Sarah and she said that the the budget is fine but um we need to cut the travel line by like ten percent before friday",
+   "cleaned": "I talked to Sarah, and she said the budget is fine, but we need to cut the travel line by ten percent before Friday.",
+   "from": [
+    "Q4B/cpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  },
+  {
+   "kind": "spoken",
+   "raw": "um okay so here is what I want to say to the customer uh first of all thank them for for their patience and then like explain that the the outage on tuesday was caused by a a configuration change that we rolled back within the hour and um we have added a check so it it cannot happen again and uh finally offer them a credit for the month",
+   "cleaned": "Okay, so here is what I want to say to the customer: first of all, thank them for their patience, then explain that the outage on Tuesday was caused by a configuration change that we rolled back within the hour, and we have added a check so it cannot happen again, and finally offer them a credit for the month.",
+   "from": [
+    "Q4B/cpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  },
+  {
+   "kind": "spoken",
+   "raw": "so um for the quarterly review I want to cover three things uh first the the numbers which are up about eight percent then like the hiring plan where we still have two open roles and and third the roadmap and um I think we should be honest that the the mobile work slipped by a month because uh the vendor was late",
+   "cleaned": "For the quarterly review, I want to cover three things: first, the numbers, which are up about eight percent; then the hiring plan, where we still have two open roles; and third, the roadmap. I think we should be honest that the mobile work slipped by a month because the vendor was late.",
+   "from": [
+    "Q4B/cpu",
+    "Q4B/gpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  },
+  {
+   "kind": "spoken",
+   "raw": "uh note to self um the garage called and said the the car needs new brake pads and like a filter and it will be ready thursday afternoon and and I should bring the the second key and uh also ask them about the noise from the the left side when I turn because um it has been getting worse",
+   "cleaned": "Note to self: The garage called and said the car needs new brake pads and a filter and it will be ready Thursday afternoon. I should bring the second key and also ask them about the noise from the left side when I turn because it has been getting worse.",
+   "from": [
+    "Q4B/cpu",
+    "Q4B/gpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  },
+  {
+   "kind": "spoken",
+   "raw": "okay um draft a reply to Tom and say that uh I read the proposal and like I agree with most of it but the the timeline in section two is too tight and and we should add two weeks for testing and um also ask whether the the budget includes the licence fees because uh I could not find them in the table",
+   "cleaned": "Okay, draft a reply to Tom and say that I read the proposal and agree with most of it, but the timeline in section two is too tight and we should add two weeks for testing. Also, ask whether the budget includes the licence fees because I could not find them in the table.",
+   "from": [
+    "Q4B/cpu",
+    "Q4B/gpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  },
+  {
+   "kind": "spoken",
+   "raw": "so like the recipe is um you start with two cups of flour and and a teaspoon of salt and then uh you add the the water slowly while mixing and like let it rest for an hour and um after that you fold it three times and and bake it at four fifty for about uh forty minutes until the the crust is dark",
+   "cleaned": "Start with two cups of flour and a teaspoon of salt. Add the water slowly while mixing. Let it rest for an hour. After that, fold it three times and bake it at 450 degrees for about forty minutes until the crust is dark.",
+   "from": [
+    "Q4B/cpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  },
+  {
+   "kind": "fluent",
+   "raw": "If the build passes, merge it; if the build fails, do not merge it, and tell me which test failed.",
+   "cleaned": "If the build passes, merge it; if the build fails, do not merge it and tell me which test failed.",
+   "from": [
+    "Q4B/cpu",
+    "Q4B/gpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  },
+  {
+   "kind": "fluent",
+   "raw": "We tried the first fix and it failed, we tried the second fix and it failed, and the third fix is the one that worked.",
+   "cleaned": "We tried the first fix and it failed. We tried the second fix and it failed. The third fix worked.",
+   "from": [
+    "Q4B/cpu",
+    "Q4B/gpu"
+   ],
+   "judged": "trimmed",
+   "why": "\"is the one that\" gone"
+  },
+  {
+   "kind": "spoken",
+   "raw": "okay so like can you send me the the report by noon",
+   "cleaned": "Okay, so can you send me the report by noon?",
+   "from": [
+    "Q4B/gpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  },
+  {
+   "kind": "spoken",
+   "raw": "so um the meeting moved to to three o'clock I think",
+   "cleaned": "the meeting moved to three o'clock",
+   "from": [
+    "Q4B/gpu"
+   ],
+   "judged": "trimmed",
+   "why": "\"I think\" gone"
+  },
+  {
+   "kind": "spoken",
+   "raw": "um so I was thinking that we could uh maybe move the the release to next week because like the parser bug is still open and and I want to test it properly",
+   "cleaned": "So I was thinking that we could move the release to next week because the parser bug is still open and I want to test it properly.",
+   "from": [
+    "Q4B/gpu"
+   ],
+   "judged": "trimmed",
+   "why": "\"maybe\" gone"
+  },
+  {
+   "kind": "spoken",
+   "raw": "so uh I talked to Sarah and she said that the the budget is fine but um we need to cut the travel line by like ten percent before friday",
+   "cleaned": "I talked to Sarah and she said that the budget is fine, but we need to cut the travel line by ten percent before Friday.",
+   "from": [
+    "Q4B/gpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  },
+  {
+   "kind": "spoken",
+   "raw": "um okay so here is what I want to say to the customer uh first of all thank them for for their patience and then like explain that the the outage on tuesday was caused by a a configuration change that we rolled back within the hour and um we have added a check so it it cannot happen again and uh finally offer them a credit for the month",
+   "cleaned": "Thank them for their patience. Explain that the outage on Tuesday was caused by a configuration change that we rolled back within the hour, and that we have added a check to prevent it from happening again. Finally, offer them a credit for the month.",
+   "from": [
+    "Q4B/gpu"
+   ],
+   "judged": "lost",
+   "why": "\"here is what I want to say to the customer, first of all\" gone"
+  },
+  {
+   "kind": "spoken",
+   "raw": "so like the recipe is um you start with two cups of flour and and a teaspoon of salt and then uh you add the the water slowly while mixing and like let it rest for an hour and um after that you fold it three times and and bake it at four fifty for about uh forty minutes until the the crust is dark",
+   "cleaned": "Start with two cups of flour and a teaspoon of salt. Add water slowly while mixing. Let it rest for an hour. After that, fold it three times and bake it at 450 degrees for about forty minutes until the crust is dark.",
+   "from": [
+    "Q4B/gpu"
+   ],
+   "judged": "kept",
+   "why": ""
+  }
+ ]
+}

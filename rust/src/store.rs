@@ -141,7 +141,7 @@ mod tests {
             ["_comment", "_editing", "hotkey", "hotkey_mode", "min_hold_ms"]
         );
         assert_eq!(keys.last(), Some(&"overlay_snap"));
-        assert_eq!(keys.len(), 31);
+        assert_eq!(keys.len(), 32);
         assert_eq!(raw["injection_method"], "type");
         assert_eq!(raw["input_device"], Value::Null);
         assert_eq!(raw["vocab_fuzzy_threshold_short"], json!(0.9));

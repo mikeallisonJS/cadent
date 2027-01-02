@@ -8,11 +8,14 @@ use crate::catalog::{self, CHOOSE_A_FILE};
 use crate::ctx::Ctx;
 use crate::download::{DownloadState, Pressed};
 use crate::view::{self, row, Action, Choice, Item, Page};
+use cadent::cleanup;
 use cadent::link::ToResident;
 use serde_json::json;
 
 pub const STT_HINT: &str = "Speech engine restarts when you pick a model (~2 s)";
 pub const LLM_HINT: &str = "The cleanup model reloads when you change this (~3 s)";
+pub const MIN_KEPT_TITLE: &str = "Cleanup must keep at least";
+pub const MIN_KEPT_DESC: &str = "How much of what you said a cleanup has to keep, not counting filler words and repeats. Higher: a cleanup that drops more is thrown away and your words go in as spoken. Lower: cleanup may trim more.";
 pub const ADVANCED_SHOW: &str = "Show advanced";
 pub const ADVANCED_HIDE: &str = "Hide advanced";
 
@@ -78,6 +81,16 @@ impl Speech {
                     .desc("Bigger models clean up better and take longer")
                     .hint(LLM_HINT)
                     .model(cleanup, &current),
+            ),
+            (
+                true,
+                row("cleanup_min_kept", MIN_KEPT_TITLE).desc(MIN_KEPT_DESC).spin(
+                    (ctx.config.cleanup_min_kept * 100.0).round() as i32,
+                    (cleanup::MIN_KEPT_RANGE.0 * 100.0).round() as i32,
+                    (cleanup::MIN_KEPT_RANGE.1 * 100.0).round() as i32,
+                    5,
+                    " %",
+                ),
             ),
         ]);
         page.gap(view::GAP);
@@ -148,6 +161,13 @@ impl Speech {
                         choice.value.clone()
                     };
                     ctx.set(&[("llm_model_path", json!(path))]);
+                }
+            }
+            "cleanup_min_kept" => {
+                let (least, most) = cleanup::MIN_KEPT_RANGE;
+                let share = (f64::from(number) / 100.0).clamp(least, most);
+                if share != ctx.config.cleanup_min_kept {
+                    ctx.set(&[("cleanup_min_kept", json!(share))]);
                 }
             }
             "advanced" => self.advanced = !self.advanced,
@@ -313,6 +333,29 @@ mod tests {
         assert_eq!(raw_config(&ctx)["llm_runtime"], json!("cpu"));
         pane.act(&mut ctx, "advanced", 0, "");
         assert!(!has(&pane.build(&ctx), "llm_runtime"));
+    }
+
+    #[test]
+    fn how_much_a_cleanup_must_keep_is_a_percentage_written_as_a_share() {
+        let (mut ctx, log) = ctx("speech-kept");
+        let mut pane = Speech::default();
+        let items = pane.build(&ctx);
+        let spin = find(&items, "cleanup_min_kept");
+        assert_eq!(spin.title, MIN_KEPT_TITLE);
+        assert!(spin.desc.contains("Higher") && spin.desc.contains("Lower"));
+        assert_eq!(
+            (spin.number, spin.minimum, spin.maximum, spin.step),
+            (70, 40, 100, 5)
+        );
+        assert_eq!(spin.suffix, " %");
+        pane.act(&mut ctx, "cleanup_min_kept", 85, "");
+        assert_eq!(raw_config(&ctx)["cleanup_min_kept"], json!(0.85));
+        assert_eq!(find(&pane.build(&ctx), "cleanup_min_kept").number, 85);
+        let told = log.borrow().told.len();
+        pane.act(&mut ctx, "cleanup_min_kept", 85, "");
+        assert_eq!(log.borrow().told.len(), told, "the same value writes nothing");
+        pane.act(&mut ctx, "cleanup_min_kept", 10, "");
+        assert_eq!(raw_config(&ctx)["cleanup_min_kept"], json!(0.4));
     }
 
     #[test]

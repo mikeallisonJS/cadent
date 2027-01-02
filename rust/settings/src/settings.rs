@@ -53,7 +53,7 @@ pub fn pane_of(field: &str) -> &'static str {
     match field {
         "hotkey" | "hotkey_mode" | "cleanup_hotkey" | "min_hold_ms" => "hotkeys",
         "stt_engine" | "stt_model" | "stt_device" | "cleanup_mode" | "llm_model_path" | "llm_max_tokens"
-        | "llm_runtime" => "speech",
+        | "llm_runtime" | "cleanup_min_kept" => "speech",
         "vocab_fuzzy_threshold" | "vocab_fuzzy_threshold_short" => "vocabulary",
         "app_overrides" | "injection_method" => "overrides",
         "history_enabled" | "history_retention_days" => "history",

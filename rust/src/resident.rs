@@ -806,6 +806,7 @@ impl App {
         if changed.speech {
             self.reload_speech();
         }
+        self.cleanup.set_min_kept(self.cfg.cleanup_min_kept);
         if changed.cleanup_model {
             self.ledger.set_fault(Fault::CleanupFailed, false);
             self.cleanup.set_request(LoadRequest {
@@ -1773,6 +1774,7 @@ fn run_loop() -> i32 {
         Arc::new(Tells(events.clone())),
         data_dir.join("cadent-cleanup.log"),
     ));
+    cleanup.set_min_kept(cfg.cleanup_min_kept);
     let pipeline = Arc::new(Pipeline {
         engine: engine.clone(),
         inserter,

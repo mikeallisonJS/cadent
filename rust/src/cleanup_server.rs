@@ -397,6 +397,8 @@ struct State {
     request: LoadRequest,
     server: Option<(Server, LoadRequest)>,
     no_think: bool,
+    /// `cleanup_min_kept`: the guard's floor, which changes without a reload.
+    min_kept: f64,
 }
 
 /// Cleanup as the resident process holds it: a wanted flag, a model that is
@@ -420,6 +422,7 @@ impl CleanupSession {
                 request,
                 server: None,
                 no_think,
+                min_kept: cleanup::DEFAULT_MIN_KEPT,
             })),
             reconciling: Arc::new(Mutex::new(())),
             busy: AtomicBool::new(false),
@@ -434,6 +437,12 @@ impl CleanupSession {
         let mut state = self.state.lock().unwrap();
         state.no_think = crate::models::known(&request.model).is_some_and(|m| m.no_think);
         state.request = request;
+    }
+
+    /// Change how much of what was said a cleanup must keep. It applies to
+    /// the next cleanup; no model is reloaded for it.
+    pub fn set_min_kept(&self, min_kept: f64) {
+        self.state.lock().unwrap().min_kept = min_kept;
     }
 
     /// Where the model is, when one is resident and it is the one asked for.
@@ -600,11 +609,11 @@ impl Cleaner for CleanupSession {
         if self.landed().is_none() || self.busy.swap(true, Ordering::Acquire) {
             return raw.to_string();
         }
-        let (no_think, max_tokens) = {
+        let (no_think, max_tokens, min_kept) = {
             let state = self.state.lock().unwrap();
-            (state.no_think, state.request.max_tokens)
+            (state.no_think, state.request.max_tokens, state.min_kept)
         };
-        let cleaned = cleanup::clean_with(self, raw, no_think, max_tokens);
+        let cleaned = cleanup::clean_with(self, raw, no_think, max_tokens, min_kept);
         self.busy.store(false, Ordering::Release);
         self.notice_a_dead_worker();
         cleaned
