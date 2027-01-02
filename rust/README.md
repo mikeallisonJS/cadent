@@ -2308,10 +2308,29 @@ written by today's storage code with today's data directory pointed at scratch f
   scripts that launch by themselves already did. `behave.sh` and `engine.sh` call the
   engine and a test driver directly, which read no data folder; they now set one as well.
 
+- **The microphone's name.** Today's app stores the `name` that `sounddevice` (PortAudio)
+  gives a device, as it stands, with nothing added or cut. On macOS that is Core Audio's
+  name for the device, and this app lists the same one: the audio library reads
+  `kAudioDevicePropertyDeviceNameCFString`. On this Mac today's listing code, run in the
+  scratch environment with no stream opened, and `cadent input-devices` both print
+  "MacBook Pro Microphone". So a stored name matches as it is, and the Linux renaming has
+  no macOS counterpart to rename. What was added at the same seam
+  (`platform/darwin/microphone.rs`, with tests over made-up names): a name that differs
+  only in its case or in blanks at its ends is brought as this app lists it, and one that
+  is not listed is not connected, which is kept for when it is, with the notice saying the
+  default records until then. Linux sets the default there; on a Mac the usual cause is a
+  headset left elsewhere, and today's app keeps the choice too.
+- **A saved microphone that is not there at a dictation.** The app already fell back to
+  the default and said so in the log only, as today's does silently. Now a notice says so,
+  once for as long as it lasts, and leads to the General page. Run on this Mac with the
+  real microphone (`bench/mac/mic-arrive.sh`): brought across as "MacBook Pro Microphone",
+  two dictations recorded from it; brought across as a made-up headset, the value was
+  kept, both dictations recorded from the default, and the notice came once.
+
 Shared code changed: `src/bring_over.rs` (the 5 and 6 of a Mac chord), `src/keys.rs` and
 `src/config.rs` (tests), `src/resident.rs` (the zeros, and the settings window at a start
 without the permission, macOS only), `src/facts.rs` (the microphone words, for Cadent by
-name), `settings/src/panes/about.rs` and `settings/src/settings.rs` (what came across, on
+name), `src/audio.rs` (which chosen microphone the last recording did without), `settings/src/panes/about.rs` and `settings/src/settings.rs` (what came across, on
 the About page of every system).
 
 #### By hand, on the Mac
@@ -2352,6 +2371,9 @@ open --env CADENT_DATA_DIR=$HOME/bench-agentx/data-try "$HOME/bench-agentx/packa
     settings window opens with the Accessibility banner; About says what came across.
 11. **That notice on screen**, once notifications are allowed: "Cadent — your settings came
     with you", still in Notification Center after the ones that follow it.
+12. **The name VoiceOver is given for "Cleanup must keep at least".** The screen was locked
+    each time this could have been read from the accessibility tree; with it unlocked,
+    `bench/mac/pages.sh` reads it, or VoiceOver says it on Speech & cleanup.
 
 ## Linux, second slice
 

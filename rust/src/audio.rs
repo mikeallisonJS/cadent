@@ -83,18 +83,31 @@ struct Capture {
     rate: u32,
 }
 
+/// The chosen microphone that the last recording could not find, so that it
+/// was made with the default one: unplugged, or a headset left at home.
+static STOOD_IN_FOR: Mutex<Option<String>> = Mutex::new(None);
+
+/// The chosen microphone the last recording had to do without, if it did.
+pub fn microphone_stood_in_for() -> Option<String> {
+    STOOD_IN_FOR.lock().unwrap().clone()
+}
+
 fn pick_device(host: &cpal::Host, wanted: Option<&str>) -> Option<cpal::Device> {
+    let mut stood_in_for = None;
     if let Some(name) = wanted {
         if let Ok(devices) = host.input_devices() {
             for device in devices {
                 let matches = device.description().map(|d| d.name() == name).unwrap_or(false);
                 if matches {
+                    *STOOD_IN_FOR.lock().unwrap() = None;
                     return Some(device);
                 }
             }
         }
         crate::warn!("audio: input device {name:?} not found; using the default");
+        stood_in_for = Some(name.to_string());
     }
+    *STOOD_IN_FOR.lock().unwrap() = stood_in_for;
     host.default_input_device()
 }
 

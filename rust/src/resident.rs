@@ -563,6 +563,7 @@ struct App {
     landed: Option<Landed>,
     hotkey_ok: bool,
     permission_poll: bool,
+    microphone_said_missing: Option<String>,
     focused_app: Arc<dyn FocusedApp>,
     caps: Capabilities,
     hotkey_tap: Arc<dyn HotkeyTap>,
@@ -695,6 +696,24 @@ impl App {
     /// wizard opens instead of a download starting by itself. Where the
     /// windows are not installed, Cadent sets itself up as it did before
     /// there were any.
+    /// The chosen microphone was not there and the default one recorded in
+    /// its place. Said once for as long as that lasts, and again if it
+    /// comes back and goes; the choice itself is kept for when it returns.
+    fn say_the_microphone_stood_in(&mut self, missing: Option<String>) {
+        if missing == self.microphone_said_missing {
+            return;
+        }
+        if let Some(name) = &missing {
+            self.toast_leading_to(
+                "general",
+                "Cadent — microphone not connected",
+                &missing_microphone_words(name),
+                Tone::Warning,
+            );
+        }
+        self.microphone_said_missing = missing;
+    }
+
     /// A start with setup finished and the permission missing: nothing can
     /// be typed, and no wizard is coming to say so. That is every first
     /// start of this app for somebody whose settings came from Cadent, and
@@ -1213,6 +1232,7 @@ impl App {
         }
         let audio = self.microphone.stop();
         self.windows.tell_all(&ToWindow::Recording { on: false });
+        self.say_the_microphone_stood_in(crate::audio::microphone_stood_in_for());
         if let Some(hint) = dead_microphone_hint(&audio, cfg!(target_os = "macos")) {
             crate::warn!("audio: the recording is all zeros");
             self.failure("Nothing heard");
@@ -1606,6 +1626,10 @@ impl App {
     }
 }
 
+fn missing_microphone_words(name: &str) -> String {
+    format!("'{name}' isn't connected, so the default microphone was used. Cadent goes back to it when it returns.")
+}
+
 /// What to say of a recording that holds samples and every one is zero.
 /// macOS gives exactly that to an app it has not let use the microphone,
 /// and no error with it; a room, however quiet, is never all zeros. Today's
@@ -1957,6 +1981,7 @@ fn run_loop() -> i32 {
         landed: None,
         hotkey_ok,
         permission_poll: caps.health_poll <= platform::HEALTH_POLL,
+        microphone_said_missing: None,
         focused_app: platform.focused_app.clone(),
     };
     crate::info!(

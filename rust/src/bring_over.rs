@@ -497,6 +497,37 @@ fn chord_as_pressed(chord: &str, system: System) -> Option<String> {
     (pressed != chord).then_some(pressed)
 }
 
+/// Today's Cadent on a Mac names a microphone as PortAudio does, which is
+/// Core Audio's name for it and the one this app lists. A chosen one that
+/// is listed only under another spelling of that name is renamed. One that
+/// is not listed is not connected: the choice is kept for when it is, the
+/// default one records until then, and it is said.
+#[cfg(target_os = "macos")]
+fn microphone_as_named_here(
+    mut raw: serde_json::Map<String, Value>,
+    mut changed: Vec<String>,
+) -> (serde_json::Map<String, Value>, Vec<String>) {
+    use crate::platform::darwin::microphone::{todays_microphone_here, Microphone};
+    let Some(name) = raw
+        .get("input_device")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+    else {
+        return (raw, changed);
+    };
+    match todays_microphone_here(&name, &crate::audio::input_devices()) {
+        Microphone::Same => {}
+        Microphone::Named(here) => {
+            changed.push(format!("The microphone '{name}' is '{here}' here."));
+            raw.insert("input_device".into(), Value::String(here));
+        }
+        Microphone::Away => changed.push(format!(
+            "The microphone '{name}' isn't connected, so the default one is used until it is."
+        )),
+    }
+    (raw, changed)
+}
+
 /// The settings as this app should start with them, and what was changed.
 fn settings_for_a_first_start(
     mut raw: serde_json::Map<String, Value>,
@@ -646,7 +677,7 @@ fn arrive(from: &Path, to: &Path, staging: &Path, stamp: &str) -> Result<Arrival
             Part::Settings => match object(&from.join(name)) {
                 Some(raw) => {
                     let (settings, changed) = settings_for_a_first_start(raw, from, to);
-                    #[cfg(target_os = "linux")]
+                    #[cfg(any(target_os = "linux", target_os = "macos"))]
                     let (settings, changed) = microphone_as_named_here(settings, changed);
                     arrival.brought.push(count(settings.len(), "setting", "settings"));
                     arrival.changed.extend(changed);

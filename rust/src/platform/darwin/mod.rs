@@ -11,6 +11,7 @@ mod focus;
 mod input;
 pub mod leash;
 pub mod login;
+pub mod microphone;
 pub mod notices;
 mod overlay;
 mod pasteboard;
