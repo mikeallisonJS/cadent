@@ -33,6 +33,10 @@ say where each stands.
 6. Start Narrator and use the wizard and Settings: each control is named, and a page
    turning, an undo and a download are spoken.
 7. Sign the installer.
+8. In Settings, Privacy & security, Microphone, switch "Let desktop apps access your
+   microphone" off, and dictate. The pill should fail and a notice should say why: either
+   that the microphone could not be opened, or that it gave only silence. Which of the
+   two Windows does is not known, and both are handled. Switch it back on.
 
 **Mike's hand, on macOS and Linux**
 
@@ -1438,6 +1442,64 @@ Both are written up in full in `docs/research/rust-parity.md`.
 - **One run went wrong and was not explained.** Opening the Speech & cleanup page for a
   capture, the settings window's process was gone before its accessibility tree could be
   read, once; six runs of the same command after it were fine.
+
+### The microphone on Windows, after settings come across
+
+Two things the other systems found, looked at here.
+
+**What today's app stores.** The name the person picked, as a string, from PortAudio's
+list of input devices across every host API at once (`Recorder.list_devices`, sorted and
+de-duplicated). On beast that is 22 names for what Windows calls three microphones: the
+Windows name in full from WASAPI and DirectSound, the same name cut to 31 characters by
+the MME list, a name of the driver's own from the kernel-streaming list, and the two
+entries that mean "whatever Windows is using" ("Microsoft Sound Mapper - Input",
+"Primary Sound Capture Driver"). This app lists WASAPI's three names, in full.
+
+**What matched and what did not.** A full name is the same name here. A name cut to 31
+characters matched nothing, so a setting brought across fell back to the default
+microphone without a word. A kernel-streaming name matches nothing either.
+
+**What was changed.** At the first start (`platform/win32/microphone.rs`, behind the seam
+the Linux thread made in `bring_over.rs`): a cut name becomes the one microphone here
+that begins with it; if two begin with it, none is guessed; the two "whatever Windows is
+using" names, a kernel-streaming name and a device that is not there become the default.
+Each is said in the notice.
+
+**On beast** (`bench/win/mic.ps1`, scratch folders, today's names taken from today's own
+listing code without starting today's app):
+
+- "Microphone (2- USB Audio CODEC " (31 characters, as the MME list has it), stored by
+  today's `ConfigStore`, came across as "Microphone (2- USB Audio CODEC )", the notice
+  said so, and the next recording was from that device, which is not the default one.
+- "Microphone (Realtek HD Audio Mic input)", a kernel-streaming name, became the
+  default and the notice said it was not found here.
+- A chosen microphone that is not there: the default one recorded, and a notice said so
+  once, not again at the second dictation. That notice is the macOS thread's, in shared
+  code; it works here unchanged.
+
+**A microphone Windows will not let the app hear.** Windows has no prompt for a desktop
+program: one switch in Settings, "Let desktop apps access your microphone", covers them
+all. What a program gets when it is off is not documented where it could be found.
+Microsoft's page on desktop apps and privacy says only that some desktop apps may not be
+affected. A WebRTC bug report has `IAudioClient::Initialize` refusing with access denied
+when microphone access is off; a troubleshooting guide says desktop programs simply go
+quiet. So both are handled, and neither could be tried, since the switch is Mike's:
+
+- **A refusal at open.** Until now a microphone that would not open ended the dictation
+  with nothing said, on every system; today's app shows "Dictation failed". Now the pill
+  fails and a notice says "The microphone could not be opened (reason). Nothing was
+  recorded.", and on Windows where the switch is. `CADENT_TEST_MIC_WILL_NOT_OPEN` stands
+  in for the refusal.
+- **Silence.** A recording that is nothing but zeros now fails the pill on Windows as it
+  does on a Mac, with words of its own: it may be muted, or Windows may be keeping desktop
+  apps from it, and where. Today's app says nothing here. A clip of zeros stands in.
+
+**Also found: CI was hiding a failing test on Windows.** `rust.yml`'s Test step runs two
+commands, and on Windows they ran under PowerShell, which reports only the last one's
+result. A test the Linux thread added failed on Windows (a path that is absolute on Linux
+and not on Windows) and the job stayed green on `3414ab6`. The steps now run under bash on
+every system, which stops at the first failure, and the test uses a path that is absolute
+where it runs.
 
 ## macOS
 

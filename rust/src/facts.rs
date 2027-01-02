@@ -45,6 +45,12 @@ pub struct Permission {
 /// names that.
 pub const MAC_MICROPHONE_HINT: &str = "Nothing was heard. If this keeps happening, check Microphone permission for Cadent in System Settings → Privacy & Security → Microphone.";
 
+/// What to say on Windows of a recording that is nothing but zeros. Windows
+/// has no prompt for a desktop program's use of the microphone: a switch in
+/// Settings can keep every desktop program from it, and a muted microphone
+/// is silence too. Today's app says nothing here.
+pub const WINDOWS_MICROPHONE_HINT: &str = "Nothing was heard: the microphone gave only silence. It may be muted, or Windows may be keeping desktop apps from it: Settings → Privacy & security → Microphone → Let desktop apps access your microphone.";
+
 pub const ACCESSIBILITY: Permission = Permission {
     name: "accessibility",
     banner: "Cadent needs the Accessibility permission to type what you dictate. Turn Cadent on under Privacy & Security → Accessibility.",
@@ -228,7 +234,7 @@ pub fn facts(os: Os, session: &Session) -> Facts {
             paste_chord: "ctrl+v",
             app_identity_placeholder: "app.exe",
             app_source: AppSource::HistoryThenProcesses,
-            mic_permission_hint: None,
+            mic_permission_hint: Some(WINDOWS_MICROPHONE_HINT),
             theme_subtitle: "Follows your Windows app colour mode",
             high_contrast_reason:
                 "Windows is using a contrast theme, so Cadent is following your system colours",

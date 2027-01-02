@@ -11,6 +11,7 @@ mod clipboard;
 pub mod delayload;
 mod focus;
 mod input;
+pub mod microphone;
 mod overlay;
 pub mod shell;
 pub mod testing;

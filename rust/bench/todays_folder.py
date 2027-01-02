@@ -1,6 +1,9 @@
 """Make a data folder the way today's Cadent writes one, without starting it.
 
-usage: uv run --frozen python rust/bench/todays_folder.py <new folder>
+usage: uv run --frozen python rust/bench/todays_folder.py <new folder> [microphone name]
+
+With a microphone name, that name is stored as the chosen input device, as
+today's settings window stores whichever of PortAudio's names was picked.
 
 Calls today's storage code and nothing else: `ConfigStore` seeds and edits
 config.json, `jsonstore` writes the vocabulary and the snippets, `History`
@@ -49,6 +52,8 @@ def main() -> int:
             "theme": "dark",
         }
     )
+    if len(sys.argv) > 2:
+        store.set("input_device", sys.argv[2])
     store.config.app_overrides.append(
         config.AppOverride(process="WindowsTerminal.exe", strategy="clipboard", learned=True)
     )

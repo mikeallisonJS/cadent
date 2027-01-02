@@ -633,6 +633,40 @@ fn microphone_as_named_here(
     (raw, changed)
 }
 
+/// Today's Cadent on Windows stores whichever of a microphone's names was
+/// picked from PortAudio's lists, and this app lists one of them
+/// (`platform::win32::microphone`). The chosen one is renamed where it can
+/// be found here, and otherwise left to the default, and either way it is
+/// said.
+#[cfg(windows)]
+fn microphone_as_named_here(
+    mut raw: serde_json::Map<String, Value>,
+    mut changed: Vec<String>,
+) -> (serde_json::Map<String, Value>, Vec<String>) {
+    use crate::platform::win32::microphone::{todays_microphone_here, Microphone};
+    let Some(name) = raw
+        .get("input_device")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+    else {
+        return (raw, changed);
+    };
+    match todays_microphone_here(&name, &crate::audio::input_devices()) {
+        Microphone::Same => {}
+        Microphone::Named(here) => {
+            changed.push(format!("The microphone '{name}' is '{here}' here."));
+            raw.insert("input_device".into(), Value::String(here));
+        }
+        Microphone::Default(why) => {
+            changed.push(format!(
+                "The microphone '{name}' {why}, so the default one is used."
+            ));
+            raw.insert("input_device".into(), Value::Null);
+        }
+    }
+    (raw, changed)
+}
+
 /// Build everything in `staging`, then move it into `to`: the two word
 /// files and the history first and `config.json` last, so that a start that
 /// was cut short finds no settings and does it again from the beginning.
@@ -677,7 +711,7 @@ fn arrive(from: &Path, to: &Path, staging: &Path, stamp: &str) -> Result<Arrival
             Part::Settings => match object(&from.join(name)) {
                 Some(raw) => {
                     let (settings, changed) = settings_for_a_first_start(raw, from, to);
-                    #[cfg(any(target_os = "linux", target_os = "macos"))]
+                    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
                     let (settings, changed) = microphone_as_named_here(settings, changed);
                     arrival.brought.push(count(settings.len(), "setting", "settings"));
                     arrival.changed.extend(changed);
@@ -1280,10 +1314,15 @@ mod tests {
     /// `HOME` is not even asked for.
     #[test]
     fn an_absolute_xdg_data_home_is_where_linux_looks_and_home_is_never_read() {
-        let (var, asked) = looked_up(&[("XDG_DATA_HOME", "/scratch/data"), ("HOME", "/home/a")]);
+        let scratch = if cfg!(windows) {
+            "C:/scratch/data"
+        } else {
+            "/scratch/data"
+        };
+        let (var, asked) = looked_up(&[("XDG_DATA_HOME", scratch), ("HOME", "/home/a")]);
         assert_eq!(
             first_start_source(System::Linux, &var),
-            Some(PathBuf::from("/scratch/data/Cadent"))
+            Some(PathBuf::from(scratch).join("Cadent"))
         );
         assert!(
             !asked.borrow().iter().any(|name| name == "HOME"),

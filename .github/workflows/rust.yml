@@ -66,9 +66,13 @@ jobs:
             features: --no-default-features --features metal
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
+    # bash on every system, Windows included: a step here runs two commands,
+    # and PowerShell, the default there, reports only the last one's result,
+    # so a failing `cargo test` followed by a passing one was a green step.
     defaults:
       run:
         working-directory: rust
+        shell: bash
     env:
       CARGO_TERM_COLOR: always
     steps:

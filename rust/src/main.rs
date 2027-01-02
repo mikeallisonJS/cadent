@@ -70,6 +70,12 @@ fn driver(args: &[String]) -> Option<i32> {
             Duration::from_secs(number(2).unwrap_or(30)),
             number(3).unwrap_or(120) as f64,
         )),
+        (Some("input-devices"), _) => {
+            for name in cadent::audio::input_devices() {
+                println!("{name}");
+            }
+            Some(0)
+        }
         (Some("idle-seconds"), _) => {
             println!("{:.1}", testing::idle_seconds());
             Some(0)

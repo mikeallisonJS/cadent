@@ -30,6 +30,17 @@ struct Progress {
     asked: AtomicU64,
     opened: AtomicU64,
     given_up: AtomicU64,
+    /// What opening the microphone ran into for the newest dictation.
+    trouble: Mutex<Option<Trouble>>,
+}
+
+/// What went wrong with the microphone for a dictation, for whoever has to
+/// tell the person. (A chosen microphone that is not there is not trouble of
+/// this kind: the default one records, and `microphone_stood_in_for` says.)
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Trouble {
+    /// No microphone opened, for this reason. Nothing was recorded.
+    WouldNotOpen(String),
 }
 
 pub struct Recorder {
@@ -244,10 +255,16 @@ impl Recorder {
                             if seen.given_up.load(Ordering::SeqCst) >= dictation {
                                 continue;
                             }
-                            match open(&heard) {
-                                Ok(opened) => capture = Some(opened),
-                                Err(err) => crate::warn!("audio: could not open the microphone: {err}"),
-                            }
+                            *seen.trouble.lock().unwrap() = match open(&heard) {
+                                Ok(opened) => {
+                                    capture = Some(opened);
+                                    None
+                                }
+                                Err(err) => {
+                                    crate::warn!("audio: could not open the microphone: {err}");
+                                    Some(Trouble::WouldNotOpen(err))
+                                }
+                            };
                             seen.opened.store(dictation, Ordering::SeqCst);
                             if seen.given_up.load(Ordering::SeqCst) >= dictation {
                                 capture = None;
@@ -271,6 +288,12 @@ impl Recorder {
 
     pub fn level(&self) -> Level {
         self.level.clone()
+    }
+
+    /// What opening the microphone ran into for the dictation just stopped,
+    /// if anything. Read it after `stop`.
+    pub fn trouble(&self) -> Option<Trouble> {
+        self.progress.trouble.lock().unwrap().clone()
     }
 
     pub fn start(&self) {
@@ -298,6 +321,10 @@ impl Recorder {
                 Err(RecvTimeoutError::Timeout) if Instant::now() < deadline => {}
                 Err(RecvTimeoutError::Timeout) => {
                     self.progress.given_up.store(dictation, Ordering::SeqCst);
+                    *self.progress.trouble.lock().unwrap() = Some(Trouble::WouldNotOpen(format!(
+                        "it had not answered after {} ms",
+                        OPEN_PATIENCE.as_millis()
+                    )));
                     crate::warn!(
                         "audio: the microphone has not opened after {} ms; this dictation is given up. The system may be waiting for permission.",
                         OPEN_PATIENCE.as_millis()
@@ -311,6 +338,7 @@ impl Recorder {
 
 #[cfg(test)]
 mod tests {
+    use super::Trouble;
     use super::{resample, rms, Level, Recorder, Tape, OPEN_PATIENCE};
     use std::sync::atomic::{AtomicU32, Ordering};
     use std::sync::Arc;
@@ -322,6 +350,26 @@ mod tests {
         fn finish(self) -> Vec<f32> {
             self.0
         }
+    }
+
+    #[test]
+    fn what_opening_ran_into_is_kept_for_the_dictation_and_cleared_by_the_next() {
+        let calls = Arc::new(AtomicU32::new(0));
+        let counted = calls.clone();
+        let recorder = Recorder::over(move |_| match counted.fetch_add(1, Ordering::SeqCst) {
+            0 => Err::<Heard, String>("Access is denied.".into()),
+            _ => Ok(Heard(vec![0.5; 4])),
+        });
+        assert_eq!(recorder.trouble(), None);
+        recorder.start();
+        assert!(recorder.stop().is_empty());
+        assert_eq!(
+            recorder.trouble(),
+            Some(Trouble::WouldNotOpen("Access is denied.".into()))
+        );
+        recorder.start();
+        assert_eq!(recorder.stop(), vec![0.5; 4]);
+        assert_eq!(recorder.trouble(), None);
     }
 
     #[test]

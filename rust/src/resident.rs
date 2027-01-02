@@ -5,7 +5,7 @@
 //! is transcribed, corrected, cleaned and inserted on a thread of its own and
 //! comes back as a report; a model download and a model load do the same.
 
-use crate::audio::{Level, Recorder};
+use crate::audio::{Level, Recorder, Trouble};
 use crate::chord::{Action, ChordStateMachine, Mode, TapChord};
 use crate::cleanup_server::{CleanupSession, Landing, Listener, LoadRequest};
 use crate::config::{self, Config};
@@ -221,7 +221,24 @@ impl Microphone {
         }
     }
 
+    /// What opening the microphone ran into for the dictation just stopped.
+    /// `CADENT_TEST_MIC_WILL_NOT_OPEN` stands in for a microphone the system
+    /// refuses, with its value as the system's reason.
+    fn trouble(&self) -> Option<Trouble> {
+        if let Some(reason) = std::env::var_os("CADENT_TEST_MIC_WILL_NOT_OPEN") {
+            return Some(Trouble::WouldNotOpen(reason.to_string_lossy().into_owned()));
+        }
+        match &self.fake {
+            Some(_) => None,
+            None => self.recorder.trouble(),
+        }
+    }
+
     fn stop(&self) -> Vec<f32> {
+        if std::env::var_os("CADENT_TEST_MIC_WILL_NOT_OPEN").is_some() {
+            self.recorder.level().set(0.0);
+            return Vec::new();
+        }
         match &self.fake {
             Some(samples) => {
                 self.recorder.level().set(0.0);
@@ -1233,7 +1250,18 @@ impl App {
         let audio = self.microphone.stop();
         self.windows.tell_all(&ToWindow::Recording { on: false });
         self.say_the_microphone_stood_in(crate::audio::microphone_stood_in_for());
-        if let Some(hint) = dead_microphone_hint(&audio, cfg!(target_os = "macos")) {
+        if let Some(Trouble::WouldNotOpen(why)) = self.microphone.trouble() {
+            self.failure("Dictation failed");
+            self.toast(
+                "Cadent — dictation failed",
+                &would_not_open(&why, cfg!(windows)),
+                Tone::Warning,
+            );
+            self.tell_wizard("The microphone could not be opened");
+            self.refresh();
+            return;
+        }
+        if let Some(hint) = dead_microphone_hint(&audio, silence_hint()) {
             crate::warn!("audio: the recording is all zeros");
             self.failure("Nothing heard");
             self.toast("Cadent — dictation failed", hint, Tone::Warning);
@@ -1634,9 +1662,33 @@ fn missing_microphone_words(name: &str) -> String {
 /// macOS gives exactly that to an app it has not let use the microphone,
 /// and no error with it; a room, however quiet, is never all zeros. Today's
 /// app says so on a Mac and nowhere else.
-fn dead_microphone_hint(audio: &[f32], on_a_mac: bool) -> Option<&'static str> {
-    (on_a_mac && !audio.is_empty() && audio.iter().all(|sample| *sample == 0.0))
-        .then_some(facts::MAC_MICROPHONE_HINT)
+fn dead_microphone_hint(audio: &[f32], hint: Option<&'static str>) -> Option<&'static str> {
+    hint.filter(|_| !audio.is_empty() && audio.iter().all(|sample| *sample == 0.0))
+}
+
+/// What this system says of a recording that is nothing but zeros, or
+/// nothing where that is not a sign of anything. On Windows it is what a
+/// muted microphone gives, and what a desktop program is said to get when
+/// Settings keeps desktop programs from the microphone.
+fn silence_hint() -> Option<&'static str> {
+    if cfg!(target_os = "macos") {
+        Some(facts::MAC_MICROPHONE_HINT)
+    } else if cfg!(windows) {
+        Some(facts::WINDOWS_MICROPHONE_HINT)
+    } else {
+        None
+    }
+}
+
+/// What to say when no microphone could be opened. Today's app says
+/// "microphone unavailable"; this gives the system's reason, and on Windows
+/// where to look, since a switch in Settings refuses every desktop program.
+fn would_not_open(why: &str, on_windows: bool) -> String {
+    let mut words = format!("The microphone could not be opened ({why}). Nothing was recorded.");
+    if on_windows {
+        words.push_str(" If Windows is keeping apps from it: Settings → Privacy & security → Microphone.");
+    }
+    words
 }
 
 /// How long a desktop gets to answer for a grant it already holds before
@@ -2052,11 +2104,35 @@ fn run_loop() -> i32 {
 mod tests {
     #[test]
     fn a_recording_of_nothing_but_zeros_is_a_microphone_macos_has_not_allowed() {
-        let hint = super::dead_microphone_hint(&[0.0; 1600], true).unwrap();
+        let mac = Some(crate::facts::MAC_MICROPHONE_HINT);
+        let hint = super::dead_microphone_hint(&[0.0; 1600], mac).unwrap();
         assert!(hint.contains("Microphone permission for Cadent"));
-        assert_eq!(super::dead_microphone_hint(&[0.0, 0.0, 1e-6], true), None);
-        assert_eq!(super::dead_microphone_hint(&[], true), None);
-        assert_eq!(super::dead_microphone_hint(&[0.0; 1600], false), None);
+        assert_eq!(super::dead_microphone_hint(&[0.0, 0.0, 1e-6], mac), None);
+        assert_eq!(super::dead_microphone_hint(&[], mac), None);
+        assert_eq!(super::dead_microphone_hint(&[0.0; 1600], None), None);
+    }
+
+    #[test]
+    fn on_windows_silence_names_the_mute_and_the_privacy_switch() {
+        let hint =
+            super::dead_microphone_hint(&[0.0; 1600], Some(crate::facts::WINDOWS_MICROPHONE_HINT)).unwrap();
+        assert!(hint.contains("muted") && hint.contains("Let desktop apps access your microphone"));
+        assert!(
+            hint.chars().count() <= 255,
+            "Windows shows 255 characters of a notification"
+        );
+        #[cfg(windows)]
+        assert_eq!(super::silence_hint(), Some(crate::facts::WINDOWS_MICROPHONE_HINT));
+    }
+
+    #[test]
+    fn a_microphone_that_would_not_open_is_said_with_the_systems_reason_and_where_to_look() {
+        let said = super::would_not_open("Access is denied.", true);
+        assert!(
+            said.starts_with("The microphone could not be opened (Access is denied.). Nothing was recorded.")
+        );
+        assert!(said.contains("Privacy & security → Microphone"));
+        assert!(!super::would_not_open("no input device", false).contains("Windows"));
     }
 
     use super::*;
