@@ -5,6 +5,11 @@ and are rendered here by the release PR — see `docs/agents/releases.md`.
 
 <!-- towncrier release notes start -->
 
+## v0.8.1 — 2027-01-02
+
+No significant changes.
+
+
 ## v0.8.0 — 2026-12-30
 
 ### Features
