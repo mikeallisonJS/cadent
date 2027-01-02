@@ -76,6 +76,12 @@ fn driver(args: &[String]) -> Option<i32> {
             }
             Some(0)
         }
+        (Some("known-input-devices"), _) => {
+            for name in cadent::platform::win32::microphone::known_microphones() {
+                println!("{name}");
+            }
+            Some(0)
+        }
         (Some("idle-seconds"), _) => {
             println!("{:.1}", testing::idle_seconds());
             Some(0)

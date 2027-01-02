@@ -1,7 +1,7 @@
 # usage: mic.ps1   what becomes of the microphone on Windows, each case on a scratch data directory
 # 1 and 2: a made-up Cadent folder whose chosen microphone is one of today's names for a real device here (the name the old MME list cuts to 31
 #    characters, then a kernel-streaming name), brought across at a first start; one short real recording shows which device was opened.
-# 3: a chosen microphone that is not there. 4: a microphone Windows refuses (a test switch stands in). 5: a microphone that gives only silence
+# 3: a first start whose chosen microphone Windows knows and is not connected: kept, and said once; then a later start. 4: a microphone Windows refuses (a test switch stands in). 5: a microphone that gives only silence
 #    (a clip of zeros stands in). Today's app is not started, its real folder is not read, and no privacy setting is changed.
 # Cases 1 to 3 open the real microphone for under a second each; nothing is inserted and the scratch folders are deleted at the end.
 $S = if ($env:CADENT_SCRATCH) { $env:CADENT_SCRATCH } else { "$HOME\cadent-bench-scratch\rs-win" }; $c = "$S\target\release\cadent.exe"
@@ -37,10 +37,22 @@ foreach ($case in @(@('a name the MME list cut short', $cut.name), @('a kernel-s
 }
 function Plain($more) { Fresh "$S\data-mic"; New-Item -ItemType Directory "$S\data-mic" | Out-Null
   (@{ hotkey_mode = 'hold'; stt_model = $speech; stt_device = 'cpu'; setup_complete = $true; injection_method = 'type' } + $more) | ConvertTo-Json | Set-Content "$S\data-mic\config.json" -Encoding utf8NoBOM }
-'== 3. a chosen microphone that is not there, two dictations'
-Plain @{ input_device = 'Microphone (Not Plugged In)' }
-$id = & "$PSScriptRoot\run.ps1" -Data mic -Tag mic-3 -Env $quiet; Ready mic; Dictate $id 500; Dictate $id 500
-Show mic 'audio: |notice'; & $c signal $id quit | Out-Null; Start-Sleep 3
+$known = @(& $c known-input-devices | ForEach-Object { "$_" } | Where-Object { $_ })
+$away = $known | Where-Object { $here -notcontains $_ -and $_ -like 'Headset (*' } | Select-Object -First 1
+if (-not $away) { $away = $known | Where-Object { $here -notcontains $_ } | Select-Object -First 1 }
+"== 3. a first start: Cadent's folder has a microphone Windows knows and that is not connected: '$away' (Windows knows $($known.Count), $($here.Count) are connected)"
+$old = "$S\todays-folder-mic"; Fresh $old; Push-Location $repo; uv run --frozen python rust\bench\todays_folder.py $old $away | Out-Null; Pop-Location
+Fresh "$S\data-mic"; New-Item -ItemType Directory "$S\data-mic\models\transcribe-cpp", "$S\data-mic\models\llm" -Force | Out-Null
+Copy-Item $speech "$S\data-mic\models\transcribe-cpp"; Copy-Item "$S\models\llm\Qwen3-1.7B-Q4_K_M.gguf" "$S\data-mic\models\llm"
+$id = & "$PSScriptRoot\run.ps1" -Data mic -Tag mic-3 -Env ($quiet + @{CADENT_BRING_OVER_FROM = $old; CADENT_LLAMA_SERVER = "$S\llama-server\llama-server.exe"})
+Ready mic; Dictate $id 500; Dictate $id 500
+Show mic 'first start|audio: |notice \(.*(microphone|came with you)'
+"  in this app's config.json now: input_device = $((Get-Content "$S\data-mic\config.json" -Raw | ConvertFrom-Json).input_device | ConvertTo-Json)"
+"  notices that name the microphone: $(@(Log mic 'notice ' | Where-Object { $_ -like "*$away*" }).Count)"
+& $c signal $id quit | Out-Null; Start-Sleep 3
+'== 3b. a later start of the same folder, the microphone still not connected, two dictations'
+$id = & "$PSScriptRoot\run.ps1" -Data mic -Tag mic-3b -Env $quiet; Ready mic; Dictate $id 500; Dictate $id 500
+Show mic 'audio: recording|notice \(.*microphone'; & $c signal $id quit | Out-Null; Start-Sleep 3
 '== 4. a microphone Windows will not open (CADENT_TEST_MIC_WILL_NOT_OPEN stands in for the refusal)'
 Plain @{}
 $id = & "$PSScriptRoot\run.ps1" -Data mic -Clip 03 -Tag mic-4 -Env ($quiet + @{CADENT_TEST_MIC_WILL_NOT_OPEN = 'Access is denied. (0x80070005)'}); Ready mic; Dictate $id 500

@@ -1460,10 +1460,28 @@ characters matched nothing, so a setting brought across fell back to the default
 microphone without a word. A kernel-streaming name matches nothing either.
 
 **What was changed.** At the first start (`platform/win32/microphone.rs`, behind the seam
-the Linux thread made in `bring_over.rs`): a cut name becomes the one microphone here
-that begins with it; if two begin with it, none is guessed; the two "whatever Windows is
-using" names, a kernel-streaming name and a device that is not there become the default.
-Each is said in the notice.
+the Linux thread made in `bring_over.rs`), the stored name is looked for among the
+microphones this app lists, and then among every microphone Windows knows of on the PC,
+connected or not. Windows keeps that longer list, with the names this app would use, and
+the audio library this app lists devices with leaves the absent ones out, so Windows is
+asked directly (`known_microphones`).
+
+- A name that is listed is kept as it is.
+- A name cut to 31 characters becomes the one microphone that begins with it: one that is
+  connected if there is one, else one Windows knows. If two begin with it, none is
+  guessed and the default is used.
+- **A microphone that is not connected is kept**, as today's app and the Mac keep it,
+  under the name it will be listed by when it returns. The default one records until
+  then. The first version of this step replaced it with the default, so a headset left
+  unplugged at the first start lost its setting for good.
+- The two "whatever Windows is using" names, and a name Windows does not know at all,
+  become the default. A kernel-streaming name is one of those: it has the same shape as
+  a real name, and not being known to Windows is what tells it apart. So is a device the
+  PC has forgotten, which cannot be completed or recognised later; the notice says the
+  default is used.
+
+Each is said in the notice. A microphone the arrival notice has just said is not
+connected is not said again at the first dictation.
 
 **On beast** (`bench/win/mic.ps1`, scratch folders, today's names taken from today's own
 listing code without starting today's app):
@@ -1473,9 +1491,11 @@ listing code without starting today's app):
   said so, and the next recording was from that device, which is not the default one.
 - "Microphone (Realtek HD Audio Mic input)", a kernel-streaming name, became the
   default and the notice said it was not found here.
-- A chosen microphone that is not there: the default one recorded, and a notice said so
-  once, not again at the second dictation. That notice is the macOS thread's, in shared
-  code; it works here unchanged.
+- "Headset (LE_WH-1000XM3 Hands-Free)", one of 18 microphones Windows knows on beast
+  that are not connected: it stayed the chosen microphone in `config.json`, the default
+  one recorded both dictations, and one notice named it. On a later start of the same
+  folder it was said once again and not at the second dictation. The notice at a
+  dictation is the macOS thread's, in shared code; it works here unchanged.
 
 **A microphone Windows will not let the app hear.** Windows has no prompt for a desktop
 program: one switch in Settings, "Let desktop apps access your microphone", covers them

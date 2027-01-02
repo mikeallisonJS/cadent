@@ -2042,6 +2042,14 @@ fn run_loop() -> i32 {
         if app.hotkey_ok { "bound" } else { "unavailable" }
     );
     app.refresh();
+    // A chosen microphone that the arrival notice has just said is not
+    // connected is not said again at the first dictation.
+    if let (Some(arrival), Some(name)) = (&arrival, app.cfg.input_device.clone()) {
+        let said = arrival.body();
+        if said.contains(name.as_str()) && said.contains("isn't connected") {
+            app.microphone_said_missing = Some(name);
+        }
+    }
     if let Some(arrival) = &arrival {
         let tone = if arrival.rolled_back.is_some() {
             Tone::Warning

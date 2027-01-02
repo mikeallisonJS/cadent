@@ -690,7 +690,7 @@ fn microphone_as_named_here(
     mut raw: serde_json::Map<String, Value>,
     mut changed: Vec<String>,
 ) -> (serde_json::Map<String, Value>, Vec<String>) {
-    use crate::platform::win32::microphone::{todays_microphone_here, Microphone};
+    use crate::platform::win32::microphone::{known_microphones, todays_microphone_here, Microphone};
     let Some(name) = raw
         .get("input_device")
         .and_then(Value::as_str)
@@ -698,11 +698,17 @@ fn microphone_as_named_here(
     else {
         return (raw, changed);
     };
-    match todays_microphone_here(&name, &crate::audio::input_devices()) {
+    match todays_microphone_here(&name, &crate::audio::input_devices(), &known_microphones()) {
         Microphone::Same => {}
         Microphone::Named(here) => {
             changed.push(format!("The microphone '{name}' is '{here}' here."));
             raw.insert("input_device".into(), Value::String(here));
+        }
+        Microphone::Away(kept) => {
+            changed.push(format!(
+                "The microphone '{kept}' isn't connected, so the default one is used until it is."
+            ));
+            raw.insert("input_device".into(), Value::String(kept));
         }
         Microphone::Default(why) => {
             changed.push(format!(
