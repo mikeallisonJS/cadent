@@ -2389,6 +2389,13 @@ written by today's storage code with today's data directory pointed at scratch f
   two dictations recorded from it; brought across as a made-up headset, the value was
   kept, both dictations recorded from the default, and the notice came once.
 
+- **A microphone that will not open.** The Windows thread's shared notice, run on a Mac
+  with its stand-in (`bench/mac/mic-refused.sh`): each of two dictations raised "The
+  microphone could not be opened (the device is in use by another program). Nothing was
+  recorded." once, with no advice about Windows and without the all-zeros notice, which
+  the code reaches only when the microphone did open; a new start without the stand-in
+  dictated as usual. Nothing needed changing for macOS.
+
 Shared code changed: `src/bring_over.rs` (the 5 and 6 of a Mac chord), `src/keys.rs` and
 `src/config.rs` (tests), `src/resident.rs` (the zeros, and the settings window at a start
 without the permission, macOS only), `src/facts.rs` (the microphone words, for Cadent by
